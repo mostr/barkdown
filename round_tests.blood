@@ -1,0 +1,225 @@
+// Code-block navigation, block joins, list and quote exits, and selections
+// that span blocks.
+namespace vellum.round_tests
+
+fn caret_of(m: vellum.Model) -> u64 {
+    match m.ed {
+        .Some(e) => e.start + e.sel.caret
+        .None => 0u64
+    }
+}
+
+fn key(mut m: vellum.Model, k: ui.KeyIn) { let _ = m.key(k, ui.Mods {}) }
+
+// --- Code blocks ---------------------------------------------------------
+
+test "Down from the last code line leaves the block instead of entering the fence" {
+    let m = vellum.Model.new("```\none\ntwo\n```")
+    assert m.focus_block(0u64, 11u64)
+    key(mut m, .Down)
+    assert m.type_text("after")
+    assert m.text == "```\none\ntwo\n```\n\nafter"
+}
+
+test "Up from the block below a code block lands on its last code line" {
+    let m = vellum.Model.new("```\none\ntwo\n```\n\nbelow")
+    assert m.focus_block(1u64, 0u64)
+    key(mut m, .Up)
+    assert m.type_text("!")
+    assert m.text == "```\none\ntwo!\n```\n\nbelow"
+}
+
+test "Up from the blank line after a code block lands on its last code line" {
+    let m = vellum.Model.new("```\none\n```")
+    m.focus_end()
+    key(mut m, .Up)
+    assert m.type_text("!")
+    assert m.text == "```\none!\n```"
+}
+
+// --- Joining blocks ------------------------------------------------------
+
+test "Backspace at the start of a paragraph joins it to the one above" {
+    let m = vellum.Model.new("abc\n\ndef")
+    assert m.focus_block(1u64, 0u64)
+    key(mut m, .Backspace)
+    assert m.text == "abcdef"
+    assert caret_of(m) == 3u64
+}
+
+test "Backspace at the start of a paragraph after a code block steps into the code" {
+    let m = vellum.Model.new("```\nx\n```\n\npara")
+    assert m.focus_block(1u64, 0u64)
+    key(mut m, .Backspace)
+    assert m.text == "```\nx\n```\n\npara"
+    assert m.type_text("y")
+    assert m.text == "```\nxy\n```\n\npara"
+}
+
+test "Delete at the end of a paragraph joins the next one" {
+    let m = vellum.Model.new("abc\n\ndef")
+    assert m.focus_block(0u64, 3u64)
+    key(mut m, .Delete)
+    assert m.text == "abcdef"
+}
+
+test "Backspace at the very start of the document does nothing" {
+    let m = vellum.Model.new("abc")
+    assert m.focus_block(0u64, 0u64)
+    key(mut m, .Backspace)
+    assert m.text == "abc"
+}
+
+// --- Lists and quotes ----------------------------------------------------
+
+test "leaving a list with an empty item starts a separate paragraph" {
+    let m = vellum.Model.new("- a")
+    assert m.focus_block(0u64, 3u64)
+    key(mut m, .Enter)
+    key(mut m, .Enter)
+    assert m.type_text("after")
+    assert m.text == "- a\n\nafter"
+    assert m.blocks.len() == 2u64
+}
+
+test "Enter in a quote continues the quote" {
+    let m = vellum.Model.new("> one")
+    assert m.focus_block(0u64, 5u64)
+    key(mut m, .Enter)
+    assert m.type_text("two")
+    // A new quoted paragraph, so it renders on its own line.
+    assert m.text == "> one\n>\n> two"
+    assert m.blocks.len() == 1u64
+}
+
+test "Enter on an empty quote line leaves the quote" {
+    let m = vellum.Model.new("> one")
+    assert m.focus_block(0u64, 5u64)
+    key(mut m, .Enter)
+    key(mut m, .Enter)
+    assert m.type_text("out")
+    assert m.text == "> one\n\nout"
+    assert m.blocks.len() == 2u64
+}
+
+// --- Selections across blocks --------------------------------------------
+
+test "Cmd+A selects the whole document and typing replaces it" {
+    let m = vellum.Model.new("one\n\ntwo\n\nthree")
+    assert m.focus_block(1u64, 1u64)
+    let _ = m.key(.Char { ch: 'a' }, ui.Mods { cmd: true })
+    assert m.type_text("new")
+    assert m.text == "new"
+}
+
+test "Cmd+A then copy takes every block's source" {
+    let m = vellum.Model.new("# T\n\nbody")
+    assert m.focus_block(1u64, 0u64)
+    let _ = m.key(.Char { ch: 'a' }, ui.Mods { cmd: true })
+    let act = m.key(.Char { ch: 'c' }, ui.Mods { cmd: true })
+    match act {
+        .Clipboard { text, .. } => assert text == "# T\n\nbody"
+        _ => assert false
+    }
+}
+
+test "Shift+Down past a block's last line extends the selection into the next" {
+    let m = vellum.Model.new("one\n\ntwo")
+    assert m.focus_block(0u64, 1u64)
+    let _ = m.key(.Down, ui.Mods { shift: true })
+    let _ = m.key(.Backspace, ui.Mods {})
+    assert m.text == "o"
+}
+
+test "Shift+Up past a block's first line extends the selection into the previous" {
+    let m = vellum.Model.new("one\n\ntwo")
+    assert m.focus_block(1u64, 2u64)
+    let _ = m.key(.Up, ui.Mods { shift: true })
+    let _ = m.key(.Backspace, ui.Mods {})
+    assert m.text == "o"
+}
+
+test "extending a drag below the editor grows the selection a block at a time" {
+    let m = vellum.Model.new("one\n\ntwo\n\nthree")
+    assert m.focus_block(0u64, 1u64)
+    m.extend_span(true)
+    let _ = m.key(.Backspace, ui.Mods {})
+    assert m.text == "o\n\nthree"
+}
+
+test "a span editor covers the blocks it spans when drawn" {
+    let m = vellum.Model.new("one\n\ntwo\n\nthree")
+    assert m.focus_block(0u64, 0u64)
+    m.extend_span(true)
+    let w = ui.Scene.open<vellum.Msg>(64, 800.0, 600.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
+    assert w.rect_of(vellum.block_id(0u64).child("ed")) is .Some(_)
+    assert w.rect_of(vellum.block_id(1u64)) is .None
+    assert w.rect_of(vellum.block_id(2u64)) is .Some(_)
+}
+
+fn on_cmd(mut s: vellum.Model, move msg: vellum.Msg, move cmds: ui.Cmds<vellum.Msg>) -> ui.Cmds<vellum.Msg> {
+    vellum.on(mut s, move msg, mut cmds)
+    move cmds
+}
+
+test "Down through the drawn editor leaves a code block too" {
+    let m = vellum.Model.new("```\none\ntwo\n```")
+    let w = ui.Scene.open<vellum.Msg>(64, 800.0, 600.0)
+    let sh = ui.FakeShell {}
+    focus_by_click(mut w, mut m, 0u64)
+    m.set_caret(11u64, false)
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
+    w.input_with(mut m, ui.Input.Key { key: .Down }, vellum.draw, on_cmd)
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
+    w.input_with(mut m, ui.Input.Key { key: .Char { ch: 'z' } }, vellum.draw, on_cmd)
+    assert m.text == "```\none\ntwo\n```\n\nz"
+}
+
+test "Up through the drawn editor enters a code block on its last line" {
+    let m = vellum.Model.new("```\none\n```\n\nbelow")
+    let w = ui.Scene.open<vellum.Msg>(64, 800.0, 600.0)
+    let sh = ui.FakeShell {}
+    focus_by_click(mut w, mut m, 1u64)
+    m.set_caret(0u64, false)
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
+    w.input_with(mut m, ui.Input.Key { key: .Up }, vellum.draw, on_cmd)
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
+    w.input_with(mut m, ui.Input.Key { key: .Char { ch: 'z' } }, vellum.draw, on_cmd)
+    assert m.text == "```\nonez\n```\n\nbelow"
+}
+
+/// Clicks block `i` so it holds keyboard focus, like a real user would.
+fn focus_by_click(mut w: ui.Scene<vellum.Msg>, mut m: vellum.Model, i: u64) {
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
+    let .Some(r) = w.rect_of(vellum.block_id(i)) else { return }
+    w.input_with(mut m, ui.Input.Down { x: r.x + 4.0, y: r.y + r.h / 2.0 }, vellum.draw, on_cmd)
+    w.input_with(mut m, ui.Input.Up { x: r.x + 4.0, y: r.y + r.h / 2.0 }, vellum.draw, on_cmd)
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
+}
+
+test "Enter at the start of a block opens an empty line above it" {
+    let m = vellum.Model.new("above\n\n# Head")
+    assert m.focus_block(1u64, 0u64)
+    key(mut m, .Enter)
+    assert m.type_text("new")
+    assert m.text == "above\n\nnew\n\n# Head"
+}
+
+test "clicking the space between two blocks lands in the block above" {
+    let m = vellum.Model.new("one\n\ntwo")
+    let w = ui.Scene.open<vellum.Msg>(64, 800.0, 600.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
+    let .Some(a) = w.rect_of(vellum.block_id(0u64)) else { assert false; return }
+    let .Some(b) = w.rect_of(vellum.block_id(1u64)) else { assert false; return }
+    // No dead strip: the two blocks touch.
+    assert a.y + a.h >= b.y - 0.5
+    w.input_with(mut m, ui.Input.Down { x: a.x + 200.0, y: a.y + a.h - 2.0 }, vellum.draw, on_cmd)
+    match m.focus {
+        .Some(i) => assert i == 0u64
+        .None => assert false
+    }
+}

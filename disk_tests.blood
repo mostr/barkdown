@@ -1,0 +1,236 @@
+// Another program (or a sync tool) changes a file that is open here: neither
+// side's text may be lost without the user choosing so.
+namespace vellum.disk_tests
+
+fn write(path: str, text: str) needs { std.sys.Fs } {
+    try { std.sys.write_text(path, text)? } catch { std.sys.IoError { .. } => () }
+}
+fn read(path: str) -> str needs { std.sys.Fs } { std.sys.Fs.read_text(path) ?? "unreadable" }
+
+fn opened(path: str, text: str) -> vellum.Model needs { std.sys.Fs } {
+    write(path, text)
+    let m = vellum.Model.new("")
+    try {
+        let loaded = vellum.load_file(path)?
+        m.adopt(loaded)
+    } catch { std.sys.IoError { .. } => (), std.Malformed { .. } => () }
+    m
+}
+fn edit(mut m: vellum.Model, text: str) {
+    let _ = m.focus_block(0u64, 0u64)
+    let _ = m.type_text(text)
+}
+fn drain(mut m: vellum.Model, req: vellum.FileReq) needs { std.sys.Fs, ui.desktop.Host } {
+    m.file_request = .Some(req)
+    let _ = vellum.drain_files(mut m)
+}
+
+test "a save never overwrites what another program wrote" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let m = opened("/a.md", "start")
+        edit(mut m, "mine ")
+        write("/a.md", "theirs")
+        drain(mut m, .Save)
+        assert read("/a.md") == "theirs"
+        assert m.dirty
+        assert m.text == "mine start"
+        assert m.conflict
+    }
+}
+test "saving again and again without outside changes just works" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let m = opened("/a.md", "x\r\ny")
+        edit(mut m, "1")
+        drain(mut m, .Save)
+        edit(mut m, "2")
+        drain(mut m, .Save)
+        assert read("/a.md") == "21x\r\ny"
+        assert !m.conflict && !m.dirty
+    }
+}
+test "keep mine writes this version" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let m = opened("/a.md", "start")
+        edit(mut m, "mine ")
+        write("/a.md", "theirs")
+        drain(mut m, .Save)
+        drain(mut m, .KeepMine)
+        assert read("/a.md") == "mine start"
+        assert !m.conflict && !m.dirty
+    }
+}
+test "load theirs shows the file and undo brings mine back" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let m = opened("/a.md", "start")
+        edit(mut m, "mine ")
+        write("/a.md", "theirs")
+        drain(mut m, .Save)
+        drain(mut m, .LoadTheirs)
+        assert m.text == "theirs"
+        assert !m.conflict && !m.dirty
+        let _ = m.key(.Char { ch: 'z' }, ui.Mods { cmd: true })
+        assert m.text == "mine start"
+        assert m.dirty
+    }
+}
+test "an unedited document follows the file" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let m = opened("/a.md", "one\n\ntwo")
+        let _ = m.focus_block(1u64, 1u64)
+        write("/a.md", "one\n\ntwo\n\nthree")
+        assert vellum.check_disk(mut m)
+        assert m.text == "one\n\ntwo\n\nthree"
+        assert !m.dirty && !m.conflict
+        assert m.focus == .Some(1u64)
+        assert !vellum.check_disk(mut m)
+    }
+}
+test "an edited document is told about the change before it saves" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let m = opened("/a.md", "one")
+        edit(mut m, "my ")
+        write("/a.md", "two")
+        assert vellum.check_disk(mut m)
+        assert m.conflict
+        assert m.text == "my one"
+        // The other program took its change back: nothing to decide any more.
+        write("/a.md", "one")
+        assert vellum.check_disk(mut m)
+        assert !m.conflict
+    }
+}
+test "both sides making the same change is no conflict" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let m = opened("/a.md", "one")
+        edit(mut m, "my ")
+        write("/a.md", "my one")
+        drain(mut m, .Save)
+        assert !m.conflict && !m.dirty
+    }
+}
+test "a deleted file is written again" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let m = opened("/a.md", "one")
+        edit(mut m, "my ")
+        try { std.sys.Fs.remove("/a.md")? } catch { std.sys.IoError { .. } => () }
+        assert !vellum.check_disk(mut m)
+        drain(mut m, .Save)
+        assert read("/a.md") == "my one"
+    }
+}
+test "a file that stopped being text is never overwritten" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let m = opened("/a.md", "one")
+        edit(mut m, "my ")
+        try { std.sys.Fs.write("/a.md", [255u8, 254u8, 0u8])? } catch { std.sys.IoError { .. } => () }
+        drain(mut m, .Save)
+        assert m.conflict
+        assert (std.sys.Fs.read("/a.md") ?? []).len() == 3u64
+        drain(mut m, .LoadTheirs)
+        assert m.text == "my one"
+        assert m.conflict && m.dirty
+    }
+}
+test "Save As onto an existing file replaces it, the dialog already asked" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        write("/b.md", "old")
+        ui.desktop.MemoryDesktopCtrl.push_save_reply(.Some("/b.md"))
+        let m = opened("/a.md", "one")
+        edit(mut m, "my ")
+        drain(mut m, .SaveAs)
+        assert read("/b.md") == "my one"
+        edit(mut m, "2")
+        drain(mut m, .Save)
+        assert read("/b.md") == "2my one"
+    }
+}
+test "quitting in a conflict offers another file and leaves theirs alone" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        ui.desktop.MemoryDesktopCtrl.push_save_reply(.Some("/mine.md"))
+        let m = opened("/a.md", "one")
+        edit(mut m, "my ")
+        write("/a.md", "theirs")
+        vellum.save_on_exit(mut m)
+        assert read("/a.md") == "theirs"
+        assert read("/mine.md") == "my one"
+    }
+}
+test "the conflict bar offers both versions and its buttons work" {
+    let m = vellum.Model.new("text")
+    m.conflict = true
+    let w = ui.Scene.open<vellum.Msg>(64, 800.0, 600.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
+    let bar = ui.key("root").child("conflict")
+    let .Some(r) = w.rect_of(bar.child("theirs")) else { assert false; return }
+    w.input_with(mut m, ui.Input.Down { x: r.x + 3.0, y: r.y + r.h / 2.0 }, vellum.draw, vellum.on_cmd)
+    w.input_with(mut m, ui.Input.Up { x: r.x + 3.0, y: r.y + r.h / 2.0 }, vellum.draw, vellum.on_cmd)
+    assert m.file_request == .Some(vellum.FileReq.LoadTheirs)
+    assert w.rect_of(bar.child("mine")) is .Some(_)
+}
+fn undo(mut m: vellum.Model, back: bool) { let _ = m.key(.Char { ch: 'z' }, ui.Mods { cmd: true, shift: !back }) }
+
+test "undoing a reload never overwrites the other program's text by itself" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let m = opened("/a.md", "one")
+        edit(mut m, "x")
+        drain(mut m, .Save)
+        write("/a.md", "theirs")
+        assert vellum.check_disk(mut m)
+        undo(mut m, true)
+        assert m.text == "xone"
+        assert m.conflict
+        let _ = vellum.check_disk(mut m)
+        assert m.conflict
+        drain(mut m, .Save)
+        assert read("/a.md") == "theirs"
+        // More typing changes nothing about that.
+        let _ = m.type_text("y")
+        drain(mut m, .Save)
+        assert read("/a.md") == "theirs"
+        drain(mut m, .KeepMine)
+        assert read("/a.md").contains("one")
+        // The user decided: undoing further saves normally.
+        undo(mut m, true)
+        assert !m.conflict
+        drain(mut m, .Save)
+        assert read("/a.md") == m.text
+    }
+}
+test "redoing a reload settles it" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let m = opened("/a.md", "one")
+        write("/a.md", "theirs")
+        assert vellum.check_disk(mut m)
+        undo(mut m, true)
+        assert m.text == "one" && m.conflict
+        undo(mut m, false)
+        assert m.text == "theirs"
+        let _ = vellum.check_disk(mut m)
+        assert !m.conflict
+    }
+}
+test "undo across a reload brings the line ends back too" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let m = opened("/a.md", "a\r\nb")
+        write("/a.md", "a\nb\nc")
+        assert vellum.check_disk(mut m)
+        undo(mut m, true)
+        drain(mut m, .KeepMine)
+        assert read("/a.md") == "a\r\nb"
+        let n = opened("/b.md", "a\r\nb\nc")
+        write("/b.md", "a\r\nb\r\nc")
+        assert vellum.check_disk(mut n)
+        undo(mut n, true)
+        drain(mut n, .KeepMine)
+        assert read("/b.md") == "a\r\nb\nc"
+    }
+}
+test "a lone carriage return inside a line survives a save" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let m = opened("/a.md", "a\rb\r\nc")
+        edit(mut m, "x")
+        drain(mut m, .Save)
+        assert read("/a.md") == "xa\rb\r\nc"
+    }
+}

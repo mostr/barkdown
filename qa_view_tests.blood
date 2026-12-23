@@ -1,0 +1,168 @@
+// Rendering checks found by the QA pass: a click lands on the character under
+// the pointer in every kind of block, and nothing is cut off.
+namespace vellum.qa_view_tests
+
+struct Desk { m: vellum.Model, w: ui.Scene<vellum.Msg>, sh: ui.FakeShell }
+
+fn open(text: str) -> Desk {
+    let d = Desk { m: vellum.Model.new(text), w: ui.Scene.open<vellum.Msg>(512, 800.0, 2400.0), sh: ui.FakeShell {} }
+    redraw(mut d)
+    redraw(mut d)
+    d
+}
+
+fn redraw(mut d: Desk) { let _ = d.w.step_with(d.m, mut d.sh, ui.OutlineText {}, vellum.draw) }
+
+/// Clicks the first rendered text node reading exactly `word`; returns the
+/// document text from the caret on.
+fn click_word(mut d: Desk, word: str) -> str {
+    let .Some(r) = vellum.qa_view_tests.word_rect(d, word) else { return "no such word: ${word}" }
+    d.w.input_with(mut d.m, ui.Input.Down { x: r.x + 1.0, y: r.y + r.h / 2.0 }, vellum.draw, vellum.on_cmd)
+    redraw(mut d)
+    match d.m.ed {
+        .Some(e) => d.m.text[e.start + e.sel.caret..].clone()
+        .None => "no caret"
+    }
+}
+
+/// Where the first rendered text node reading exactly `word` is on screen.
+fn word_rect(d: Desk, word: str) -> Option<ui.Rect> {
+    let decl = d.w.slab.v.decl
+    for i in 0..decl.text_len.len() {
+        let at = decl.text_at[i].to_u64()
+        let n = decl.text_len[i].to_u64()
+        if n == word.len && n > 0u64 && (std.text.from_utf8_slice(decl.bytes[at..at + n]) ?? "") == word {
+            return d.w.rect_of(decl.id[i])
+        }
+    }
+    .None
+}
+
+/// The measured box a word was given (its text node can be narrower in tests).
+fn word_box(d: Desk, word: str) -> Option<ui.Rect> {
+    let decl = d.w.slab.v.decl
+    let .Some(r) = word_rect(d, word) else { return .None }
+    for i in 0..decl.id.len() {
+        if decl.text_len[i] > 0u32 && d.w.rect_of(decl.id[i]) == .Some(r) { return d.w.rect_of(decl.id[decl.parent[i].to_u64()]) }
+    }
+    .None
+}
+
+fn lands(text: str, word: str) -> str {
+    let d = open(text)
+    let rest = click_word(mut d, word)
+    if rest.starts_with(word) { "" } else { "caret before: ${rest}" }
+}
+
+test "a click in a hard-wrapped paragraph lands on the word" {
+    assert lands("one two\nthree four\nfive six", "six") == ""
+}
+test "a click in a list lands on the word" {
+    assert lands("- aa\n- bb\n- cc\n- dd\n- ee\n- ff\n- gg\n- hh\n- ii\n- jj\n- kk\n- ll\n- mm", "mm") == ""
+}
+test "a click in a loose list lands on the word" {
+    assert lands("1. aa\n\n2. bb\n\n3. cc\n\n   more\n\n4. dd\n   - nested\n\n5. ee", "ee") == ""
+    assert lands("1. aa\n\n2. bb\n\n3. cc\n\n   more\n\n4. dd\n   - nested\n\n5. ee", "nested") == ""
+}
+test "a click in a table lands on the word" {
+    let t = "| aa | bb |\n|---|---|\n| cc | dd |\n| ee | ff |\n|  | hh |\n| ii | jj |"
+    assert lands(t, "aa") == ""
+    assert lands(t, "dd") == ""
+    assert lands(t, "hh") == ""
+    assert lands(t, "ii") == ""
+}
+test "a click in a nested quote lands on the word" {
+    assert lands("> one\n>\n> two\n>\n> > three\n>\n> - four", "three") == ""
+    assert lands("> one\n>\n> two\n>\n> > three\n>\n> - four", "four") == ""
+}
+test "a click after links, entities and escapes lands on the word" {
+    let t = "see [docs](https://e.com/word) and \\*star\\* &copy; **bold** `code` word"
+    assert lands(t, "word") == ""
+    assert lands(t, "bold") == ""
+}
+test "a click on code inside a list lands on the word" {
+    assert lands("- aa\n\n  ```js\n  xx\n  yy\n  ```\n- bb", "yy") == ""
+    assert lands("- aa\n\n  ```js\n  xx\n  yy\n  ```\n- bb", "bb") == ""
+}
+test "a click on the last item of a large list at any zoom lands on the word" {
+    let d = open("- aa\n- bb\n- cc\n- dd\n- ee\n- ff")
+    for _ in 0..7 { d.w.input_with(mut d.m, ui.Input.Key { key: .Char { ch: '=' }, mods: ui.Mods { cmd: true } }, vellum.draw, vellum.on_cmd) }
+    redraw(mut d)
+    assert d.m.scale == 2.0
+    assert click_word(mut d, "ff") == "ff"
+}
+test "ticking a nested task ticks that one" {
+    let d = open("- [x] aa\n  - [ ] bb\n  - [ ] cc\n- [ ] dd")
+    let .Some(r) = word_rect(d, "cc") else { assert false; return }
+    d.w.input_with(mut d.m, ui.Input.Down { x: r.x - 12.0, y: r.y + r.h / 2.0 }, vellum.draw, vellum.on_cmd)
+    d.w.input_with(mut d.m, ui.Input.Up { x: r.x - 12.0, y: r.y + r.h / 2.0 }, vellum.draw, vellum.on_cmd)
+    assert d.m.text == "- [x] aa\n  - [ ] bb\n  - [x] cc\n- [ ] dd"
+}
+test "a numbered list starts at its own number" {
+    let d = open("7. aa\n8. bb")
+    assert word_rect(d, "7.") is .Some(_)
+    assert word_rect(d, "8.") is .Some(_)
+}
+/// "" when every text node sits inside the column and holds no more than fits
+/// there (the 560 point column is well under 100 characters wide).
+fn overflow(d: Desk) -> str {
+    let .Some(col) = d.w.rect_of(ui.key("root").child("scroll").child("blocks")) else { return "no column" }
+    let decl = d.w.slab.v.decl
+    for i in 0..decl.text_len.len() {
+        if decl.text_len[i] == 0u32 { continue }
+        let at = decl.text_at[i].to_u64()
+        let t = std.text.from_utf8_slice(decl.bytes[at..at + decl.text_len[i].to_u64()]) ?? ""
+        let .Some(r) = d.w.rect_of(decl.id[i]) else { continue }
+        let n = std.text.char_count(t)
+        if n > 100u64 { return "${n} characters in one row" }
+        if r.y < col.y + col.h && r.x + r.w > col.x + col.w + 0.5 { return "past the edge: ${t}" }
+    }
+    ""
+}
+test "long words, long code lines and unspaced text wrap instead of being cut" {
+    let long = "abcdefghij".repeat(30u64)
+    assert overflow(open("x ${long} y")) == ""
+    assert overflow(open("```\n${long}\n```")) == ""
+    assert overflow(open("- ${long}")) == ""
+    assert overflow(open("> ${long}")) == ""
+    assert overflow(open("${"日本語".repeat(60u64)}")) == ""
+    assert overflow(open("| a | b |\n|---|---|\n| ${long} | c |")) == ""
+}
+test "right and centre table columns align their cells" {
+    let d = open("| aaaaaa | bbbbbb | cccccc |\n|:--|:-:|--:|\n| x | y | z |")
+    let .Some(b) = word_box(d, "bbbbbb") else { assert false; return }
+    let .Some(y) = word_box(d, "y") else { assert false; return }
+    let .Some(c) = word_box(d, "cccccc") else { assert false; return }
+    let .Some(z) = word_box(d, "z") else { assert false; return }
+    assert (y.x + y.w / 2.0 - b.x - b.w / 2.0).abs() < 1.0
+    assert (z.x + z.w - c.x - c.w).abs() < 1.0
+}
+test "entering a paragraph does not move the blocks below" {
+    let d = open("one\n\ntwo\n\n# three")
+    let .Some(before) = d.w.rect_of(vellum.block_id(1u64)) else { assert false; return }
+    let _ = click_word(mut d, "one")
+    let .Some(after) = d.w.rect_of(vellum.block_id(1u64)) else { assert false; return }
+    assert before.y == after.y
+}
+test "dragging from a rendered block selects across the next one" {
+    let d = open("one two\n\nthree four")
+    let .Some(a) = word_rect(d, "two") else { assert false; return }
+    let .Some(b) = word_rect(d, "four") else { assert false; return }
+    d.w.input_with(mut d.m, ui.Input.Down { x: a.x + 1.0, y: a.y + 8.0 }, vellum.draw, vellum.on_cmd)
+    redraw(mut d)
+    for k in 1u64..6u64 {
+        d.w.input_with(mut d.m, ui.Input.Move { x: b.x + 1.0, y: a.y + (b.y + 8.0 - a.y) * k.to_f32() / 5.0 }, vellum.draw, vellum.on_cmd)
+        redraw(mut d)
+    }
+    d.w.input_with(mut d.m, ui.Input.Up { x: b.x, y: b.y + 8.0 }, vellum.draw, vellum.on_cmd)
+    match d.m.ed {
+        .Some(e) => assert e.text[e.sel.anchor..e.sel.caret].starts_with("two\n\nthree")
+        .None => assert false
+    }
+}
+test "a click in an item's second paragraph lands on the word" {
+    let t = "* loose one\n\n* loose two\n\n  second paragraph in loose two\n\n* loose three"
+    assert lands(t, "second") == ""
+    assert lands(t, "paragraph") == ""
+    assert lands(t, "three") == ""
+}

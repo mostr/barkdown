@@ -1,0 +1,144 @@
+--- ws2/app/view.blood	2026-12-23 22:16:42
++++ vws/app/view.blood	2026-12-23 22:13:00
+@@ -227,7 +227,7 @@
+ 
+ fn draw_editor(s: Model, width: f32, mut v: ui.View<Msg>) -> Geo {
+     match s.ed {
+-        .Some(ed) => vellum.paint_editor(ed, s.faces, width, s.light, s.scale, mut v)
++        .Some(ed) => vellum.paint_editor(ed, vellum.info_of(s, ed), s.faces, width, s.light, s.scale, mut v)
+         .None => {
+             v.spacer("ed", .Fill, .Fixed(LINE_H * s.scale))
+             Geo { lines: [], caret_line: 0u64, caret_x: 0.0, line_h: LINE_H * s.scale }
+@@ -235,7 +235,7 @@
+     }
+ }
+ 
+-fn paint_editor(ed: Ed, faces: Faces, width: f32, light: bool, scale: f32, mut v: ui.View<Msg>) -> Geo {
++fn paint_editor(ed: Ed, info: str, faces: Faces, width: f32, light: bool, scale: f32, mut v: ui.View<Msg>) -> Geo {
+     // Code lines sit inset in the same box the rendered block draws, so
+     // entering and leaving a code block does not move its text.
+     let inset_x = if ed.code { CODE_PAD_X } else { 0.0 }
+@@ -284,12 +284,17 @@
+         }
+     }
+ 
++    // Token colours by absolute byte offset in the editor text.
++    let toks = if ed.code { vellum.flat_tones(ed.text, info) } else { [] }
+     // Line texts, piece by piece in their live style.
+     for k in 0..n {
+         let x: f32 = hl[k].x0
+         let y = hl[k].y
+         let h = hl[k].h
++        let off = hl[k].start
+         for p in hl[k].pieces {
++            let base = off
++            off += p.text.len
+             if p.w > 0.0 && !p.is_space {
+                 if p.style.code && !p.mark && !ed.code {
+                     let _ = v.paint_rect(ui.PaintRect {
+@@ -300,6 +305,18 @@
+                 let color = if p.bullet { vellum.muted(light) } else if p.mark { vellum.faint(light) } else { vellum.ink_for(p.style, false, light) }
+                 // Bullets draw as the same dot the rendered list uses.
+                 let shown = if p.bullet { "•" } else { p.text }
++                if toks.len() > 0u64 {
++                    let f = vellum.font_for(p.style, faces, hl[k].size)
++                    for t in toks {
++                        let a = if t.start > base { t.start } else { base }
++                        let b = if t.end < base + p.text.len { t.end } else { base + p.text.len }
++                        if a >= b { continue }
++                        let dx = if a == base { 0.0 } else { v.measure_text(p.text[0..a - base], f) }
++                        let _ = v.paint_text(p.text[a - base..b - base], ui.PaintText { at: ui.Rect.new(x + dx, y, p.w - dx + 2.0, h), color: vellum.tone_ink(t.tone, light), font: f })
++                    }
++                    x += p.w
++                    continue
++                }
+                 let _ = v.paint_text(shown, ui.PaintText {
+                     at: ui.Rect.new(x, y, p.w, h)
+                     color
+@@ -503,7 +520,10 @@
+     match node {
+         .Heading { level, runs } => vellum.render_runs(s, runs, vellum.heading_pt(level) * s.scale, false, width, dim, light, mut v)
+         .Para { runs, tight } => vellum.render_runs(s, runs, BODY_PT * s.scale, !tight, width, dim, light, mut v)
+-        .Code { text } => vellum.render_code(text, s.faces, light, BODY_PT * s.scale, LINE_H * s.scale, width, mut v)
++        .Code { text, info } => {
++            if vellum.plate_of(s, text) is .Some(k) { vellum.paint_plate(s.plates[k].drawing, light, width, mut v); return }
++            vellum.render_code(text, info, s.faces, light, BODY_PT * s.scale, LINE_H * s.scale, width, mut v)
++        }
+         .Rule => vellum.render_rule(light, mut v)
+         .Quote { children } => {
+             let bar = v.style(ui.Style {
+@@ -537,7 +557,7 @@
+             }
+         }
+         .Table { rows, aligns } => vellum.render_table(s, rows, aligns, width, light, mut v)
+-        .Raw { text } => vellum.render_code(text, s.faces, light, BODY_PT * s.scale, LINE_H * s.scale, width, mut v)
++        .Raw { text } => vellum.render_code(text, "", s.faces, light, BODY_PT * s.scale, LINE_H * s.scale, width, mut v)
+     }
+ }
+ 
+@@ -594,7 +614,7 @@
+     if spaced { v.spacer("sp", .Fill, .Fixed(8.0)) }
+ }
+ 
+-fn render_code(text: str, faces: Faces, light: bool, size_pt: f32, line_h: f32, width: f32, mut v: ui.View<Msg>) {
++fn render_code(text: str, info: str, faces: Faces, light: bool, size_pt: f32, line_h: f32, width: f32, mut v: ui.View<Msg>) {
+     let shell = v.style(ui.Style {
+         bg: .Some(vellum.code_bg(light))
+         radius: 4.0
+@@ -608,6 +628,7 @@
+     // Same width as the code editor's box, so entering a block does not resize it.
+     v.col("code", ui.Box { w: .Fixed(width), style: shell }) { mut v =>
+         let lines = text.lines()
++        let toks = vellum.code_tones(text, info)
+         if lines.len() == 0u64 {
+             v.label_styled(" ", mono)
+             return
+@@ -616,7 +637,13 @@
+         for li in 0..lines.len() {
+             let line = if lines[li].len == 0u64 { " " } else { lines[li] }
+             v.row_ix(li, ui.Box { h: .Fixed(line_h), align: .Center }) { mut v =>
+-                v.text("t", line, mono)
++                if li < toks.len() && lines[li].len > 0u64 {
++                    for j in 0..toks[li].len() {
++                        let sp = toks[li][j]
++                        let st = v.style(ui.Style { color: .Some(vellum.tone_ink(sp.tone, light)), font: vellum.font_for(RunStyle {}, faces, size_pt) })
++                        v.text("t$j", line[sp.start..sp.end], st)
++                    }
++                } else { v.text("t", line, mono) }
+             }
+         }
+     }
+--- ws2/app/parse.blood	2026-12-23 22:16:42
++++ vws/app/parse.blood	2026-12-23 22:12:39
+@@ -30,7 +30,7 @@
+ pub enum Node {
+     Heading { level: u64, runs: Vec<Run> }
+     Para { runs: Vec<Run>, tight: bool }
+-    Code { text: str }
++    Code { text: str, info: str = "" }
+     Rule
+     Quote { children: Vec<Node> }
+     List { ordered: bool, items: Vec<Item>, tight: bool }
+@@ -278,9 +278,10 @@
+                 vellum.push_leaf(mut stack, mut out, Node.Para { runs, tight }, batch.sources[i])
+             }
+             .Rule => vellum.push_leaf(mut stack, mut out, Node.Rule, batch.sources[i]),
+-            .Code { text, .. } => {
++            .Code { text, info } => {
++                let tag = std.text.from_utf8_slice(md.Span.slice(info, batch.text)) ?? ""
+                 let body = std.text.from_utf8_slice(md.Span.slice(text, batch.text)) ?? ""
+-                vellum.push_leaf(mut stack, mut out, Node.Code { text: body }, batch.sources[i])
++                vellum.push_leaf(mut stack, mut out, Node.Code { text: body, info: tag }, batch.sources[i])
+             }
+             .Raw { text } => {
+                 let body = std.text.from_utf8_slice(md.Span.slice(text, batch.text)) ?? ""
+--- ws2/app/model.blood	2026-12-23 22:16:42
++++ vws/app/model.blood	2026-12-23 22:12:39
+@@ -23,6 +23,7 @@
+     pub light: bool = false
+     /// Text size multiplier (Cmd+= / Cmd+- / Cmd+0).
+     pub scale: f32 = 1.0
++    pub plates: Vec<Plate> = []
+     /// Column width: narrow, wide or full (footer toggle).
+     pub measure: Measure = .Auto
+     /// True while a press is held: moves extend the selection, hover does not.

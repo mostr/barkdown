@@ -1,0 +1,271 @@
+// Scene-level tests: the real draw and on functions against a FakeShell,
+// driving the input probe path end to end.
+namespace vellum.app_tests
+
+fn scene_model(text: str) -> vellum.Model {
+    vellum.Model.new(text)
+}
+
+/// `input_with` wants the `ui.run`-style callback; adapt to the runner-style one.
+fn on_cmd(mut s: vellum.Model, move msg: vellum.Msg, move cmds: ui.Cmds<vellum.Msg>) -> ui.Cmds<vellum.Msg> {
+    vellum.on(mut s, move msg, mut cmds)
+    move cmds
+}
+
+test "draw mounts a node per block plus the editor spacer" {
+    let m = scene_model("# Title\n\nBody text")
+    let w = ui.Scene.open<vellum.Msg>(64, 800.0, 600.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
+    assert w.control(vellum.block_id(0u64)) is .Some(_)
+    assert w.control(vellum.block_id(1u64)) is .Some(_)
+    assert w.control(ui.key("root").child("status")) is .None
+}
+
+fn editor_spacer(block: u64) -> ui.Id {
+    vellum.block_id(block).child("ed")
+}
+
+fn click_block(mut w: ui.Scene<vellum.Msg>, mut m: vellum.Model, block: u64) {
+    let .Some(rect) = w.rect_of(vellum.block_id(block)) else { return }
+    let x = rect.x + rect.w / 2.0
+    let y = rect.y + rect.h / 2.0
+    w.input_with(mut m, ui.Input.Down { x, y }, vellum.draw, on_cmd)
+}
+
+test "focusing a block mounts its editor, blur unmounts it" {
+    let m = scene_model("alpha\n\nbeta")
+    let w = ui.Scene.open<vellum.Msg>(64, 800.0, 600.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
+    click_block(mut w, mut m, 1u64)
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
+    assert w.rect_of(editor_spacer(1u64)) is .Some(_)
+    w.input_with(mut m, ui.Input.Key { key: .Escape }, vellum.draw, on_cmd)
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
+    assert w.rect_of(editor_spacer(1u64)) is .None
+}
+
+test "clicking then typing through the input probe edits the document" {
+    let m = scene_model("hello")
+    let w = ui.Scene.open<vellum.Msg>(64, 800.0, 600.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
+    click_block(mut w, mut m, 0u64)
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
+    match m.focus {
+        .Some(i) => assert i == 0u64
+        _ => assert false
+    }
+    w.input_with(mut m, ui.Input.Key { key: .Char { ch: '!' } }, vellum.draw, on_cmd)
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
+    // The click landed right of the text, so the caret went to its end.
+    assert m.text == "hello!"
+}
+
+test "enter inside a list continues the marker through the probe" {
+    let m = scene_model("- first")
+    let w = ui.Scene.open<vellum.Msg>(64, 800.0, 600.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
+    click_block(mut w, mut m, 0u64)
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
+    // Caret lands at 0 from the rendered click; jump to the end with End.
+    w.input_with(mut m, ui.Input.Key { key: .End }, vellum.draw, on_cmd)
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
+    w.input_with(mut m, ui.Input.Key { key: .Enter }, vellum.draw, on_cmd)
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
+    assert m.text == "- first\n- "
+}
+
+test "escape blurs to reading mode" {
+    let m = scene_model("hello")
+    let w = ui.Scene.open<vellum.Msg>(64, 800.0, 600.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
+    click_block(mut w, mut m, 0u64)
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
+    assert m.focus is .Some(0u64)
+    w.input_with(mut m, ui.Input.Key { key: .Escape }, vellum.draw, on_cmd)
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
+    assert m.focus is .None
+    assert m.ed is .None
+}
+
+test "alt arrows move the focused block" {
+    let m = scene_model("one\n\ntwo")
+    let w = ui.Scene.open<vellum.Msg>(64, 800.0, 600.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
+    click_block(mut w, mut m, 0u64)
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
+    w.input_with(mut m, ui.Input.Key { key: .Down, mods: ui.Mods { opt: true } }, vellum.draw, on_cmd)
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
+    match m.focus {
+        .Some(i) => assert i == 1u64
+        .None => assert false
+    }
+}
+
+test "backspace deletes through the probe" {
+    let m = scene_model("word")
+    let w = ui.Scene.open<vellum.Msg>(64, 800.0, 600.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
+    click_block(mut w, mut m, 0u64)
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
+    w.input_with(mut m, ui.Input.Key { key: .End }, vellum.draw, on_cmd)
+    w.input_with(mut m, ui.Input.Key { key: .Backspace }, vellum.draw, on_cmd)
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
+    assert m.text == "wor"
+}
+
+test "cmd s queues a save request" {
+    let m = scene_model("hello")
+    let w = ui.Scene.open<vellum.Msg>(64, 800.0, 600.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
+    click_block(mut w, mut m, 0u64)
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
+    w.input_with(mut m, ui.Input.Key { key: .Char { ch: 's' }, mods: ui.Mods { cmd: true } }, vellum.draw, on_cmd)
+    // No path yet: Cmd+S routes through the save-as dialog.
+    match m.file_request {
+        .Some(vellum.FileReq.SaveAs) => assert true
+        .Some(_) => assert false
+        .None => assert false
+    }
+}
+
+test "clicking a rendered block focuses it" {
+    let m = scene_model("one\n\ntwo")
+    let w = ui.Scene.open<vellum.Msg>(64, 800.0, 600.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
+    click_block(mut w, mut m, 1u64)
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
+    match m.focus {
+        .Some(i) => assert i == 1u64
+        .None => assert false
+    }
+}
+
+test "empty document shows the placeholder and focuses a virtual block" {
+    let m = scene_model("")
+    let w = ui.Scene.open<vellum.Msg>(64, 800.0, 600.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
+    assert w.control(vellum.block_id(0u64)) is .Some(_)
+    click_block(mut w, mut m, 0u64)
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
+    assert m.focus is .Some(0u64)
+    w.input_with(mut m, ui.Input.Key { key: .Char { ch: 'h' } }, vellum.draw, on_cmd)
+    w.input_with(mut m, ui.Input.Key { key: .Char { ch: 'i' } }, vellum.draw, on_cmd)
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
+    assert m.text == "hi"
+}
+
+test "hovering over the editor never selects" {
+    let m = scene_model("hello world")
+    let w = ui.Scene.open<vellum.Msg>(64, 800.0, 600.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
+    click_block(mut w, mut m, 0u64)
+    let .Some(rect) = w.rect_of(vellum.block_id(0u64)) else { assert false; return }
+    w.input_with(mut m, ui.Input.Up { x: rect.x + rect.w / 2.0, y: rect.y + rect.h / 2.0 }, vellum.draw, on_cmd)
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
+    // Plain mouse motion without a held button: the selection must stay empty.
+    w.input_with(mut m, ui.Input.Move { x: rect.x + 4.0, y: rect.y + 12.0 }, vellum.draw, on_cmd)
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
+    match m.ed {
+        .Some(e) => {
+            let (lo, hi) = vellum.Ed.sel_span(e)
+            assert lo == hi
+        }
+        .None => assert false
+    }
+}
+
+test "dragging over the editor extends the selection" {
+    let m = scene_model("hello world")
+    let w = ui.Scene.open<vellum.Msg>(64, 800.0, 600.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
+    // First click focuses the rendered block (caret at 0).
+    click_block(mut w, mut m, 0u64)
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
+    // The second press lands in the live editor, then the drag extends.
+    let .Some(rect) = w.rect_of(vellum.block_id(0u64)) else { assert false; return }
+    w.input_with(mut m, ui.Input.Down { x: rect.x + 120.0, y: rect.y + 12.0 }, vellum.draw, on_cmd)
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
+    w.input_with(mut m, ui.Input.Move { x: rect.x + 4.0, y: rect.y + 12.0 }, vellum.draw, on_cmd)
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
+    match m.ed {
+        .Some(e) => {
+            let (lo, hi) = vellum.Ed.sel_span(e)
+            assert hi > lo
+        }
+        .None => assert false
+    }
+    // Releasing ends the drag; the selection stays put and later hover moves
+    // must not extend it.
+    w.input_with(mut m, ui.Input.Up { x: rect.x + 4.0, y: rect.y + 12.0 }, vellum.draw, on_cmd)
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
+    let (lo0, hi0) = match m.ed {
+        .Some(e) => vellum.Ed.sel_span(e)
+        .None => (0u64, 0u64)
+    }
+    w.input_with(mut m, ui.Input.Move { x: rect.x + 60.0, y: rect.y + 12.0 }, vellum.draw, on_cmd)
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
+    match m.ed {
+        .Some(e) => {
+            let (lo, hi) = vellum.Ed.sel_span(e)
+            assert lo == lo0 && hi == hi0
+        }
+        .None => assert false
+    }
+}
+
+test "zoom steps clamp between 0.7 and 2.0" {
+    let m = scene_model("hello")
+    assert m.scale == 1.0
+    m.zoom(0.15)
+    assert m.scale > 1.0
+    for _ in 0..20 { m.zoom(0.15) }
+    assert m.scale == 2.0
+    for _ in 0..40 { m.zoom(-0.15) }
+    assert m.scale == 0.7
+    m.zoom(0.0)
+    assert m.scale == 1.0
+}
+
+test "cmd plus and minus step the text size" {
+    let m = scene_model("hello")
+    let w = ui.Scene.open<vellum.Msg>(64, 800.0, 600.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
+    w.input_with(mut m, ui.Input.Key { key: .Char { ch: '=' }, mods: ui.Mods { cmd: true } }, vellum.draw, on_cmd)
+    assert m.scale > 1.0
+    w.input_with(mut m, ui.Input.Key { key: .Char { ch: '0' }, mods: ui.Mods { cmd: true } }, vellum.draw, on_cmd)
+    assert m.scale == 1.0
+}
+
+test "clicking inside a rendered paragraph puts the caret under the pointer" {
+    let m = scene_model("hello world")
+    let w = ui.Scene.open<vellum.Msg>(64, 800.0, 600.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
+    let .Some(rect) = w.rect_of(vellum.block_id(0u64)) else { assert false; return }
+    // A few points into the text: somewhere inside "hello", not at 0 or the end.
+    w.input_with(mut m, ui.Input.Down { x: rect.x + 20.0, y: rect.y + 8.0 }, vellum.draw, on_cmd)
+    match m.ed {
+        .Some(e) => assert e.sel.caret > 0u64 && e.sel.caret < 5u64
+        .None => assert false
+    }
+}

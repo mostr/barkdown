@@ -1,0 +1,146 @@
+// Code blocks as Typora treats them: typing ``` makes one at once, only the
+// code lines are editable, and fences are syntax the caret never touches.
+namespace vellum.code_tests
+
+fn key(mut m: vellum.Model, k: ui.KeyIn) { let _ = m.key(k, ui.Mods {}) }
+
+fn is_code_ed(m: vellum.Model) -> bool {
+    match m.ed {
+        .Some(e) => e.code
+        .None => false
+    }
+}
+
+test "typing three backticks makes a code block with the caret inside" {
+    let m = vellum.Model.new("")
+    m.focus_end()
+    assert m.type_text("`")
+    assert m.type_text("`")
+    assert m.type_text("`")
+    assert m.text == "```\n\n```"
+    assert is_code_ed(m)
+    assert m.type_text("x")
+    assert m.text == "```\nx\n```"
+}
+
+test "three backticks after a paragraph make a code block below it" {
+    let m = vellum.Model.new("para")
+    m.focus_end()
+    for c in ["`", "`", "`"] { assert m.type_text(c) }
+    assert m.text == "para\n\n```\n\n```"
+    assert m.type_text("y")
+    assert m.text == "para\n\n```\ny\n```"
+}
+
+test "the code editor holds only the code lines" {
+    let m = vellum.Model.new("```\none\ntwo\n```")
+    assert m.focus_block(0u64, 0u64)
+    match m.ed {
+        .Some(e) => {
+            assert e.code
+            assert e.text == "one\ntwo"
+        }
+        .None => assert false
+    }
+}
+
+test "Enter inside code adds a code line" {
+    let m = vellum.Model.new("```\none\n```")
+    assert m.focus_block(0u64, 3u64)
+    key(mut m, .Enter)
+    assert m.type_text("two")
+    assert m.text == "```\none\ntwo\n```"
+    assert is_code_ed(m)
+}
+
+test "Enter at the start of a code line stays in the code" {
+    let m = vellum.Model.new("p\n\n```\none\n```")
+    assert m.focus_block(1u64, 0u64)
+    key(mut m, .Enter)
+    assert m.text == "p\n\n```\n\none\n```"
+}
+
+test "Right at the end of the last code line does not reach the fence" {
+    let m = vellum.Model.new("```\none\n```")
+    assert m.focus_block(0u64, 3u64)
+    key(mut m, .Right)
+    assert m.type_text("!")
+    assert m.text == "```\none!\n```"
+}
+
+test "Down from the last code line leaves the block" {
+    let m = vellum.Model.new("```\none\n```")
+    assert m.focus_block(0u64, 3u64)
+    key(mut m, .Down)
+    assert !is_code_ed(m)
+    assert m.type_text("after")
+    assert m.text == "```\none\n```\n\nafter"
+}
+
+test "Backspace in an empty code block removes the whole block" {
+    let m = vellum.Model.new("para\n\n```\n\n```")
+    assert m.focus_block(1u64, 0u64)
+    key(mut m, .Backspace)
+    assert m.blocks.len() == 1u64
+    assert !m.text.contains("```")
+    assert m.type_text("z")
+    assert m.text == "para\n\nz"
+}
+
+test "deleting code text then Backspace twice leaves no stray fence" {
+    let m = vellum.Model.new("```\nab\n```")
+    assert m.focus_block(0u64, 2u64)
+    key(mut m, .Backspace)
+    key(mut m, .Backspace)
+    key(mut m, .Backspace)
+    key(mut m, .Backspace)
+    assert !m.text.contains("`")
+}
+
+test "Backspace at the start of non-empty code does nothing" {
+    let m = vellum.Model.new("p\n\n```\nab\n```")
+    assert m.focus_block(1u64, 0u64)
+    key(mut m, .Backspace)
+    assert m.text == "p\n\n```\nab\n```"
+}
+
+test "a bare fence pair with no code line still edits cleanly" {
+    let m = vellum.Model.new("```\n```")
+    assert m.focus_block(0u64, 0u64)
+    assert m.type_text("q")
+    assert m.text == "```\nq\n```"
+}
+
+fn on_cmd(mut s: vellum.Model, move msg: vellum.Msg, move cmds: ui.Cmds<vellum.Msg>) -> ui.Cmds<vellum.Msg> {
+    vellum.on(mut s, move msg, mut cmds)
+    move cmds
+}
+
+test "clicking the second rendered code line puts the caret on it" {
+    let m = vellum.Model.new("```\none\ntwo\n```")
+    let w = ui.Scene.open<vellum.Msg>(64, 800.0, 600.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
+    let .Some(r) = w.rect_of(vellum.block_id(0u64)) else { assert false; return }
+    // Code box padding (8) + one line (22) + a little: inside "two".
+    w.input_with(mut m, ui.Input.Down { x: r.x + 10.0 + 12.0, y: r.y + 8.0 + 22.0 + 6.0 }, vellum.draw, on_cmd)
+    match m.ed {
+        .Some(e) => {
+            assert e.code
+            assert e.sel.caret >= 4u64 && e.sel.caret <= 7u64
+        }
+        .None => assert false
+    }
+}
+
+test "a run of Backspaces undoes as one step" {
+    let m = vellum.Model.new("")
+    m.focus_end()
+    assert m.type_text("abc")
+    let _ = m.key(.Backspace, ui.Mods {})
+    let _ = m.key(.Backspace, ui.Mods {})
+    let _ = m.key(.Backspace, ui.Mods {})
+    assert m.text == ""
+    let _ = m.key(.Char { ch: 'z' }, ui.Mods { cmd: true })
+    assert m.text == "abc"
+}

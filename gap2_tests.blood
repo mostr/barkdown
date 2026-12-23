@@ -1,0 +1,73 @@
+// The blank line between blocks: always one line tall, Enter is a no-op,
+// Down enters the next block.
+namespace vellum.gap2_tests
+
+fn on_cmd(mut s: vellum.Model, move msg: vellum.Msg, move cmds: ui.Cmds<vellum.Msg>) -> ui.Cmds<vellum.Msg> {
+    vellum.on(mut s, move msg, mut cmds)
+    move cmds
+}
+
+fn is_code_ed(m: vellum.Model) -> bool {
+    match m.ed {
+        .Some(e) => e.code
+        .None => false
+    }
+}
+
+test "Down from the blank line enters an empty code block below" {
+    let m = vellum.Model.new("para\n\n```\n\n```")
+    assert m.focus_block(0u64, 4u64)
+    let _ = m.key(.Enter, ui.Mods {})
+    let _ = m.key(.Down, ui.Mods {})
+    assert is_code_ed(m)
+    assert m.type_text("c")
+    assert m.text.contains("```\nc\n```")
+}
+
+test "Enter on the blank line between blocks changes nothing" {
+    let m = vellum.Model.new("para")
+    assert m.focus_block(0u64, 4u64)
+    let _ = m.key(.Enter, ui.Mods {})
+    let before = m.text.clone()
+    let _ = m.key(.Enter, ui.Mods {})
+    let _ = m.key(.Enter, ui.Mods {})
+    assert m.text == before
+}
+
+test "the blank line draws one line tall even with many blank lines in the file" {
+    let m = vellum.Model.new("a\n\n\n\n\n\n\n\nb")
+    assert m.focus_block(1u64, 0u64)
+    let _ = m.key(.Up, ui.Mods {})
+    // Into the gap after "a": open it the way Enter-above does.
+    m.focus_end()
+    let w = ui.Scene.open<vellum.Msg>(64, 800.0, 600.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
+    let gap = ui.key("root").child("scroll").child("blocks").child("gap").child("ed")
+    let .Some(r) = w.rect_of(gap) else { assert false; return }
+    assert r.h <= 22.5
+}
+
+test "a gap in the middle of many blank lines still draws one line" {
+    let m = vellum.Model.new("above\n\n# Head")
+    assert m.focus_block(1u64, 0u64)
+    let _ = m.key(.Enter, ui.Mods {})
+    let w = ui.Scene.open<vellum.Msg>(64, 800.0, 600.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
+    let gap = ui.key("root").child("scroll").child("blocks").child("gap").child("ed")
+    let .Some(r) = w.rect_of(gap) else { assert false; return }
+    assert r.h <= 22.5
+}
+
+test "clicking an empty rendered code block enters it" {
+    let m = vellum.Model.new("para\n\n```\n\n```")
+    let w = ui.Scene.open<vellum.Msg>(64, 800.0, 600.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
+    let .Some(r) = w.rect_of(vellum.block_id(1u64)) else { assert false; return }
+    w.input_with(mut m, ui.Input.Down { x: r.x + 30.0, y: r.y + 12.0 }, vellum.draw, on_cmd)
+    assert is_code_ed(m)
+    w.input_with(mut m, ui.Input.Key { key: .Char { ch: 'k' } }, vellum.draw, on_cmd)
+    assert m.text == "para\n\n```\nk\n```"
+}

@@ -1,0 +1,139 @@
+/// Minimal palette and typography, after OmaWrite: IBM Plex Mono for
+/// everything, one ink, one faint, one hairline per mode, nothing else.
+namespace vellum
+
+// User font face slots (16 and up) for the bundled IBM Plex Mono.
+pub const FACE_BODY: u8 = 16
+pub const FACE_BODY_BOLD: u8 = 17
+pub const FACE_BODY_ITALIC: u8 = 18
+pub const FACE_BODY_BOLD_ITALIC: u8 = 19
+
+/// The bundled font files, tried relative to the working directory.
+pub const PLEX_FILES: [str; 4] = [
+    "assets/fonts/IBMPlexMono-Regular.ttf"
+    "assets/fonts/IBMPlexMono-Italic.ttf"
+    "assets/fonts/IBMPlexMono-Bold.ttf"
+    "assets/fonts/IBMPlexMono-BoldItalic.ttf"
+]
+
+@derive(Copy)
+pub struct Faces {
+    /// True when the bundled IBM Plex Mono faces registered.
+    pub plex: bool = false
+}
+
+// Palette. `light` picks the mode; both are paper-and-ink neutral.
+pub fn bg(light: bool) -> ui.Color {
+    if light { ui.Color.srgb(250u8, 250u8, 248u8, 1.0) } else { ui.Color.srgb(24u8, 24u8, 26u8, 1.0) }
+}
+pub fn paper(light: bool) -> ui.Color {
+    if light { ui.Color.srgb(34u8, 34u8, 36u8, 1.0) } else { ui.Color.srgb(214u8, 214u8, 212u8, 1.0) }
+}
+pub fn muted(light: bool) -> ui.Color {
+    if light { ui.Color.srgb(130u8, 130u8, 127u8, 1.0) } else { ui.Color.srgb(124u8, 124u8, 122u8, 1.0) }
+}
+pub fn faint(light: bool) -> ui.Color {
+    if light { ui.Color.srgb(170u8, 170u8, 166u8, 1.0) } else { ui.Color.srgb(88u8, 88u8, 86u8, 1.0) }
+}
+pub fn link(light: bool) -> ui.Color {
+    if light { ui.Color.srgb(62u8, 99u8, 155u8, 1.0) } else { ui.Color.srgb(120u8, 152u8, 200u8, 1.0) }
+}
+pub fn sel(light: bool) -> ui.Color {
+    if light { ui.Color.srgb(222u8, 222u8, 216u8, 1.0) } else { ui.Color.srgb(54u8, 54u8, 58u8, 1.0) }
+}
+pub fn code_bg(light: bool) -> ui.Color {
+    if light { ui.Color.srgb(243u8, 243u8, 239u8, 1.0) } else { ui.Color.srgb(31u8, 31u8, 34u8, 1.0) }
+}
+pub fn hairline(light: bool) -> ui.Color {
+    if light { ui.Color.srgb(228u8, 228u8, 223u8, 1.0) } else { ui.Color.srgb(44u8, 44u8, 47u8, 1.0) }
+}
+
+// Type sizes in points. One family, one size for the body; weight and a
+// little scale carry all the structure.
+pub const BODY_PT: f32 = 14.0
+pub const MONO_PT: f32 = 13.5
+pub const STATUS_PT: f32 = 13.0
+pub const BAR_PT: f32 = 13.0
+pub const TITLE_PT: f32 = 12.5
+
+/// Body font for one inline style at `size_pt`. Mono for everything: bold,
+/// italic, and code all stay in the family.
+pub fn font_for(style: RunStyle, faces: Faces, size_pt: f32) -> ui.Font {
+    if faces.plex {
+        let face = if style.bold && style.italic { FACE_BODY_BOLD_ITALIC }
+        else if style.bold { FACE_BODY_BOLD }
+        else if style.italic { FACE_BODY_ITALIC }
+        else { FACE_BODY }
+        ui.Font.sized(size_pt, face)
+    } else {
+        ui.Font.sized(size_pt, ui.FACE_MONO)
+    }
+}
+
+/// Ink color for one inline style.
+pub fn ink_for(style: RunStyle, dim: bool, light: bool) -> ui.Color {
+    if style.link { link(light) } else if dim { muted(light) } else { paper(light) }
+}
+
+/// Heading size for an ATX level (1-6). Mono wants small steps.
+pub fn heading_pt(level: u64) -> f32 {
+    match level {
+        1u64 => 19.0
+        2u64 => 16.5
+        3u64 => 14.5
+        4u64 => 13.0
+        5u64 => 13.0
+        _ => 13.0
+    }
+}
+
+/// Body face for `faces`.
+pub fn face_body(faces: Faces) -> u8 {
+    if faces.plex { FACE_BODY } else { ui.FACE_MONO }
+}
+
+/// Bold face for `faces`.
+pub fn face_bold(faces: Faces) -> u8 {
+    if faces.plex { FACE_BODY_BOLD } else { ui.FACE_MONO }
+}
+
+/// Text column width: picked from the window (auto), a narrow reading
+/// measure, a wide one, or the whole window.
+@derive(Copy, Eq, Show)
+pub enum Measure { Auto, Narrow, Wide, Full }
+
+/// Column width for `ms` in a viewport `vp_w` points wide, never wider than
+/// the viewport minus its side margins.
+pub fn measure_w(ms: Measure, vp_w: f32) -> f32 {
+    let avail = vp_w - 2.0 * SIDE_PAD
+    let want = match ms {
+        // About half the window: a reading width on a laptop, a broad column
+        // on a big or panoramic screen, never edge to edge.
+        .Auto => {
+            let w = vp_w * 0.55
+            if w < 560.0 { 560.0 } else if w > 1400.0 { 1400.0 } else { w }
+        }
+        .Narrow => 560.0
+        .Wide => 880.0
+        .Full => avail
+    }
+    if want > avail { avail } else { want }
+}
+
+pub fn measure_label(ms: Measure) -> str {
+    match ms {
+        .Auto => "auto"
+        .Narrow => "narrow"
+        .Wide => "wide"
+        .Full => "full"
+    }
+}
+
+pub fn next_measure(ms: Measure) -> Measure {
+    match ms {
+        .Auto => .Narrow
+        .Narrow => .Wide
+        .Wide => .Full
+        .Full => .Auto
+    }
+}

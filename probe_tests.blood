@@ -1,0 +1,38 @@
+namespace vellum.probe_tests
+
+fn typed_all(base: str, tail: str) -> str {
+    let m = vellum.Model.new(base)
+    let w = ui.Scene.open<vellum.Msg>(64, 800.0, 600.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
+    let last = m.blocks.len() - 1u64
+    let _ = m.focus_block(last, m.blocks[last].end - m.blocks[last].start)
+    for i in 0..tail.len {
+        let c = tail[i..i + 1u64]
+        if c == "\n" {
+            let _ = m.key(.Enter, ui.Mods {})
+        } else {
+            let _ = m.type_text(c)
+        }
+        let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
+    }
+    m.blur()
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
+    m.text
+}
+
+test "typing a table then a dashed line does not trap" {
+    assert typed_all("Write.", "\n\n| foo | bar | baz |\n---\n\nas").ends_with("as")
+}
+
+test "typing a dashed line under text does not trap" {
+    assert typed_all("Write.", "\n\nasd werwer qwe\n---\nasd").ends_with("asd")
+}
+
+test "table with header only, then blur, renders" {
+    assert typed_all("Write.", "\n\n| foo | bar | baz |\n|---|\n\nas").ends_with("as")
+}
+
+test "table rows with uneven cells render" {
+    assert typed_all("Write.", "\n\n| a | b |\n|---|---|\n| 1 | 2 | 3 |\n| x |\n\nas").ends_with("as")
+}

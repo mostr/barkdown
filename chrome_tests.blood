@@ -1,0 +1,83 @@
+// The strip above the text (what is open) and the bar below it (controls).
+namespace vellum.chrome_tests
+
+fn scene(m: vellum.Model, width: f32) -> ui.Scene<vellum.Msg> {
+    let w = ui.Scene.open<vellum.Msg>(128, width, 600.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
+    w
+}
+fn text_of(w: ui.Scene<vellum.Msg>, id: ui.Id) -> str {
+    let decl = w.slab.v.decl
+    for i in 0..decl.id.len() {
+        if decl.id[i] == id {
+            let at = decl.text_at[i].to_u64()
+            return std.text.from_utf8_slice(decl.bytes[at..at + decl.text_len[i].to_u64()]) ?? ""
+        }
+    }
+    "nothing"
+}
+fn doc(path: str) -> vellum.Model {
+    let m = vellum.Model.new("text")
+    m.path = .Some(path.clone())
+    m.home = "/Users/me"
+    m
+}
+const BAR: str = "titlebar"
+
+test "the top strip names the file and its folder" {
+    let w = scene(doc("/Users/me/notes/trip/plan.md"), 900.0)
+    let bar = ui.key("root").child(BAR)
+    assert text_of(w, bar.child("name")) == "plan.md"
+    assert text_of(w, bar.child("place")) == "~/notes/trip"
+    let away = scene(doc("/Volumes/x/plan.md"), 900.0)
+    assert text_of(away, bar.child("place")) == "/Volumes/x"
+}
+test "an untitled document and unsaved edits are shown there" {
+    let bar = ui.key("root").child(BAR)
+    let m = vellum.Model.new("text")
+    assert text_of(scene(m, 900.0), bar.child("name")) == "Untitled"
+    assert text_of(scene(m, 900.0), bar.child("place")) == "not saved to a file"
+    let d = doc("/a/b.md")
+    d.dirty = true
+    assert text_of(scene(d, 900.0), bar.child("name")) == "● b.md"
+}
+test "a long path is shortened and never reaches the window buttons" {
+    let bar = ui.key("root").child(BAR)
+    for width in [400.0f32, 700.0] {
+        let w = scene(doc("/Users/me/${"very-long-folder/".repeat(12u64)}a-rather-long-file-name.md"), width)
+        let .Some(name) = w.rect_of(bar.child("name")) else { assert false; return }
+        assert name.x >= 80.0 && name.x + name.w <= width - 80.0
+        // In a very narrow window the name alone fits.
+        let .Some(place) = w.rect_of(bar.child("place")) else { continue }
+        assert place.x + place.w <= width
+    }
+}
+test "a folder that only starts like the home folder is not shortened" {
+    assert vellum.short_folder("/Users/me/a.md", "/Users/me") == "~"
+    assert vellum.short_folder("/Users/meg/x/a.md", "/Users/me") == "/Users/meg/x"
+    assert vellum.short_folder("/a.md", "/Users/me") == "/"
+    assert vellum.short_folder("/x/a.md", "") == "/x"
+}
+test "the bottom bar is big enough to read and hit" {
+    let w = scene(doc("/a/b.md"), 820.0)
+    let foot = ui.key("root").child("footer")
+    let .Some(bar) = w.rect_of(foot) else { assert false; return }
+    assert bar.h >= 38.0
+    for key in ["theme", "measure", "zoom_out", "zoom", "zoom_in"] {
+        let .Some(r) = w.rect_of(foot.child(key)) else { assert false; return }
+        assert r.h >= 26.0
+        assert r.w >= 26.0
+    }
+    assert vellum.STATUS_PT >= 13.0
+}
+test "long status text stays inside a narrow window" {
+    let m = doc("/a/b.md")
+    m.hover = "https://example.com/${"a".repeat(200u64)}"
+    for width in [420.0f32, 820.0] {
+        let w = scene(m, width)
+        let .Some(r) = w.rect_of(ui.key("root").child("footer").child("status")) else { continue }
+        assert r.x + r.w <= width
+    }
+}

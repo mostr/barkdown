@@ -1,0 +1,122 @@
+// Live styling of the block being edited: markers stay visible but faint,
+// headings size up once "# " is typed, closed inline pairs style at once.
+namespace vellum.live_tests
+
+/// Compact dump: per line "L<level>:" then segments as text with a style tag.
+fn dump(text: str) -> str {
+    let out: Vec<str> = []
+    for line in vellum.live_lines(text) {
+        let parts: Vec<str> = []
+        for s in line.segs {
+            let tag: str = ""
+            if s.mark { tag.push("m") }
+            if s.style.bold { tag.push("b") }
+            if s.style.italic { tag.push("i") }
+            if s.style.code { tag.push("c") }
+            if s.style.strike { tag.push("s") }
+            if s.style.link { tag.push("l") }
+            parts.push("${text[s.start..s.end]}/${tag}")
+        }
+        out.push("L${line.level}:${std.text.join(parts, "|")}")
+    }
+    std.text.join(out, "\n")
+}
+
+test "plain text is one unstyled segment" {
+    assert dump("hello") == "L0:hello/"
+}
+
+test "a heading marker with a space sets the level at once" {
+    assert dump("## ") == "L2:## /m"
+    assert dump("## Title") == "L2:## /m|Title/"
+    assert dump("# Big") == "L1:# /m|Big/"
+}
+
+test "hashes without a space are not a heading yet" {
+    assert dump("##") == "L0:##/"
+    assert dump("#tag") == "L0:#tag/"
+}
+
+test "seven hashes are not a heading" {
+    assert dump("####### x") == "L0:####### x/"
+}
+
+test "closed bold styles its inner text and marks the stars" {
+    assert dump("a **b** c") == "L0:a /|**/m|b/b|**/m| c/"
+}
+
+test "unclosed bold stays plain" {
+    assert dump("a **b") == "L0:a **b/"
+}
+
+test "italic, code and strike style when closed" {
+    assert dump("*i*") == "L0:*/m|i/i|*/m"
+    assert dump("`c`") == "L0:`/m|c/c|`/m"
+    assert dump("~~s~~") == "L0:~~/m|s/s|~~/m"
+}
+
+test "code spans do not style their insides" {
+    assert dump("`**x**`") == "L0:`/m|**x**/c|`/m"
+}
+
+test "bold inside a heading keeps the heading level" {
+    assert dump("# a **b**") == "L1:# /m|a /|**/m|b/b|**/m"
+}
+
+test "nested italic inside bold carries both styles" {
+    assert dump("**a *b***") == "L0:**/m|a /b|*/mb|b/bi|*/mb|**/m"
+}
+
+test "links mark the brackets and url" {
+    assert dump("[t](u)") == "L0:[/m|t/l|](u)/m"
+}
+
+test "list and quote markers are faint" {
+    assert dump("- item") == "L0:-/m| /m|item/"
+    assert dump("> q") == "L0:> /m|q/"
+    assert dump("1. one") == "L0:1. /m|one/"
+}
+
+test "each hard line is styled on its own" {
+    assert dump("# H\nbody") == "L1:# /m|H/\nL0:body/"
+}
+
+test "segments cover every byte of the line" {
+    let text = "x **y** [z](w) `q`"
+    let lines = vellum.live_lines(text)
+    let at: u64 = 0
+    for s in lines[0].segs {
+        assert s.start == at
+        at = s.end
+    }
+    assert at == text.len
+}
+
+test "fence lines are markers and code inside is not parsed" {
+    assert dump("```\n**x**\n```") == "L0:```/m\nL0:**x**/c\nL0:```/m"
+}
+
+fn editor_h(m: vellum.Model) -> f32 {
+    let w = ui.Scene.open<vellum.Msg>(64, 800.0, 600.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
+    match w.rect_of(vellum.block_id(0u64).child("ed")) {
+        .Some(r) => r.h
+        .None => 0.0
+    }
+}
+
+test "typing ## sizes the edited line up at once, # sizes it further" {
+    let m = vellum.Model.new("Hi")
+    assert m.focus_block(0u64, 0u64)
+    let body = editor_h(m)
+    assert m.type_text("## ")
+    assert m.text == "## Hi"
+    let h2 = editor_h(m)
+    assert h2 > body
+    m.set_caret(0u64, false)
+    let _ = m.key(.Delete, ui.Mods {})
+    assert m.text == "# Hi"
+    let h1 = editor_h(m)
+    assert h1 > h2
+}

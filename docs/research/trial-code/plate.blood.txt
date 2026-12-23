@@ -1,0 +1,107 @@
+namespace vellum
+
+fn rgb(r: u8, g: u8, b: u8) -> ui.Color { ui.Color.srgb(r, g, b, 1.0) }
+fn xpaper(l: bool) -> ui.Color { if l { rgb(34u8, 34u8, 36u8) } else { rgb(214u8, 214u8, 212u8) } }
+fn xmuted(l: bool) -> ui.Color { if l { rgb(130u8, 130u8, 127u8) } else { rgb(124u8, 124u8, 122u8) } }
+fn xbg(l: bool) -> ui.Color { if l { rgb(250u8, 250u8, 248u8) } else { rgb(24u8, 24u8, 26u8) } }
+fn xcode_bg(l: bool) -> ui.Color { if l { rgb(243u8, 243u8, 239u8) } else { rgb(31u8, 31u8, 34u8) } }
+
+fn series(n: u64) -> ui.Color {
+    match n % 6u64 { 0u64 => rgb(98u8, 138u8, 196u8), 1u64 => rgb(196u8, 118u8, 100u8), 2u64 => rgb(110u8, 160u8, 112u8), 3u64 => rgb(190u8, 152u8, 84u8), 4u64 => rgb(150u8, 122u8, 186u8), _ => rgb(92u8, 160u8, 168u8) }
+}
+fn on_bg(x: ui.Color, a: f32, l: bool) -> ui.Color { ui.Color.over_srgb(bg(l), x, a) }
+
+fn shade(ink: diagram.Ink, l: bool) -> ui.Color {
+    match ink {
+        .Text => paper(l)
+        .Muted => muted(l)
+        .Accent => if l { rgb(62u8, 99u8, 155u8) } else { rgb(120u8, 152u8, 200u8) }
+        .Node => code_bg(l)
+        .Border => on_bg(paper(l), 0.32, l)
+        .Cluster => on_bg(paper(l), 0.03, l)
+        .Note => on_bg(paper(l), 0.09, l)
+        .Page => bg(l)
+        .Series { n, alpha } => on_bg(series(n), alpha, l)
+        .Wash { n, alpha } => on_bg(series(n), 0.28 * alpha, l)
+        .Rim { n, alpha } => on_bg(series(n), alpha, l)
+        .OnSeries { .. } => rgb(24u8, 24u8, 26u8)
+        .Faint { alpha } => on_bg(paper(l), alpha, l)
+        .Mood { score } => if score >= 4.0 { series(2u64) } else if score >= 3.0 { series(3u64) } else { series(1u64) }
+        .Features { .. } => rgb(24u8, 24u8, 26u8)
+        .Frame => on_bg(paper(l), 0.16, l)
+        .Block { n } => on_bg(series(n), 0.5, l)
+        .BlockEdge { n } => series(n)
+        .OnBlock { .. } => paper(l)
+        .Given { rgba } => ui.Color.from_rgb(rgba >> 8, (rgba & 255).to_f32() / 255.0)
+        .Tint { rgba } => on_bg(ui.Color.from_rgb(rgba >> 8, 1.0), 0.3, l)
+        .Stroke { rgba } => ui.Color.from_rgb(rgba >> 8, 1.0)
+    }
+}
+
+fn tone_ink(t: syntax.Tone, l: bool) -> ui.Color {
+    match t {
+        .Keyword | .Info => if l { rgb(62u8, 99u8, 155u8) } else { rgb(120u8, 152u8, 200u8) }
+        .StringLit | .Addition => if l { rgb(74u8, 118u8, 72u8) } else { rgb(146u8, 178u8, 130u8) }
+        .Comment => muted(l)
+        .Number | .Constant => if l { rgb(152u8, 98u8, 36u8) } else { rgb(208u8, 164u8, 108u8) }
+        .Type => if l { rgb(116u8, 84u8, 148u8) } else { rgb(178u8, 156u8, 208u8) }
+        .Function => if l { rgb(38u8, 112u8, 122u8) } else { rgb(126u8, 184u8, 190u8) }
+        .Deletion => if l { rgb(168u8, 68u8, 60u8) } else { rgb(214u8, 124u8, 114u8) }
+        _ => paper(l)
+    }
+}
+
+fn pt(p: diagram.Pt, dx: f32) -> ui.canvas.Pt { ui.canvas.Pt.new(p.x + dx + 24.0, p.y + 24.0) }
+
+fn pen(p: diagram.Pen, l: bool) -> ui.canvas.StrokeStyle {
+    let ink = shade(p.ink, l)
+    if p.dash <= 0.0 { return ui.canvas.StrokeStyle { width: p.width, ink, caps: if p.cut { 0u32 } else { ui.CAP_ROUND } } }
+    let period = p.dash + if p.gap > 0.0 { p.gap } else { p.dash }
+    ui.canvas.StrokeStyle { width: p.width, ink, dash_period: period, dash_duty: p.dash / period, caps: ui.CAP_DASH }
+}
+
+fn paint_plate(d: diagram.Drawing, light: bool, width: f32, mut v: ui.View<Msg>) {
+    let sz = ui.Size { w: width, h: d.h + 48.0 }
+    let whole = ui.Box { w: .Fixed(sz.w), h: .Fixed(sz.h) }
+    let dx = (width - d.w) / 2.0 - 24.0
+    v.stack("plate", whole) { mut v =>
+        for i in 0..d.marks.len() { v.stack("m$i", whole) { mut v => paint_mark(d.marks[i], light, dx, sz, mut v) } }
+    }
+}
+
+fn paint_mark(m: diagram.Mark, l: bool, dx: f32, sz: ui.Size, mut v: ui.View<Msg>) {
+    match m {
+        .Card { x, y, w, h, radius, fill, edge } => {
+            let inside = if fill is .Some(ink) { shade(ink, l) } else { ui.Color.clear() }
+            let (o, line): (f32, ui.Color) = if edge is .Some(p) { (p.width / 2.0, shade(p.ink, l)) } else { (0.0, ui.Color.clear()) }
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x + dx + 24.0 - o, y + 24.0 - o, w + 2.0 * o, h + 2.0 * o), fill: inside, radius: radius + if radius > 0.0 { o } else { 0.0 }, border_w: 2.0 * o, border_color: line })
+        }
+        .Fill { points, ink } => {
+            let tris: Vec<ui.engine.TriInst> = []
+            for k in 0..points.len() / 3u64 {
+                let (a, b, d) = (pt(points[3u64 * k], dx), pt(points[3u64 * k + 1u64], dx), pt(points[3u64 * k + 2u64], dx))
+                let e = diagram.inner_sides(points, k)
+                let sharp = (if e[0] { ui.engine.TRI_SHARP_AB } else { 0u32 }) | (if e[1] { ui.engine.TRI_SHARP_BC } else { 0u32 }) | (if e[2] { ui.engine.TRI_SHARP_CA } else { 0u32 })
+                tris.push(ui.engine.tri_solid(a.x, a.y, b.x, b.y, d.x, d.y, shade(ink, l), 1.0, ui.engine.NO_CLIP, sharp))
+            }
+            v.tris(tris)
+        }
+        .Line { from, to, pen: p } => v.canvas_static("s", sz) { mut ctx => ctx.line(pt(from, dx), pt(to, dx), pen(p, l)) }
+        .Curve { from, a, b, to, pen: p } => v.canvas_static("s", sz) { mut ctx => ctx.cubic_bezier(pt(from, dx), pt(a, dx), pt(b, dx), pt(to, dx), pen(p, l)) }
+        .Label { text, x, y, w, font, ink } => {
+            let h = page.leading(font.size)
+            let face = if font.face is .Strong | .Label { 17u8 } else { 16u8 }
+            let _ = v.paint_text(text, ui.PaintText { at: ui.Rect.new(x + dx + 24.0, y + 24.0 - 0.35 * font.size - h / 2.0, w + 4.0, h), color: shade(ink, l), font: ui.Font.sized(font.size, face) })
+        }
+    }
+}
+
+/// Layout measures with the same registered faces the painter uses.
+pub layer page.Type.Host(host: u64): page.Type needs { ui.WindowHost } {
+    fn width(text: str, font: page.Font) -> f32 {
+        let face: u64 = if font.face is .Strong | .Label { 17u64 } else { 16u64 }
+        ui.WindowHost.measure_text(host, text, font.size, face, "")
+    }
+    fn rise(font: page.Font) -> f32 { font.size * 0.35 }
+}
+

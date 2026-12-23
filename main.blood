@@ -1,0 +1,350 @@
+/// Vellum: a one-pane Markdown editor. Native macOS window through `pkg/ui`,
+/// GFM parsing through `pkg/md`, dialogs through `pkg/ui/desktop`.
+namespace vellum
+
+pub fn main() -> u8 {
+    provide { std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemStdio, ui.WindowHost, ui.desktop.DesktopSys } {
+        provide { ui.desktop.Host.Live } {
+            vellum.run()
+        }
+    }
+}
+
+fn welcome() -> str {
+    "# Vellum
+
+Write.
+
+Click into this line to see its Markdown; leave it and it settles back. Save with **Cmd+S**, flip the light with **Cmd+Shift+L**, or just type.
+"
+}
+
+pub fn run() -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, ui.desktop.Host } {
+    let r = ui.app.Runner.open<ui.app.Main, Msg>()
+    defer r.close()
+    let m = vellum.Model.new(vellum.welcome())
+    m.home = std.sys.Env.var("HOME") ?? ""
+    // A Markdown file given at launch (`open Vellum.app --args file.md`) opens
+    // instead of the welcome text. Flags (macOS adds `-psn_...`) are skipped.
+    for a in std.os.args() {
+        if a.len > 0u64 && !a.starts_with("-") {
+            vellum.open_path(mut m, a)
+            break
+        }
+    }
+    let fonts_done = false
+    let last_w: f32 = 0.0
+    let last_h: f32 = 0.0
+    // Scrolling needs the layout of the state it follows: wait for its draw.
+    let drawn = false
+    let looked_at: u64 = 0
+    let pics_parsed: u64 = 0
+    let pics_path: Option<str> = .None
+    let pics_wanted: Vec<str> = []
+    let clean = true
+    defer { if !clean { r.abort_turn() } }
+
+    while !r.should_exit() {
+        clean = false
+        let name = match m.path {
+            .Some(p) => vellum.basename(p)
+            .None => "Untitled"
+        }
+        let title = if m.dirty { "● ${name} — Vellum" } else { "${name} — Vellum" }
+        r.sh.clear()
+        let spec = ui.app.WindowSpec {
+            kind: .Standard { initial_size: ui.app.Size { w: 820.0, h: 640.0 } }
+            theme: if m.light { ui.tokens.Theme.Light } else { ui.tokens.Theme.Dark }
+        }
+        r.sh.window_with(ui.app.MAIN, title, spec)
+        r.reconcile_windows()
+        if r.is_open(ui.app.MAIN) {
+            m.host = r.window_handle(ui.app.MAIN)
+        }
+        if !fonts_done {
+            match r.find_slot(ui.app.MAIN) {
+                .Some(slot) => {
+                    let leased = r.take_slot(slot)
+                    if move leased is .Some(lw) {
+                        defer r.restore_slot(slot, move lw)
+                        let plex = lw.sh.font(FACE_BODY, PLEX_FILES[0], 0u8)
+                        if plex {
+                            let _ = lw.sh.font(FACE_BODY_ITALIC, PLEX_FILES[1], 0u8)
+                            let _ = lw.sh.font(FACE_BODY_BOLD, PLEX_FILES[2], 0u8)
+                            let _ = lw.sh.font(FACE_BODY_BOLD_ITALIC, PLEX_FILES[3], 0u8)
+                        }
+                        m.faces = Faces { plex }
+                        fonts_done = true
+                    }
+                }
+                .None => ()
+            }
+        }
+
+        let pump = r.begin_pre_shell()
+        loop {
+            match move pump {
+                .Done => {
+                    if r.is_post_route() { break }
+                    if r.check_quit_after_step() {
+                        clean = true
+                        vellum.save_on_exit(mut m)
+                        return 0u8
+                    }
+                    let qp = r.maybe_queue_quit()
+                    if !(qp is .Done) {
+                        pump = move qp
+                        continue
+                    }
+                    r.reconcile_wakes()
+                    r.begin_post_route()
+                    pump = r.poll_and_begin_route()
+                }
+                .Draw { slot } => {
+                    let leased = r.take_slot(slot)
+                    if move leased is .Some(lw) {
+                        defer r.restore_slot(slot, move lw)
+                        vellum.draw(m, mut lw.session.scene.draft)
+                    }
+                    drawn = true
+                    pump = r.after_draw()
+                }
+                .On { slot, msg } => {
+                    let sink = r.begin_on_any(slot)
+                    vellum.on(mut m, move msg, mut sink)
+                    drawn = false
+                    pump = r.end_on_any(slot, move sink)
+                }
+                .ShellChange { .. } => {
+                    pump = .Done
+                }
+            }
+        }
+
+        // A resize lays out against the previous viewport for one frame;
+        // draw again once the size settles so the column re-centers.
+        match r.window(ui.app.MAIN) {
+            .Some(info) => {
+                if info.w != last_w || info.h != last_h {
+                    last_w = info.w
+                    last_h = info.h
+                    r.invalidate(ui.app.MAIN)
+                }
+            }
+            .None => ()
+        }
+
+        // Keep the caret on screen after an edit or caret move.
+        if m.follow || m.to_top || m.to_fit || m.refocus > 0u64 || m.page is .Some(_) {
+            if drawn {
+                match r.find_slot(ui.app.MAIN) {
+                    .Some(slot) => {
+                        let leased = r.take_slot(slot)
+                        if move leased is .Some(lw) {
+                            defer r.restore_slot(slot, move lw)
+                            vellum.after_input(mut lw.session.scene, mut m)
+                        }
+                    }
+                    .None => ()
+                }
+            }
+            r.invalidate(ui.app.MAIN)
+            r.wake_now()
+        }
+
+        // Host-side work queued by `on`: clipboard, files and links.
+        let touched = vellum.drain_clipboard(mut m)
+        let touched_files = vellum.drain_files(mut m)
+        let touched_link = vellum.drain_link(mut m)
+        // Coming back to the window wakes this loop, so another program's
+        // change shows up then. Once a second is plenty.
+        let now = ui.WindowHost.now_ns()
+        let look = now - looked_at > 1000000000u64
+        if look { looked_at = now }
+        let news = look && vellum.check_disk(mut m)
+        if touched || touched_files || touched_link || news {
+            drawn = false
+            r.invalidate(ui.app.MAIN)
+            r.wake_now()
+        }
+
+        // Pictures load one per turn, so a page full of them stays usable.
+        if look || m.path != pics_path || m.parsed != pics_parsed {
+            pics_path = m.path.clone()
+            pics_parsed = m.parsed
+            let free = vellum.drop_pics(mut m)
+            if free.len() > 0u64 {
+                let _ = r.with_window(ui.app.MAIN) { mut sh => for id in free { sh.release_image(id) } }
+                r.invalidate(ui.app.MAIN)
+            }
+            pics_wanted = vellum.missing_pics(m)
+            // Taken from the end: the top of the document comes first.
+            pics_wanted.reverse()
+        }
+        if pics_wanted.len() > 0u64 {
+            vellum.load_pic(mut r, mut m, pics_wanted.pop() ?? "")
+            drawn = false
+            r.invalidate(ui.app.MAIN)
+            r.wake_now()
+        }
+        clean = true
+    }
+    vellum.save_on_exit(mut m)
+    0u8
+}
+
+/// Reads one picture into the window's memory.
+fn load_pic(mut r: ui.app.Runner<ui.app.Main, Msg>, mut m: Model, path: str) needs { std.sys.Fs, ui.WindowHost } {
+    let id = ui.ImageId.none()
+    let stamp = vellum.stamp_of(path)
+    let w: u32 = 0
+    let h: u32 = 0
+    match vellum.read_pic(path) {
+        .Some(p) => {
+            let _ = r.with_window(ui.app.MAIN) { mut sh =>
+                id = sh.upload_image(p.pixels.pixels.view_of(), p.pixels.w.to_u64(), p.pixels.h.to_u64())
+            }
+            w = p.w
+            h = p.h
+        }
+        .None => ()
+    }
+    m.pics.push(Pic { path: path.clone(), id, w, h, stamp })
+}
+
+/// Last chance for unsaved text when the app quits: a named document is
+/// written (auto-save may still be pending), an untitled one gets the save
+/// dialog. Cancelling the dialog discards it.
+pub fn save_on_exit(mut m: Model) needs { std.sys.Fs, ui.desktop.Host } {
+    if !m.dirty { return }
+    if m.path is .None && m.text.trim().len == 0u64 { return }
+    m.request_save()
+    let _ = vellum.drain_files(mut m)
+    if m.dirty && m.path is .Some(_) {
+        // Its place cannot be written (moved, read-only), or holds another
+        // program's version: offer another one.
+        m.file_request = .Some(.SaveAs)
+        let _ = vellum.drain_files(mut m)
+    }
+}
+
+/// Reads or writes the system clipboard for a queued request.
+fn drain_clipboard(mut m: Model) -> bool needs { ui.WindowHost } {
+    let req = std.mem.replace(mut m.clip_request, .None)
+    if req is .None { return false }
+    if m.host == 0u64 { return false }
+    match req {
+        .Some(.Read) => {
+            match ui.engine.host_clipboard_read(m.host) {
+                .Some(text) => {
+                    let _ = m.paste(text)
+                    m.follow = true
+                    m.refocus = REFOCUS_TURNS
+                    true
+                }
+                .None => {
+                    m.status = "Clipboard unavailable"
+                    true
+                }
+            }
+        }
+        .Some(.Write(text)) => {
+            let _ = ui.engine.host_clipboard_write(m.host, text)
+            true
+        }
+        .None => false
+    }
+}
+
+/// Saves and says how it went; `over` replaces another program's version.
+fn save_status(mut m: Model, over: bool) needs { std.sys.Fs } {
+    try { if over { m.save_over()? } else { m.save()? } } catch {
+        std.sys.IoError { .. } => m.status = "Could not save the file"
+    }
+}
+
+/// Opens `path` in this window; on failure the document stays.
+fn open_path(mut m: Model, path: str) needs { std.sys.Fs } {
+    try {
+        let loaded = vellum.load_file(path)?
+        m.adopt(loaded)
+    } catch {
+        std.sys.IoError { .. } => m.status = "Could not open ${path}"
+        std.Malformed { .. } => m.status = "Not a UTF-8 text file"
+    }
+}
+
+/// Saves, saves-as (with a dialog) or opens (with a dialog) for a queued request.
+fn drain_files(mut m: Model) -> bool needs { std.sys.Fs, ui.desktop.Host } {
+    let req = std.mem.replace(mut m.file_request, .None)
+    if req is .None { return false }
+    match req {
+        .Some(.Save) => {
+            vellum.save_status(mut m, false)
+            true
+        }
+        .Some(.KeepMine) => {
+            vellum.save_status(mut m, true)
+            true
+        }
+        .Some(.LoadTheirs) => {
+            m.load_theirs()
+            true
+        }
+        .Some(.SaveAs) => {
+            let suggested = match m.path {
+                .Some(p) => if m.conflict { "My version of ${vellum.basename(p)}" } else { vellum.basename(p) }
+                .None => "Untitled.md"
+            }
+            let picked = try { ui.desktop.save_file(ui.desktop.SaveFileOptions { default_name: .Some(suggested) })? } catch {
+                ui.desktop.Error.Unsupported => { m.status = "Save dialog unavailable"; .None }
+                ui.desktop.Error.InvalidInput { .. } => { m.status = "Save dialog unavailable"; .None }
+                ui.desktop.Error.InvalidUrl { .. } => { m.status = "Save dialog unavailable"; .None }
+                ui.desktop.Error.Failed { .. } => { m.status = "Save dialog failed"; .None }
+            }
+            match picked {
+                .Some(path) => {
+                    let before = m.path.clone()
+                    m.path = .Some(path)
+                    try {
+                        // The dialog already asked about an existing file.
+                        m.save_over()?
+                    } catch {
+                        std.sys.IoError { .. } => {
+                            // Keep the old name: this one holds nothing.
+                            m.path = before
+                            m.status = "Could not save the file"
+                        }
+                    }
+                }
+                .None => ()
+            }
+            true
+        }
+        .Some(.Open) => {
+            let picked = try { ui.desktop.open_files(ui.desktop.OpenFileOptions {})? } catch {
+                ui.desktop.Error.Unsupported => { m.status = "Open dialog unavailable"; .None }
+                ui.desktop.Error.InvalidInput { .. } => { m.status = "Open dialog unavailable"; .None }
+                ui.desktop.Error.InvalidUrl { .. } => { m.status = "Open dialog unavailable"; .None }
+                ui.desktop.Error.Failed { .. } => { m.status = "Open dialog failed"; .None }
+            }
+            match picked {
+                .Some(paths) => {
+                    if paths.len() > 0u64 {
+                        vellum.open_path(mut m, paths[0])
+                    }
+                }
+                .None => ()
+            }
+            true
+        }
+        .None => false
+    }
+}
+
+/// The last path component of `path`.
+pub fn basename(path: str) -> str {
+    let i = path.len
+    while i > 0u64 && path.byte(i - 1u64) != '/' { i -= 1u64 }
+    path[i..path.len].clone()
+}

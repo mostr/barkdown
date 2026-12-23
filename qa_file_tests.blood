@@ -1,0 +1,61 @@
+// Saving and quitting must never lose text.
+namespace vellum.qa_file_tests
+
+fn typed(text: str, path: Option<str>) -> vellum.Model {
+    let m = vellum.Model.new("")
+    let _ = m.focus_block(0u64, 0u64)
+    let _ = m.type_text(text)
+    m.path = path.clone()
+    m
+}
+
+test "a failed Save As keeps the document untitled and unsaved" {
+    provide { std.sys.SystemFs, ui.desktop.Host.Memory } {
+        ui.desktop.MemoryDesktopCtrl.push_save_reply(.Some("/no-such-folder/x.md"))
+        let m = typed("draft", .None)
+        m.file_request = .Some(vellum.FileReq.SaveAs)
+        let _ = vellum.drain_files(mut m)
+        assert m.path is .None
+        assert m.dirty
+        assert m.status == "Could not save the file"
+    }
+}
+
+test "quitting saves pending changes of a named document" {
+    provide { std.sys.SystemFs, ui.desktop.Host.Memory } {
+        let path = "/tmp/vellum-quit-test.md"
+        let m = typed("last words", .Some(path.clone()))
+        vellum.save_on_exit(mut m)
+        assert !m.dirty
+        assert (std.sys.Fs.read_text(path) ?? "") == "last words"
+    }
+}
+
+test "quitting offers to save an untitled document" {
+    provide { std.sys.SystemFs, ui.desktop.Host.Memory } {
+        ui.desktop.MemoryDesktopCtrl.push_save_reply(.Some("/tmp/vellum-quit-untitled.md"))
+        let m = typed("untitled words", .None)
+        vellum.save_on_exit(mut m)
+        assert (std.sys.Fs.read_text("/tmp/vellum-quit-untitled.md") ?? "") == "untitled words"
+    }
+}
+
+test "quitting an untouched or empty document asks nothing" {
+    provide { std.sys.SystemFs, ui.desktop.Host.Memory } {
+        ui.desktop.MemoryDesktopCtrl.push_save_reply(.Some("/tmp/vellum-must-not-exist.md"))
+        let m = vellum.Model.new("welcome")
+        vellum.save_on_exit(mut m)
+        let blank = typed(" ", .None)
+        vellum.save_on_exit(mut blank)
+        assert (std.sys.Fs.read_text("/tmp/vellum-must-not-exist.md") ?? "none") == "none"
+    }
+}
+
+test "quitting when the file cannot be written offers another place" {
+    provide { std.sys.SystemFs, ui.desktop.Host.Memory } {
+        ui.desktop.MemoryDesktopCtrl.push_save_reply(.Some("/tmp/vellum-quit-rescue.md"))
+        let m = typed("rescued", .Some("/no-such-folder/x.md"))
+        vellum.save_on_exit(mut m)
+        assert (std.sys.Fs.read_text("/tmp/vellum-quit-rescue.md") ?? "") == "rescued"
+    }
+}

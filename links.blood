@@ -1,0 +1,198 @@
+/// Links: finding the one under the pointer, and following it.
+namespace vellum
+
+/// The link target of the drawn piece at `x`, `y`.
+pub fn link_in_rows(rows: Vec<HitRow>, x: f32, y: f32) -> Option<str> {
+    for r in rows {
+        if y < r.y || y >= r.y + r.h || x < r.x || x >= r.x + r.w { continue }
+        let left = r.x + r.inset
+        for p in r.pieces {
+            if x >= left && x < left + p.w { return p.dest.clone() }
+            left += p.w
+        }
+    }
+    .None
+}
+
+/// The link target written around offset `at` of Markdown source.
+pub fn link_at(text: str, at: u64) -> Option<str> {
+    let ls = vellum.line_start_of(text, at)
+    let le = vellum.line_end_of(text, at)
+    let i = ls
+    while i < le {
+        if text.byte(i) == '[' {
+            match vellum.try_pair(text, ls, i, le, RunStyle {}) {
+                .Some(p) => {
+                    if at >= i && at < p.close_end {
+                        // The target may carry a title, or sit in <...>.
+                        let inside = text[p.inner_end + 2u64..p.close_end - 1u64].trim()
+                        let cut = inside.len
+                        for k in 1u64..inside.len {
+                            let q = inside.byte(k)
+                            if (q == '"' || q == '\'' || q == '(') && inside.byte(k - 1u64) == ' ' {
+                                cut = k
+                                break
+                            }
+                        }
+                        let dest = inside[0..cut].trim()
+                        if dest.starts_with("<") && dest.ends_with(">") { return .Some(dest[1u64..dest.len - 1u64].clone()) }
+                        return .Some(dest.clone())
+                    }
+                    i = p.close_end
+                    continue
+                }
+                .None => ()
+            }
+        }
+        i += 1u64
+    }
+    // A bare address: the word around `at` without its punctuation.
+    let a = if at > le { le } else { at }
+    let b = a
+    while a > ls && !vellum.ends_address(text.byte(a - 1u64)) { a -= 1u64 }
+    while b < le && !vellum.ends_address(text.byte(b)) { b += 1u64 }
+    b = vellum.address_end(text, a, b)
+    let word = text[a..b]
+    if at >= b { return .None }
+    if word.starts_with("www.") { return .Some("http://${word}") }
+    if word.starts_with("http://") || word.starts_with("https://") || word.starts_with("mailto:") { return .Some(word.clone()) }
+    .None
+}
+
+/// `a..b` without closing punctuation, which belongs to the sentence.
+fn address_end(text: str, a: u64, b: u64) -> u64 {
+    let end = b
+    while end > a {
+        let c = text.byte(end - 1u64)
+        if c != '.' && c != ',' && c != ';' && c != ':' && c != '!' && c != '?' && c != '\'' && c != '*' && c != '_' && c != '~' { break }
+        end -= 1u64
+    }
+    end
+}
+
+fn ends_address(b: u8) -> bool {
+    b == ' ' || b == '\t' || b == '<' || b == '>' || b == '(' || b == ')' || b == '[' || b == ']' || b == '"' || b == '|' || b == '\n'
+}
+
+/// The scheme of `dest` ("https"), lower case, or "" for paths and fragments.
+fn scheme_of(dest: str) -> str {
+    for i in 0..dest.len {
+        let b = dest.byte(i)
+        if b == ':' { return std.text.ascii_lower_str(dest[0..i].clone()) }
+        if !(vellum.is_word(b) || b == '+' || b == '-' || b == '.') { return "" }
+    }
+    ""
+}
+
+/// `%20` and friends turned back into characters; broken escapes stay.
+fn unescaped(s: str) -> str {
+    let out: str = ""
+    std.enc.push_percent_decode_lossy(mut out, s)
+    out
+}
+
+/// The file a link or picture target names, seen from the document at `doc`.
+/// `.None` for web addresses, and for relative paths in an untitled document.
+pub fn file_target(doc: Option<str>, dest: str) -> Option<str> {
+    let scheme = vellum.scheme_of(dest)
+    if scheme.len > 0u64 && scheme != "file" { return .None }
+    let raw = if dest.starts_with("file://") { dest[7u64..] } else { dest }
+    let path = vellum.unescaped(raw)
+    if path.len == 0u64 || path.contains("\0") { return .None }
+    if path.starts_with("/") { return .Some(std.path.normalize(path)) }
+    let .Some(d) = doc else { return .None }
+    .Some(std.path.normalize(std.path.join(std.path.parent(d) ?? ".", path)))
+}
+
+fn is_text_file(path: str) -> bool {
+    let p = std.text.ascii_lower_str(path)
+    p.ends_with(".md") || p.ends_with(".markdown") || p.ends_with(".mdown") || p.ends_with(".mkd") || p.ends_with(".txt")
+}
+
+/// Follows a queued link: web and mail addresses in their app, `#heading`
+/// here, a Markdown file in this window, any other file shown in Finder.
+/// Nothing is ever run.
+fn drain_link(mut m: Model) -> bool needs { std.sys.Fs, ui.desktop.Host } {
+    let .Some(dest) = std.mem.replace(mut m.link_request, .None) else { return false }
+    let scheme = vellum.scheme_of(dest)
+    if dest.starts_with("#") {
+        vellum.jump_heading(mut m, dest[1u64..])
+        return true
+    }
+    if scheme == "http" || scheme == "https" || scheme == "mailto" {
+        try { ui.desktop.open_url(dest)? } catch {
+            ui.desktop.Error.Unsupported => m.status = "Could not open the link"
+            ui.desktop.Error.InvalidInput { .. } => m.status = "Could not open the link"
+            ui.desktop.Error.InvalidUrl { .. } => m.status = "Not a valid link: ${dest}"
+            ui.desktop.Error.Failed { .. } => m.status = "Could not open the link"
+        }
+        return true
+    }
+    let hash = dest.find("#") ?? dest.len
+    let .Some(path) = vellum.file_target(m.path, dest[0..hash].clone()) else {
+        m.status = if scheme.len > 0u64 { "Links of type ${scheme}: are not opened" } else { "Save this document first: the link is relative to it" }
+        return true
+    }
+    if !(std.sys.Fs.exists(path) ?? false) {
+        m.status = "Not found: ${path}"
+        return true
+    }
+    if !vellum.is_text_file(path) {
+        try { ui.desktop.reveal_file(path)? } catch {
+            ui.desktop.Error.Unsupported => m.status = "Could not show ${path}"
+            ui.desktop.Error.InvalidInput { .. } => m.status = "Could not show ${path}"
+            ui.desktop.Error.InvalidUrl { .. } => m.status = "Could not show ${path}"
+            ui.desktop.Error.Failed { .. } => m.status = "Could not show ${path}"
+        }
+        return true
+    }
+    // The other file takes this window, so this one must be safe first.
+    if m.dirty && m.path is .Some(_) { vellum.save_status(mut m, false) }
+    if m.dirty {
+        if !m.conflict { m.status = "Unsaved changes - save first" }
+        return true
+    }
+    vellum.open_path(mut m, path)
+    if hash < dest.len && m.path == .Some(path) { vellum.jump_heading(mut m, dest[hash + 1u64..]) }
+    true
+}
+
+/// Puts the caret at the heading a `#fragment` names.
+fn jump_heading(mut m: Model, fragment: str) {
+    let want = std.text.lower(vellum.unescaped(fragment))
+    let seen: Vec<str> = []
+    for i in 0..m.blocks.len() {
+        let slug = match m.blocks[i].node {
+            .Heading { runs, .. } => vellum.slug_of(runs)
+            _ => { continue }
+        }
+        let again: u64 = 0
+        for s in seen { if s == slug { again += 1u64 } }
+        seen.push(slug.clone())
+        if (if again == 0u64 { slug } else { "${slug}-${again}" }) == want {
+            let _ = m.focus_block(i, 0u64)
+            m.follow = true
+            m.refocus = REFOCUS_TURNS
+            return
+        }
+    }
+    m.status = "No heading called ${fragment}"
+}
+
+/// A heading's anchor the way GitHub writes it: lower case, spaces as dashes,
+/// punctuation dropped.
+fn slug_of(runs: Vec<Run>) -> str {
+    let out: str = ""
+    for r in runs {
+        let t = std.text.lower(r.text)
+        let i: u64 = 0
+        while i < t.len {
+            let b = t.byte(i)
+            let j = i + 1u64
+            while j < t.len && !t.is_char_boundary(j) { j += 1u64 }
+            if b == ' ' { out.push("-") } else if vellum.word_byte(b) || b == '-' { out.push(t[i..j]) }
+            i = j
+        }
+    }
+    out
+}

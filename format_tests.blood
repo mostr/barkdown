@@ -1,0 +1,172 @@
+// Cmd+B and Cmd+I. In the cases, [ and ] mark the selection and | the caret.
+namespace vellum.format_tests
+
+fn show(m: vellum.Model) -> str {
+    let .Some(e) = m.ed else { return "no caret" }
+    let a = e.start + e.sel.anchor
+    let c = e.start + e.sel.caret
+    let (lo, hi) = if a <= c { (a, c) } else { (c, a) }
+    if lo == hi { return "${m.text[0..lo]}|${m.text[lo..]}" }
+    "${m.text[0..lo]}[${m.text[lo..hi]}]${m.text[hi..]}"
+}
+fn start(case: str) -> vellum.Model {
+    let caret = if case.replace("|", "").len + 1u64 != case.len { case.len } else { case.find("|") ?? case.len }
+    let lo = case.find("[") ?? case.len
+    let plain = if caret < case.len { case.replace("|", "") } else { case.replace("[", "").replace("]", "") }
+    let hi = if caret < case.len { caret } else { (case.find("]") ?? 1u64) - 1u64 }
+    if caret < case.len { lo = caret }
+    let m = vellum.Model.new(plain)
+    let b: u64 = 0
+    for i in 0..m.blocks.len() { if m.blocks[i].start <= lo { b = i } }
+    let _ = m.focus_block(b, 0u64)
+    let s: u64 = match m.ed { .Some(e) => e.start, .None => 0u64 }
+    while true {
+        match m.ed { .Some(e) => { if e.end >= hi { break } }, .None => { break } }
+        let n: u64 = match m.ed { .Some(e) => e.span, .None => 0u64 }
+        m.extend_span(true)
+        match m.ed { .Some(e) => { if e.span == n { break } }, .None => { break } }
+    }
+    m.set_caret(lo - s, false)
+    m.set_caret(hi - s, true)
+    m
+}
+fn bold(case: str) -> str { press(case, 'b') }
+fn ital(case: str) -> str { press(case, 'i') }
+fn press(case: str, ch: u32) -> str {
+    let m = start(case)
+    let _ = m.key(.Char { ch }, ui.Mods { cmd: true })
+    show(m)
+}
+
+test "a selection gets bold and italic marks" {
+    assert bold("a [word] b") == "a **[word]** b"
+    assert ital("a [word] b") == "a *[word]* b"
+}
+test "the same key takes the marks off again" {
+    assert bold("a **[word]** b") == "a [word] b"
+    assert bold("a [**word**] b") == "a [word] b"
+    assert ital("a *[word]* b") == "a [word] b"
+    assert bold("a __[word]__ b") == "a [word] b"
+    assert ital("a _[word]_ b") == "a [word] b"
+}
+test "the caret inside a word formats the word" {
+    assert bold("one tw|o three") == "one **tw|o** three"
+    assert bold("one **tw|o** three") == "one tw|o three"
+    assert ital("żó|łw") == "*żó|łw*"
+}
+test "the caret away from any word opens a pair and closes it again" {
+    assert bold("a | b") == "a **|** b"
+    assert bold("a **|** b") == "a | b"
+    assert ital("a | b") == "a *|* b"
+}
+test "bold and italic combine and come apart" {
+    assert ital("**[x]**") == "***[x]***"
+    assert bold("***[x]***") == "*[x]*"
+    assert ital("***[x]***") == "**[x]**"
+    assert bold("*[x]*") == "***[x]***"
+}
+test "spaces at the edges stay outside the marks" {
+    assert bold("a[ word ]b") == "a **[word]** b"
+}
+test "part of a bold stretch loses it, the rest keeps it" {
+    assert bold("**one [two] three**") == "**one** [two] **three**"
+    assert bold("**[one] two**") == "[one] **two**"
+}
+test "bold over partly bold text makes one stretch" {
+    assert bold("[a **b** c]") == "**[a b c]**"
+    assert bold("**a [b** c]") == "**a [b c]**"
+}
+test "a selection cutting through a link or code formats it whole" {
+    assert bold("a [b `c] d` e") == "a **[b `c] d`** e"
+}
+test "every line of a selection is formatted after its marker" {
+    assert bold("- [one\n- two]") == "- **[one**\n- **two]**"
+    assert bold("- **[one**\n- **two]**") == "- [one\n- two]"
+    assert bold("[one\n\n# two]") == "**[one**\n\n# **two]**"
+}
+test "table cells are formatted one by one" {
+    assert bold("[| a | b |\n|---|---|\n| c | d |]") == "| **[a** | **b** |\n|---|---|\n| **c** | **d]** |"
+}
+test "code is left alone" {
+    assert bold("```\n[x]\n```") == "```\n[x]\n```"
+    assert bold("[a\n\n```\ncode\n```\n\nb]") == "**[a**\n\n```\ncode\n```\n\n**b]**"
+}
+test "formatting is one undo step and marks the document unsaved" {
+    let m = start("a [word] b")
+    let _ = m.key(.Char { ch: 'b' }, ui.Mods { cmd: true })
+    assert m.dirty
+    let _ = m.key(.Char { ch: 'z' }, ui.Mods { cmd: true })
+    assert m.text == "a word b"
+}
+test "Cmd+B works from the window" {
+    let m = start("a [word] b")
+    let w = ui.Scene.open<vellum.Msg>(64, 800.0, 600.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
+    w.input_with(mut m, ui.Input.Focus { id: vellum.block_id(0u64) }, vellum.draw, vellum.on_cmd)
+    w.input_with(mut m, ui.Input.Key { key: .Char { ch: 'b' }, mods: ui.Mods { cmd: true } }, vellum.draw, vellum.on_cmd)
+    assert m.text == "a **word** b"
+}
+test "stars that are not marks are left alone" {
+    assert ital("2 * |3 * 4") == "2 * *|3* * 4"
+    assert ital("[2 * 3 * 4]") == "*[2 * 3 * 4]*"
+    assert bold("a ** |b ** c") == "a ** **|b** ** c"
+}
+test "an escaped star is text, not a closing mark" {
+    assert ital("*[a \\* b]*") == "[a \\* b]"
+    assert bold("**[a \\** b]**") == "[a \\** b]"
+}
+test "bold over a soft line break comes off and goes on as one stretch" {
+    assert bold("[one\ntwo]") == "**[one\ntwo]**"
+    assert bold("**[one\ntwo]**") == "[one\ntwo]"
+    assert bold("**on|e\ntwo**") == "on|e\n**two**"
+    assert bold("> **one\n> tw|o**") == "> **one**\n> tw|o"
+    assert bold("> **on|e\n> two**") == "> on|e\n> **two**"
+}
+test "source that is not prose takes no marks" {
+    for t in ["<div cla|ss=\"a\">\nx\n</div>", "---\ntitle: a |b\n---", "    code he|re", "[re|f]: http://e.com", "- a\n\n  ```\n  co|de\n  ```"] {
+        assert bold(t) == t
+        assert ital(t) == t
+    }
+}
+test "addresses and tags are formatted whole" {
+    assert bold("see http://e.c|om/a, ok") == "see **http://e.c|om/a**, ok"
+    assert bold("see <http://e.c|om> ok") == "see **<http://e.c|om>** ok"
+    assert bold("a <span cla|ss=\"x\">b") == "a **<span cla|ss=\"x\">**b"
+}
+test "cells of a table without outer pipes stay apart" {
+    let m = vellum.Model.new("a | b\n--|--\nc | d")
+    let _ = m.focus_block(0u64, 0u64)
+    m.select_block()
+    let _ = m.key(.Char { ch: 'b' }, ui.Mods { cmd: true })
+    assert m.text == "**a** | **b**\n--|--\n**c** | **d**"
+}
+/// Selects the whole document, then presses Cmd+`ch`.
+fn all(text: str, ch: u32) -> str {
+    let m = vellum.Model.new(text)
+    let _ = m.focus_block(0u64, 0u64)
+    let _ = m.key(.Char { ch: 'a' }, ui.Mods { cmd: true })
+    let _ = m.key(.Char { ch }, ui.Mods { cmd: true })
+    m.text
+}
+test "marks nested in marks of the same kind come off without trouble" {
+    assert all("**a __b__ c**", 'b') == "a b c"
+    assert ital("*a **x _[b]_ y** c*").replace("*", "").replace("_", "") == "a x [b] y c"
+}
+test "code in quotes and lists takes no marks" {
+    for t in ["> ```\n> x = 1\n> ```", "- ```\n  x\n  ```", "- a\n\n  ```\n  ~~~\n  code\n  ```", "- a\n\n  ````\n  ```\n  code\n  ````", "- a\n\n      code"] {
+        assert all(t, 'b').replace("- **a**", "- a") == t
+    }
+}
+test "quote markers without a space stay markers" {
+    assert all(">one\n>two", 'b') == ">**one\n>two**"
+    assert all(">>one\n> >two", 'b') == ">>**one\n> >two**"
+}
+test "a backslash at the end of a selection takes no mark" {
+    assert bold("[C:\\] x") == "[C:\\] x"
+    assert bold("[C:\\\\] x") == "**[C:\\\\]** x"
+}
+test "entities and reference labels stay whole" {
+    assert bold("a &am|p; b") == "a **&am|p;** b"
+    assert bold("see x][re|f] b") == "see x]**[re|f]** b"
+}

@@ -1,0 +1,234 @@
+// Model: document text, parsed blocks, the focused block editor, write-back
+// with caret-following re-parse, and file round-trips.
+namespace vellum.model_tests
+
+fn model(text: str) -> vellum.Model {
+    vellum.Model.new(text)
+}
+
+test "new model parses blocks and has no focus" {
+    let m = model("# Title\n\nBody")
+    assert m.blocks.len() == 2u64
+    assert m.focus is .None
+    assert !m.dirty
+}
+
+test "focusing a block creates an editor over its raw source" {
+    let m = model("# Title\n\nBody")
+    assert m.focus_block(1u64, 0u64)
+    match m.focus {
+        .Some(i) => assert i == 1u64
+        _ => assert false
+    }
+match m.ed {
+        .Some(e) => {
+        assert e.block == 1u64
+        assert e.start == 9u64
+        assert e.text == "Body"
+        assert e.sel.caret == 0u64
+        }
+        _ => assert false
+    }
+}
+
+test "typing through the editor splices the document and re-parses" {
+    let m = model("# Title\n\nBody")
+    m.focus_block(1u64, 4u64)
+    assert m.type_text("!")
+    assert m.text == "# Title\n\nBody!"
+    assert m.dirty
+    assert m.blocks.len() == 2u64
+    assert m.blocks[1].start == 9u64 && m.blocks[1].end == 14u64
+}
+
+test "splitting a block follows the caret into the new block" {
+    let m = model("para one\n\npara two")
+    m.focus_block(0u64, 8u64)
+    m.type_text("\n\nnext")
+    assert m.text == "para one\n\nnext\n\npara two"
+    assert m.blocks.len() == 3u64
+    match m.focus {
+        .Some(i) => assert i == 1u64
+        _ => assert false
+    }
+match m.ed {
+        .Some(e) => {
+        assert e.block == 1u64
+        assert e.text == "next"
+        assert e.start == 10u64
+        assert e.sel.caret == 4u64
+        }
+        _ => assert false
+    }
+}
+
+test "deleting a block's whole content refocuses the previous block" {
+    let m = model("keep\n\ngone")
+    m.focus_block(1u64, 4u64)
+    m.select_block()
+    m.type_text("")
+    assert m.text == "keep\n\n"
+    assert m.blocks.len() == 1u64
+    match m.focus {
+        .Some(i) => assert i == 0u64
+        _ => assert false
+    }
+match m.ed {
+        .Some(e) => {
+        // The caret sits in the blank space after "keep": a gap editor.
+        assert e.gap
+        assert e.text == "\n\n"
+        assert e.sel.caret == 2u64
+        }
+        _ => assert false
+    }
+}
+
+test "typing in place keeps undo history" {
+    let m = model("alpha")
+    m.focus_block(0u64, 5u64)
+    m.type_text(" beta")
+    assert m.text == "alpha beta"
+    let _ = m.key(.Char { ch: 'z' }, ui.Mods { cmd: true })
+    assert m.text == "alpha"
+}
+
+test "blur drops the editor and focus" {
+    let m = model("hello")
+    m.focus_block(0u64, 5u64)
+    m.blur()
+    assert m.focus is .None
+    assert m.ed is .None
+}
+
+test "empty document focuses a virtual empty block" {
+    let m = model("")
+    assert m.focus_block(0u64, 0u64)
+match m.ed {
+        .Some(e) => {
+        assert e.text == ""
+        assert e.start == 0u64
+        }
+        _ => assert false
+    }
+    m.type_text("hi")
+    assert m.text == "hi"
+    assert m.blocks.len() == 1u64
+    match m.focus {
+        .Some(i) => assert i == 0u64
+        _ => assert false
+    }
+}
+
+test "block navigation moves focus and caret to block edges" {
+    let m = model("one\n\ntwo\n\nthree")
+    m.focus_block(0u64, 0u64)
+    m.step_block(true)
+    match m.focus {
+        .Some(i) => assert i == 1u64
+        _ => assert false
+    }
+    match m.ed {
+        .Some(e) => assert e.sel.caret == 0u64
+        _ => assert false
+    }
+    m.step_block(true)
+    m.step_block(true)
+    match m.focus {
+        .Some(i) => assert i == 2u64
+        _ => assert false
+    }
+    m.step_block(false)
+    match m.focus {
+        .Some(i) => assert i == 1u64
+        _ => assert false
+    }
+    m.step_block(false)
+    match m.focus {
+        .Some(i) => assert i == 0u64
+        _ => assert false
+    }
+}
+
+test "toggling a task rewrites the document and keeps focus" {
+    let m = model("- [ ] buy milk\n- [ ] walk")
+    m.focus_block(0u64, 0u64)
+    m.toggle_task(0u64, 0u64)
+    assert m.text == "- [x] buy milk\n- [ ] walk"
+    assert m.dirty
+    match m.ed {
+        .Some(e) => assert e.text == "- [x] buy milk\n- [ ] walk"
+        _ => assert false
+    }
+}
+
+test "set caret moves within the focused block" {
+    let m = model("hello")
+    m.focus_block(0u64, 0u64)
+    m.set_caret(3u64, false)
+match m.ed {
+        .Some(e) => {
+        assert e.sel.caret == 3u64
+        assert e.sel.anchor == 3u64
+        }
+        _ => assert false
+    }
+}
+
+test "load and save round-trip through the filesystem" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let tmp = std.r#test.TempDir.with_prefix("vellum")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let path = tmp.join("note.md")?
+        std.sys.write_text(path, "# Round\n\ntrip")?
+        let m = vellum.load_file(path)?
+        assert m.text == "# Round\n\ntrip"
+        match m.path {
+            .Some(p) => assert p == path
+            _ => assert false
+        }
+        m.focus_block(0u64, 7u64)
+        m.type_text("!")
+        m.save()?
+        let back = std.sys.Fs.read_text(path)?
+        assert back == "# Round!\n\ntrip"
+        assert !m.dirty
+    }
+}
+
+test "words counts whitespace separated tokens" {
+    let m = model("")
+    assert m.words() == 0u64
+    let one = model("hello")
+    assert one.words() == 1u64
+    let many = model("one two  three\n\n\tfour")
+    assert many.words() == 4u64
+}
+
+test "auto save only fires for documents with a path" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let tmp = std.r#test.TempDir.with_prefix("vellum")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let path = tmp.join("note.md")?
+        std.sys.write_text(path, "# Round\n\ntrip")?
+        let m = vellum.load_file(path)?
+        // Untitled drafts never auto-save.
+        let untitled = model("draft text")
+        let cmds = ui.Cmds<vellum.Msg>.new()
+        vellum.on(mut untitled, .AutoSave, mut cmds)
+        assert untitled.file_request is .None
+        // Saved documents do, once edited.
+        m.focus_block(0u64, 7u64)
+        m.type_text("!")
+        vellum.on(mut m, .AutoSave, mut cmds)
+        assert m.file_request is .Some(.Save)
+    }
+}
+
+test "toggle theme flips the palette mode" {
+    let m = model("# hi")
+    assert !m.light
+    let cmds = ui.Cmds<vellum.Msg>.new()
+    vellum.on(mut m, .ToggleTheme, mut cmds)
+    assert m.light
+}

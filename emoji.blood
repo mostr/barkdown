@@ -1,0 +1,76 @@
+/// Colour emoji: text drawing paints them in one ink, so they are cut out of
+/// words and drawn as pictures of their own.
+namespace vellum
+
+/// Scalars shown in colour on their own (Unicode Emoji_Presentation), as
+/// first/last pairs.
+const COLOR_RANGES: [u32; 130] = [
+    0x231A, 0x231B, 0x23E9, 0x23EC, 0x23F0, 0x23F0, 0x23F3, 0x23F3, 0x25FD, 0x25FE
+    0x2614, 0x2615, 0x2648, 0x2653, 0x267F, 0x267F, 0x2693, 0x2693, 0x26A1, 0x26A1
+    0x26AA, 0x26AB, 0x26BD, 0x26BE, 0x26C4, 0x26C5, 0x26CE, 0x26CE, 0x26D4, 0x26D4
+    0x26EA, 0x26EA, 0x26F2, 0x26F3, 0x26F5, 0x26F5, 0x26FA, 0x26FA, 0x26FD, 0x26FD
+    0x2705, 0x2705, 0x270A, 0x270B, 0x2728, 0x2728, 0x274C, 0x274C, 0x274E, 0x274E
+    0x2753, 0x2755, 0x2757, 0x2757, 0x2795, 0x2797, 0x27B0, 0x27B0, 0x27BF, 0x27BF
+    0x2B1B, 0x2B1C, 0x2B50, 0x2B50, 0x2B55, 0x2B55
+    0x1F004, 0x1F004, 0x1F0CF, 0x1F0CF, 0x1F18E, 0x1F18E, 0x1F191, 0x1F19A
+    0x1F201, 0x1F201, 0x1F21A, 0x1F21A, 0x1F22F, 0x1F22F, 0x1F232, 0x1F236
+    0x1F238, 0x1F23A, 0x1F250, 0x1F251, 0x1F300, 0x1F320, 0x1F32D, 0x1F335
+    0x1F337, 0x1F37C, 0x1F37E, 0x1F393, 0x1F3A0, 0x1F3CA, 0x1F3CF, 0x1F3D3
+    0x1F3E0, 0x1F3F0, 0x1F3F4, 0x1F3F4, 0x1F3F8, 0x1F43E, 0x1F440, 0x1F440
+    0x1F442, 0x1F4FC, 0x1F4FF, 0x1F53D, 0x1F54B, 0x1F54E, 0x1F550, 0x1F567
+    0x1F57A, 0x1F57A, 0x1F595, 0x1F596, 0x1F5A4, 0x1F5A4, 0x1F5FB, 0x1F64F
+    0x1F680, 0x1F6FC, 0x1F7E0, 0x1F7F0, 0x1F90C, 0x1F9FF, 0x1FA70, 0x1FAFF
+]
+
+/// Whether one character (grapheme cluster) is drawn as a colour emoji.
+pub fn is_emoji(cluster: str) -> bool {
+    let b: [u8] = cluster
+    let (first, n) = ui.utf8_scalar(b, 0u64, cluster.len)
+    if n == 0u64 { return false }
+    // The variation marks decide by themselves: U+FE0E asks for plain text,
+    // U+FE0F for colour, and so does the keycap ring.
+    if cluster.contains("\u{FE0E}") { return false }
+    if cluster.contains("\u{FE0F}") || cluster.contains("\u{20E3}") { return true }
+    // Two regional letters make a flag; one alone is a letter.
+    if first >= 0x1F1E6u32 && first <= 0x1F1FFu32 { return cluster.len > n }
+    let i: u64 = 0
+    while i + 1u64 < COLOR_RANGES.len {
+        if first >= COLOR_RANGES[i] && first <= COLOR_RANGES[i + 1u64] { return true }
+        i += 2u64
+    }
+    false
+}
+
+/// Cuts the emoji out of `pieces`, each into a piece of its own.
+fn split_emoji(move pieces: Vec<Piece>) -> Vec<Piece> {
+    if !pieces.any({ p => vellum.may_hold_emoji(p.text) }) { return pieces }
+    let out: Vec<Piece> = []
+    for p in move pieces {
+        if p.hard || p.is_space || p.bullet || !(p.image is .None) || !vellum.may_hold_emoji(p.text) {
+            out.push(p)
+            continue
+        }
+        let text = p.text.clone()
+        let from: u64 = 0
+        let at: u64 = 0
+        while at < text.len {
+            let next = std.text.next_grapheme(text, at)
+            if vellum.is_emoji(text[at..next]) {
+                if at > from { out.push(Piece { text: text[from..at].clone(), dest: p.dest.clone(), image: .None, ..p }) }
+                out.push(Piece { text: text[at..next].clone(), dest: p.dest.clone(), image: .None, emoji: true, ..p })
+                from = next
+            }
+            at = next
+        }
+        if from < text.len { out.push(Piece { text: text[from..].clone(), dest: p.dest.clone(), image: .None, ..p }) }
+    }
+    out
+}
+
+/// A quick no for ordinary text: every emoji has a byte of 0xE2 or more.
+fn may_hold_emoji(text: str) -> bool {
+    let b: [u8] = text
+    for i in 0..b.len { if b[i] >= 0xE2u8 { return true } }
+    // The two colour symbols below that range, © and ®, need U+FE0F (0xEF).
+    false
+}

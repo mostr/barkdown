@@ -1,0 +1,1257 @@
+/// The Typora-style pane: every block renders WYSIWYG except the one holding
+/// the caret, which shows its raw source in a hand-painted editor.
+namespace vellum
+
+@derive(Eq, Show)
+pub enum Msg {
+    /// Click on a rendered block: focus it with the caret at `at`.
+    Focus { block: u64, at: u64 }
+    /// Keyboard focus left editing; pure reading mode.
+    Blur
+    NextBlock
+    PrevBlock
+    /// Committed text (key or IME).
+    Typed { text: str }
+    /// One editing key, decoded by the model through `ui.edit_key`.
+    Key { key: ui.KeyIn, mods: ui.Mods }
+    /// Caret move inside the focused editor (already resolved to a byte offset).
+    Caret { at: u64, extend: bool }
+    /// IME composition in progress.
+    Compose { text: str, caret: u64 }
+    Save
+    SaveAs
+    Open
+    NewDoc
+    ToggleTask { block: u64, task: u64 }
+    /// Fired by the idle auto-save timer.
+    AutoSave
+    /// Switches the light/dark palette.
+    ToggleTheme
+    /// Text size steps (Cmd+=, Cmd+-, Cmd+0).
+    ZoomIn
+    ZoomOut
+    ZoomReset
+    /// The pointer button released: a drag-selection ends.
+    DragEnd
+    /// Click in the empty space below the text: a new line at the end.
+    FocusEnd
+    /// Double-click: select the word at editor offset `at`.
+    SelectWord { at: u64 }
+    /// Triple-click: select the whole block.
+    SelectBlock
+    /// A drag left the editor's top or bottom: grow the selection a block.
+    ExtendSpan { down: bool }
+    /// Footer toggle: narrow, wide, full column.
+    CycleMeasure
+    /// Page Up / Page Down: scroll, the caret stays.
+    Page { down: bool }
+    /// Find bar.
+    FindOpen
+    FindQuery { text: str }
+    FindNext
+    FindPrev
+    FindClose
+    /// Cmd+click on a link.
+    FollowLink { dest: str }
+    /// The link under the pointer changed ("" for none).
+    Hover { dest: str }
+    /// The conflict bar's two answers.
+    KeepMine
+    LoadTheirs
+}
+
+const LINE_H: f32 = 22.0
+const BLOCK_GAP: f32 = 11.0
+const TOP_PAD: f32 = 54.0
+/// The strip under the window's title-bar buttons; text never scrolls into it.
+const TITLE_H: f32 = 30.0
+/// Kept free at both ends of that strip: the buttons are on the left, and the
+/// title stays centered.
+const TITLE_SIDE: f32 = 84.0
+/// Footer width taken by its controls, gaps and padding.
+const FOOTER_FIXED: f32 = 345.0
+const SIDE_PAD: f32 = 26.0
+const EDIT_PAD_X: f32 = 0.0
+const CODE_PAD_X: f32 = 10.0
+const CODE_PAD_Y: f32 = 8.0
+const CELL_PAD_X: f32 = 6.0
+const CELL_PAD_Y: f32 = 4.0
+const QUOTE_PAD_X: f32 = 14.0
+const QUOTE_PAD_Y: f32 = 2.0
+/// Space between a list marker and its text.
+const LIST_GAP: f32 = 8.0
+const TASK_W: f32 = 17.0
+const RULE_GAP: f32 = 6.0
+/// Extra space after a paragraph.
+const PARA_GAP: f32 = 8.0
+
+struct Geo {
+    lines: Vec<HitLine>
+    caret_line: u64
+    caret_x: f32
+    /// Scaled editor line height in points.
+    line_h: f32
+}
+
+/// The node id of block `i`'s group (editor and rendered forms share it).
+pub fn block_id(block: u64) -> ui.Id {
+    ui.key("root").child("scroll").child("blocks").index(block)
+}
+
+pub fn draw(s: Model, mut v: ui.View<Msg>) {
+    v.key(ui.KeyIn.Char { ch: 's' }, ui.Mods { cmd: true }, Msg.Save)
+    v.key(ui.KeyIn.Char { ch: 's' }, ui.Mods { cmd: true, shift: true }, Msg.SaveAs)
+    v.key(ui.KeyIn.Char { ch: 'o' }, ui.Mods { cmd: true }, Msg.Open)
+    v.key(ui.KeyIn.Char { ch: 'n' }, ui.Mods { cmd: true }, Msg.NewDoc)
+    v.key(ui.KeyIn.Up, ui.Mods { opt: true }, Msg.PrevBlock)
+    v.key(ui.KeyIn.Down, ui.Mods { opt: true }, Msg.NextBlock)
+    v.key(ui.KeyIn.Escape, ui.Mods {}, if s.find is .Some(_) { Msg.FindClose } else { Msg.Blur })
+    v.key(ui.KeyIn.PageUp, ui.Mods {}, Msg.Page { down: false })
+    v.key(ui.KeyIn.PageDown, ui.Mods {}, Msg.Page { down: true })
+    v.key(ui.KeyIn.Char { ch: 'f' }, ui.Mods { cmd: true }, Msg.FindOpen)
+    if s.find is .Some(_) {
+        v.key(ui.KeyIn.Char { ch: 'g' }, ui.Mods { cmd: true }, Msg.FindNext)
+        v.key(ui.KeyIn.Char { ch: 'g' }, ui.Mods { cmd: true, shift: true }, Msg.FindPrev)
+    }
+    v.key(ui.KeyIn.Char { ch: 'l' }, ui.Mods { cmd: true, shift: true }, Msg.ToggleTheme)
+    v.key(ui.KeyIn.Char { ch: '=' }, ui.Mods { cmd: true }, Msg.ZoomIn)
+    v.key(ui.KeyIn.Char { ch: '+' }, ui.Mods { cmd: true, shift: true }, Msg.ZoomIn)
+    v.key(ui.KeyIn.Char { ch: '-' }, ui.Mods { cmd: true }, Msg.ZoomOut)
+    v.key(ui.KeyIn.Char { ch: '0' }, ui.Mods { cmd: true }, Msg.ZoomReset)
+
+    let root = v.style(ui.Style { bg: .Some(vellum.bg(s.light)) })
+    // The column is centered: equal side margins around the chosen measure.
+    let width = vellum.measure_w(s.measure, v.vp().w)
+    let side = (v.vp().w - width) / 2.0
+    v.col("root", ui.Box { h: .Fill, style: root }) { mut v =>
+        vellum.draw_title(s, mut v)
+        v.scroll("scroll", ui.Box { h: .Fill, style: v.style(ui.Style { pad: ui.Insets.xy(side, 0.0) }) }) { mut v =>
+            v.col("blocks", ui.Box { w: .Fixed(width), h: .Hug, gap: 0.0, style: v.style(ui.Style { pad: ui.Insets { left: 0.0, top: TOP_PAD, right: 0.0, bottom: TOP_PAD, specified: true } }) }) { mut v =>
+                vellum.draw_blocks(s, width, mut v)
+            }
+            // The empty space under the text: clicking it starts a new line.
+            v.col("tail", ui.Box { w: .Fill, h: .Fixed(v.vp().h * 0.6) }) { mut v =>
+                v.spacer("pad", .Fill, .Fill)
+            }
+            v.on_input(|move ev| {
+                match ev.kind {
+                    .Down { .. } => .Send(Msg.FocusEnd)
+                    _ => .Pass
+                }
+            })
+        }
+        if s.conflict { vellum.draw_conflict(s, mut v) }
+        match s.find { .Some(f) => vellum.draw_find(s, f, mut v), .None => () }
+        vellum.draw_footer(s, mut v)
+    }
+}
+
+/// What is open: the file's name, then its folder, centered beside the
+/// window's own buttons.
+fn draw_title(s: Model, mut v: ui.View<Msg>) {
+    let font = ui.Font.sized(TITLE_PT, vellum.face_body(s.faces))
+    let strong = ui.Font.sized(TITLE_PT, vellum.face_bold(s.faces))
+    let file = match s.path { .Some(p) => vellum.basename(p), .None => "Untitled" }
+    let folder = match s.path { .Some(p) => vellum.short_folder(p, s.home), .None => "not saved to a file" }
+    // One mono face: what fits is a number of characters.
+    let room = (v.vp().w - 2.0 * TITLE_SIDE - 12.0) / v.measure_text("m", strong)
+    let cells = if room > 8.0 { room.to_u64() } else { 8u64 }
+    let name = ui.tokens.fit(if s.dirty { "● ${file}" } else { file }, cells, .Middle)
+    let left = cells - std.num.min(cells, name.str_width())
+    v.row("titlebar", ui.Box { w: .Fill, h: .Fixed(TITLE_H), gap: 12.0, align: .Center, justify: .Center, pad: ui.Insets.xy(TITLE_SIDE, 0.0) }) { mut v =>
+        v.text("name", name, v.style(ui.Style { color: .Some(vellum.paper(s.light)), font: strong }))
+        // Too little room for a folder says less than none at all.
+        if left >= 6u64 {
+            v.text("place", ui.tokens.fit(folder, left, .Middle), v.style(ui.Style { color: .Some(vellum.muted(s.light)), font }))
+        }
+    }
+}
+
+/// The folder of `path`, with the home folder as `~`.
+fn short_folder(path: str, home: str) -> str {
+    let dir = std.path.parent(path) ?? "/"
+    if home.len == 0u64 || !dir.starts_with(home) { return dir }
+    if dir.len == home.len { return "~" }
+    if dir.byte(home.len) != '/' { return dir }
+    "~${dir[home.len..]}"
+}
+
+fn draw_footer(s: Model, mut v: ui.View<Msg>) {
+    v.row("footer", ui.Box { w: .Fill, h: .Hug, gap: 4.0, align: .Center, pad: ui.Insets.xy(SIDE_PAD - 10.0, 6.0) }) { mut v =>
+        let font = ui.Font.sized(STATUS_PT, vellum.face_body(s.faces))
+        let meta = v.style(ui.Style { color: .Some(vellum.muted(s.light)), font, pad: ui.Insets.xy(10.0, 0.0) })
+        let mode = v.style(ui.Style {
+            color: .Some(vellum.muted(s.light))
+            font
+            pad: ui.Insets.xy(10.0, 6.0)
+            radius: 6.0
+            hover_color: .Some(vellum.paper(s.light))
+            hover_bg: .Some(vellum.code_bg(s.light))
+        })
+        v.text("theme", if s.light { "light" } else { "dark" }, mode)
+        v.on_click(Msg.ToggleTheme)
+        v.text("measure", vellum.measure_label(s.measure), mode)
+        v.on_click(Msg.CycleMeasure)
+        // Zoom: smaller, the level (click resets), larger.
+        v.text("zoom_out", "−", mode)
+        v.on_click(Msg.ZoomOut)
+        v.text("zoom", vellum.zoom_label(s.scale), mode)
+        v.on_click(Msg.ZoomReset)
+        v.text("zoom_in", "+", mode)
+        v.on_click(Msg.ZoomIn)
+        v.space()
+        let words = "${s.words()} words"
+        // The message gets what the controls and the word count leave.
+        let room = (v.vp().w - FOOTER_FIXED) / v.measure_text("m", font)
+        let cells = if room > words.len.to_f32() { room.to_u64() - words.len } else { 0u64 }
+        let message = if s.hover.len > 0u64 { "Cmd+click: ${s.hover}" } else { s.status }
+        if message.len > 0u64 && cells >= 6u64 { v.text("status", ui.tokens.fit(message, cells, .Middle), meta) }
+        v.text("words", words, meta)
+    }
+}
+
+/// The style of a word that works as a button.
+fn button_style(s: Model, mut v: ui.View<Msg>) -> ui.StyleId {
+    v.style(ui.Style {
+        color: .Some(vellum.link(s.light))
+        font: ui.Font.sized(BAR_PT, vellum.face_body(s.faces))
+        pad: ui.Insets.xy(6.0, 3.0)
+        hover_color: .Some(vellum.paper(s.light))
+    })
+}
+
+fn bar_box(s: Model, mut v: ui.View<Msg>) -> ui.Box {
+    ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center, pad: ui.Insets.xy(SIDE_PAD, 5.0), style: v.style(ui.Style { bg: .Some(vellum.code_bg(s.light)) }) }
+}
+
+/// The file changed elsewhere and this document has edits too.
+fn draw_conflict(s: Model, mut v: ui.View<Msg>) {
+    let ink = v.style(ui.Style { color: .Some(vellum.paper(s.light)), font: ui.Font.sized(BAR_PT, vellum.face_body(s.faces)) })
+    let button = vellum.button_style(s, mut v)
+    v.row("conflict", vellum.bar_box(s, mut v)) { mut v =>
+        v.text("what", "Another program changed this file.", ink)
+        v.space()
+        v.text("theirs", "Load theirs", button)
+        v.on_click(Msg.LoadTheirs)
+        v.text("mine", "Keep mine", button)
+        v.on_click(Msg.KeepMine)
+    }
+}
+
+/// The find field's id, for keyboard focus.
+fn find_id() -> ui.Id { ui.key("root").child("find").child("q") }
+
+fn draw_find(s: Model, f: Find, mut v: ui.View<Msg>) {
+    let meta = v.style(ui.Style { color: .Some(vellum.muted(s.light)), font: ui.Font.sized(BAR_PT, vellum.face_body(s.faces)) })
+    let button = vellum.button_style(s, mut v)
+    let empty = f.query.len == 0u64
+    let field = v.style(ui.Style {
+        color: .Some(if empty { vellum.faint(s.light) } else { vellum.paper(s.light) })
+        font: ui.Font.sized(BODY_PT, vellum.face_body(s.faces))
+    })
+    v.row("find", vellum.bar_box(s, mut v)) { mut v =>
+        v.field("q", "Find", f.query, ui.FieldSpec { h: .Fixed(26.0), style: field }, |move text| Msg.FindQuery { text })
+        v.on_key(.Enter, ui.Mods {}, Msg.FindNext)
+        v.on_key(.Enter, ui.Mods { shift: true }, Msg.FindPrev)
+        v.on_key(.Escape, ui.Mods {}, Msg.FindClose)
+        v.text("count", s.find_label(), meta)
+        v.text("prev", "‹", button)
+        v.on_click(Msg.FindPrev)
+        v.text("next", "›", button)
+        v.on_click(Msg.FindNext)
+        v.text("done", "Done", button)
+        v.on_click(Msg.FindClose)
+    }
+}
+
+fn draw_blocks(s: Model, width: f32, mut v: ui.View<Msg>) {
+    let total = s.blocks.len()
+    let virtual_focus = total == 0u64 && s.focus is .Some(0u64)
+    let span = match s.ed {
+        .Some(e) => e.span
+        .None => 0u64
+    }
+    let i: u64 = 0
+    while i < total {
+        let focused = match s.focus { .Some(f) => f == i, .None => false }
+        vellum.draw_block(s, i, focused, width, mut v)
+        // A selection across blocks draws as one editor over all of them.
+        i += if focused { span + 1u64 } else { 1u64 }
+    }
+    if virtual_focus {
+        // A focused empty document: the virtual block zero is a live editor.
+        vellum.draw_block(s, 0u64, true, width, mut v)
+    } else if total == 0u64 {
+        // A fresh document: one virtual empty block to click into.
+        let hint = v.style(ui.Style { color: .Some(vellum.faint(s.light)) })
+        v.col_ix(0u64, ui.Box { w: .Fill, h: .Fixed(64.0) }) { mut v =>
+            v.text("hint", "Start writing…", hint)
+        }
+        v.on_input(|move ev| {
+            match ev.kind {
+                .Down { .. } => .Send(Msg.Focus { block: 0u64, at: 0u64 })
+                _ => .Pass
+            }
+        })
+    }
+}
+
+fn draw_block(s: Model, i: u64, focused: bool, width: f32, mut v: ui.View<Msg>) {
+    // The space between blocks is the block's own bottom padding, so a click
+    // there lands in the block above instead of in a dead strip.
+    let block_style = v.style(ui.Style { pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: BLOCK_GAP, specified: true } })
+    let gap = focused && match s.ed { .Some(e) => e.gap, .None => false }
+    if gap {
+        // The block itself renders; the caret waits in the space after it.
+        vellum.draw_rendered(s, i, width - 2.0 * EDIT_PAD_X, block_style, mut v)
+        let geo: Geo = Geo { lines: [], caret_line: 0u64, caret_x: 0.0, line_h: LINE_H * s.scale }
+        v.col("gap", ui.Box { w: .Fill, style: block_style }) { mut v =>
+            geo = vellum.draw_editor(s, width - 2.0 * EDIT_PAD_X, mut v)
+        }
+        v.on_input(|move ev| vellum.editor_reply(i, geo, s, true, move ev))
+    } else if focused {
+        let geo: Geo = Geo { lines: [], caret_line: 0u64, caret_x: 0.0, line_h: LINE_H * s.scale }
+        // Keep the space a rendered paragraph ends with, so entering one does
+        // not pull up everything below it.
+        let last = i + (match s.ed { .Some(e) => e.span, .None => 0u64 })
+        let para = last < s.blocks.len() && s.blocks[last].node is .Para { .. }
+        let below = BLOCK_GAP + if para { PARA_GAP } else { 0.0 }
+        let edit_style = v.style(ui.Style { pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: below, specified: true } })
+        v.col_ix(i, ui.Box { w: .Fill, style: edit_style }) { mut v =>
+            geo = vellum.draw_editor(s, width - 2.0 * EDIT_PAD_X, mut v)
+            if last == i && para { vellum.draw_below(s, i, width, mut v) }
+        }
+        v.on_input(|move ev| vellum.editor_reply(i, geo, s, false, move ev))
+    } else {
+        vellum.draw_rendered(s, i, width - 2.0 * EDIT_PAD_X, block_style, mut v)
+    }
+}
+
+/// Block `i` rendered; a click focuses it at the character under the pointer.
+fn draw_rendered(s: Model, i: u64, width: f32, style: ui.StyleId, mut v: ui.View<Msg>) {
+    let rows: Vec<HitRow> = []
+    v.col_ix(i, ui.Box { w: .Fill, style }) { mut v =>
+        let tasks: u64 = 0
+        let _ = vellum.render_node(s, i, s.blocks[i].node, Spot { x: 0.0, y: 0.0, width }, mut tasks, mut rows, mut v)
+    }
+    v.on_input(|move ev| {
+        let (a, b) = vellum.edit_range(s, i)
+        vellum.rendered_reply(i, s.text[a..b], rows, s.hover, move ev)
+    })
+}
+
+/// The pictures of the paragraph being edited, under its source: they stay in
+/// sight and what follows them does not jump.
+fn draw_below(s: Model, i: u64, width: f32, mut v: ui.View<Msg>) {
+    let .Para { runs, .. } = s.blocks[i].node else { return }
+    let n: u64 = 0
+    for r in runs {
+        let .Some(dest) = r.image else { continue }
+        let .Some(p) = vellum.pic_for(s, dest) else { continue }
+        let (w, h) = vellum.pic_size(p, width, s.scale)
+        v.image("pic${n}", ui.Size { w, h }, p.id)
+        n += 1u64
+    }
+}
+
+/// A picture's size on the page: its own, shrunk to the column.
+fn pic_size(p: Pic, max_w: f32, scale: f32) -> (f32, f32) {
+    let w = p.w.to_f32() * scale
+    let h = p.h.to_f32() * scale
+    if w <= max_w || !(max_w > 0.0) { (w, h) } else { (max_w, h * max_w / w) }
+}
+
+fn draw_emoji(text: str, side: f32, mut v: ui.View<Msg>) {
+    v.icon_styled("r", text, ui.Size { w: side, h: side }, ui.IconSpec { kind: .Emoji, tint: .Native { alpha: 1.0 } }, ui.StyleId.none())
+}
+
+// --- The focused editor -----------------------------------------------------
+
+fn draw_editor(s: Model, width: f32, mut v: ui.View<Msg>) -> Geo {
+    match s.ed {
+        .Some(ed) => vellum.paint_editor(ed, s.faces, width, s.light, s.scale, mut v)
+        .None => {
+            v.spacer("ed", .Fill, .Fixed(LINE_H * s.scale))
+            Geo { lines: [], caret_line: 0u64, caret_x: 0.0, line_h: LINE_H * s.scale }
+        }
+    }
+}
+
+fn paint_editor(ed: Ed, faces: Faces, width: f32, light: bool, scale: f32, mut v: ui.View<Msg>) -> Geo {
+    // Code lines sit inset in the same box the rendered block draws, so
+    // entering and leaving a code block does not move its text.
+    let inset_x = if ed.code { CODE_PAD_X } else { 0.0 }
+    let inset_y = if ed.code { CODE_PAD_Y } else { 0.0 }
+    let text_w = width - 2.0 * inset_x
+    let all = vellum.hit_lines_mode(ed.text, text_w, scale, ed.code) { t, st, pt => v.measure_text(t, vellum.font_for(st, faces, pt)) }
+    // In the gap, the first two lines are the end of the block above and the
+    // paragraph break; the block's own spacing already shows them.
+    let hl = if ed.gap { vellum.drop_lead(move all, ed.sel.caret) } else { all }
+    if ed.code {
+        for l in mut hl {
+            l.y += inset_y
+            l.x0 = inset_x
+        }
+    }
+    let n = hl.len()
+    let body_h = LINE_H * scale
+    if n == 0u64 {
+        v.spacer("ed", .Fill, .Fixed(body_h))
+        return Geo { lines: [], caret_line: 0u64, caret_x: 0.0, line_h: body_h }
+    }
+    if ed.code {
+        let last_line = hl[n - 1u64]
+        let _ = v.paint_rect(ui.PaintRect {
+            at: ui.Rect.new(0.0, 0.0, width, last_line.y + last_line.h + inset_y)
+            fill: vellum.code_bg(light)
+        })
+    }
+
+    let (lo, hi) = vellum.Ed.sel_span(ed)
+    let caret_line = vellum.caret_line_of(hl, ed.sel.caret)
+
+    // Selection highlights under the text.
+    if lo < hi {
+        for k in 0..n {
+            let a = if lo > hl[k].start { lo } else { hl[k].start }
+            let b = if hi < hl[k].end { hi } else { hl[k].end }
+            if a < b {
+                let xa = hl[k].x0 + vellum.x_at(hl[k], a - hl[k].start, faces, mut v)
+                let xb = hl[k].x0 + vellum.x_at(hl[k], b - hl[k].start, faces, mut v)
+                let _ = v.paint_rect(ui.PaintRect {
+                    at: ui.Rect.new(xa, hl[k].y, xb - xa, hl[k].h)
+                    fill: vellum.sel(light)
+                })
+            }
+        }
+    }
+
+    // Emoji are nodes, not paint, so they wait until the painting is done.
+    let faces_at: Vec<(f32, f32, f32, f32, str)> = []
+    // Line texts, piece by piece in their live style.
+    for k in 0..n {
+        let x: f32 = hl[k].x0
+        let y = hl[k].y
+        let h = hl[k].h
+        for p in hl[k].pieces {
+            if p.emoji { faces_at.push((x, y, p.w, h, p.text.clone())) }
+            if p.w > 0.0 && !p.is_space && !p.emoji {
+                if p.style.code && !p.mark && !ed.code {
+                    let _ = v.paint_rect(ui.PaintRect {
+                        at: ui.Rect.new(x, y + 2.0, p.w, h - 4.0)
+                        fill: vellum.code_bg(light)
+                    })
+                }
+                let color = if p.bullet { vellum.muted(light) } else if p.mark { vellum.faint(light) } else { vellum.ink_for(p.style, false, light) }
+                // Bullets draw as the same dot the rendered list uses.
+                let shown = if p.bullet { "•" } else { p.text }
+                let _ = v.paint_text(shown, ui.PaintText {
+                    at: ui.Rect.new(x, y, p.w, h)
+                    color
+                    font: vellum.font_for(p.style, faces, hl[k].size)
+                })
+                if p.style.strike && !p.mark {
+                    let _ = v.paint_rect(ui.PaintRect {
+                        at: ui.Rect.new(x, y + h / 2.0, p.w, 1.0)
+                        fill: vellum.paper(light)
+                    })
+                }
+            }
+            x += p.w
+        }
+    }
+
+    // The caret, as tall as its line.
+    let line = hl[caret_line]
+    let c = if ed.sel.caret > line.end { line.end } else { ed.sel.caret }
+    let col = if c < line.start { 0u64 } else { c - line.start }
+    let caret_x = line.x0 + vellum.x_at(line, col, faces, mut v)
+    let _ = v.paint_rect(ui.PaintRect {
+        at: ui.Rect.new(caret_x, line.y, 1.2, line.h)
+        fill: vellum.paper(light)
+    })
+
+    // IME composition overlay: the composed text right after the caret.
+    match ed.ime {
+        .Some(pre) => {
+            let font = ui.Font.sized(line.size, vellum.face_body(faces))
+            let pw = v.measure_text(pre.text, font)
+            let _ = v.paint_text(pre.text, ui.PaintText {
+                at: ui.Rect.new(caret_x, line.y, pw, line.h)
+                color: vellum.muted(light)
+                font
+            })
+            let _ = v.paint_rect(ui.PaintRect {
+                at: ui.Rect.new(caret_x, line.y + line.h - 3.0, pw, 1.0)
+                fill: vellum.muted(light)
+            })
+        }
+        .None => ()
+    }
+
+    let last = hl[n - 1u64]
+    v.stack("ed", ui.Box { w: .Fill, h: .Fixed(last.y + last.h + inset_y) }) { mut v =>
+        // Marks where the caret is, for `follow_caret`.
+        v.col("caret", ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: 0.0, top: line.y, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+            v.spacer("at", .Fixed(1.0), .Fixed(line.h))
+        }
+        for k in 0..faces_at.len() {
+            let (x, y, w, h, text) = faces_at[k]
+            let side = if w < h { w } else { h }
+            v.col_ix(k, ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: x + (w - side) / 2.0, top: y + (h - side) / 2.0, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+                vellum.draw_emoji(text, side, mut v)
+            }
+        }
+    }
+    Geo { lines: hl, caret_line, caret_x, line_h: body_h }
+}
+
+/// The x position of byte column `col` on `line`, measured in each piece's font.
+fn x_at(line: HitLine, col: u64, faces: Faces, mut v: ui.View<Msg>) -> f32 {
+    let x: f32 = 0.0
+    let off: u64 = 0
+    for p in line.pieces {
+        let len = p.text.len
+        if col <= off + len {
+            let k = col - off
+            if k == 0u64 { return x }
+            if k == len { return x + p.w }
+            return x + v.measure_text(p.text[0..k], vellum.font_for(p.style, faces, line.size))
+        }
+        x += p.w
+        off += len
+    }
+    x
+}
+
+/// Key/text events shared by the editor and the rendered blocks: the model
+/// routes every edit to its focused block, so a key landing on a rendered
+/// block still types. Printable characters also arrive as plain `Key` events.
+fn key_reply(mods: ui.Mods, key: ui.KeyIn) -> ui.Reply<Msg> {
+    if mods == (ui.Mods {}) {
+        match key {
+            .Char { ch } => return .Send(Msg.Typed { text: std.text.from_scalar(ch) })
+            .Space => return .Send(Msg.Typed { text: " " })
+            _ => ()
+        }
+    }
+    if mods == (ui.Mods { cmd: true }) && (key == (ui.KeyIn.Char { ch: 'b' }) || key == (ui.KeyIn.Char { ch: 'i' })) {
+        return .Send(Msg.Key { key, mods })
+    }
+    let ek = ui.edit_key(key, mods)
+    if !(ek is .Pass) { return .Send(Msg.Key { key, mods }) }
+    match key {
+        .Enter | .Tab | .Up | .Down | .Home | .End => .Send(Msg.Key { key, mods })
+        _ => .Pass
+    }
+}
+
+/// Raw key/text routing for the editor. Geometry-resolved carets (clicks,
+/// vertical arrows, Home/End) are computed here from the same frame's layout;
+/// everything else is decoded by the model through the shared `ui.edit_key`
+/// table.
+priv fn editor_reply(block: u64, geo: Geo, s: Model, gap: bool, move ev: ui.InputEvent) -> ui.Reply<Msg> {
+    let hl = geo.lines
+    let dragging = s.dragging
+    match ev.kind {
+        .Down { clicks, .. } => {
+            let at = vellum.hit_offset(hl, ev.x, ev.y)
+            if ev.mods.cmd {
+                match vellum.edited_link(s, at) { .Some(dest) => return .Send(Msg.FollowLink { dest }), .None => () }
+            }
+            if clicks == 2u32 { return .Send(Msg.SelectWord { at }) }
+            if clicks >= 3u32 { return .Send(Msg.SelectBlock) }
+            if gap { .Send(Msg.Caret { at, extend: false }) } else { .Send(Msg.Focus { block, at }) }
+        }
+        // Only a held-button drag extends the selection; plain hover must not.
+        .Move => {
+            if dragging {
+                let n = hl.len()
+                let bottom = if n == 0u64 { 0.0 } else { hl[n - 1u64].y + hl[n - 1u64].h }
+                if !gap && ev.y > bottom + 6.0 { return .Send(Msg.ExtendSpan { down: true }) }
+                if !gap && ev.y < -6.0 { return .Send(Msg.ExtendSpan { down: false }) }
+                .Send(Msg.Caret { at: vellum.hit_offset(hl, ev.x, ev.y), extend: true })
+            } else {
+                vellum.hover_reply(s.hover, vellum.edited_link(s, vellum.hit_offset(hl, ev.x, ev.y)))
+            }
+        }
+        .Leave => vellum.hover_reply(s.hover, .None)
+        .Up { .. } | .Cancel => .Send(Msg.DragEnd)
+        .Text { text } => .Send(Msg.Typed { text: text.clone() })
+        .Composing { text, caret } => .Send(Msg.Compose { text: text.clone(), caret })
+        .Key { key, .. } => {
+            let mods = ev.mods
+            match key {
+                // Wrapped lines of one source line move on screen here; crossing
+                // into another source line goes to the model, which knows about
+                // fences, block edges and selections across blocks.
+                .Up | .Down if mods.cmd => .Send(Msg.Key { key, mods })
+                .Up if mods.opt => .Send(Msg.PrevBlock)
+                .Down if mods.opt => .Send(Msg.NextBlock)
+                .Up => {
+                    let k = geo.caret_line
+                    if k > 0u64 && hl[k - 1u64].end == hl[k].start {
+                        .Send(Msg.Caret { at: vellum.x_offset(hl, k - 1u64, geo.caret_x), extend: mods.shift })
+                    } else {
+                        .Send(Msg.Key { key, mods })
+                    }
+                }
+                .Down => {
+                    let k = geo.caret_line
+                    if k + 1u64 < hl.len() && hl[k].end == hl[k + 1u64].start {
+                        .Send(Msg.Caret { at: vellum.x_offset(hl, k + 1u64, geo.caret_x), extend: mods.shift })
+                    } else {
+                        .Send(Msg.Key { key, mods })
+                    }
+                }
+                .Home => .Send(Msg.Caret { at: hl[geo.caret_line].start, extend: mods.shift })
+                .End => .Send(Msg.Caret { at: hl[geo.caret_line].end, extend: mods.shift })
+                _ => vellum.key_reply(mods, key)
+            }
+        }
+        _ => .Pass
+    }
+}
+
+/// Reports the link under the pointer when it is not the one already known.
+fn hover_reply(known: str, dest: Option<str>) -> ui.Reply<Msg> {
+    let now = match dest { .Some(d) => d.clone(), .None => "" }
+    if now == known { .Pass } else { .Send(Msg.Hover { dest: now }) }
+}
+
+/// The link at offset `at` of the focused editor.
+fn edited_link(s: Model, at: u64) -> Option<str> {
+    let .Some(e) = s.ed else { return .None }
+    if e.code { .None } else { vellum.link_at(e.text, at) }
+}
+
+/// Rendered blocks forward clicks as focus and every key/text event as an
+/// edit, so typing keeps working when keyboard focus sits on a block the
+/// caret has already left.
+fn rendered_reply(block: u64, src: str, rows: Vec<HitRow>, hover: str, move ev: ui.InputEvent) -> ui.Reply<Msg> {
+    match ev.kind {
+        .Down { .. } => {
+            if ev.mods.cmd {
+                match vellum.link_in_rows(rows, ev.x, ev.y) { .Some(dest) => return .Send(Msg.FollowLink { dest }), .None => () }
+            }
+            .Send(Msg.Focus { block, at: vellum.source_offset(src, rows, ev.x, ev.y) })
+        }
+        .Move => vellum.hover_reply(hover, vellum.link_in_rows(rows, ev.x, ev.y))
+        .Leave => vellum.hover_reply(hover, .None)
+        .Text { text } => .Send(Msg.Typed { text: text.clone() })
+        .Composing { text, caret } => .Send(Msg.Compose { text: text.clone(), caret })
+        .Key { key, .. } => vellum.key_reply(ev.mods, key)
+        _ => .Pass
+    }
+}
+
+/// Maps a pointer position to a byte offset in the editor text.
+fn hit_offset(hl: Vec<HitLine>, x: f32, y: f32) -> u64 {
+    let n = hl.len()
+    if n == 0u64 { return 0u64 }
+    let k: u64 = n - 1u64
+    for i in 0..n {
+        if y < hl[i].y + hl[i].h {
+            k = i
+            break
+        }
+    }
+    vellum.x_offset(hl, k, x)
+}
+
+/// Maps an x position on line `k` to a byte offset, snapped to a grapheme.
+/// Within a piece the estimate is proportional, which is exact for a mono face.
+fn x_offset(hl: Vec<HitLine>, k: u64, x_in: f32) -> u64 {
+    let line = hl[k]
+    let x = x_in - line.x0
+    if x <= 0.0 { return line.start }
+    if !(x < line.w) || line.w <= 0.0 { return line.end }
+    let acc: f32 = 0.0
+    let off: u64 = 0
+    for p in line.pieces {
+        let len = p.text.len
+        if x < acc + p.w && p.w > 0.0 {
+            let est = ((x - acc) / p.w * len.to_f32() + 0.5).to_u64()
+            let est = if est > len { len } else { est }
+            let bytes: [u8] = line.text
+            return ui.edit_snap(bytes, 0, line.text.len, off + est) + line.start
+        }
+        acc += p.w
+        off += len
+    }
+    line.end
+}
+
+// --- Rendered (WYSIWYG) nodes ----------------------------------------------
+
+/// Where a node draws inside its block: top-left corner and width, plus how
+/// its text sits (dimmed in quotes, aligned in table cells).
+@derive(Copy)
+struct Spot {
+    x: f32
+    y: f32
+    width: f32
+    dim: bool = false
+    align: md.Align = .None
+}
+
+/// Draws `node` at `at` and returns its height. Every text row it draws is
+/// recorded in `rows` (block coordinates), so a click finds the same text.
+priv fn render_node(s: Model, block: u64, node: Node, at: Spot, mut tasks: u64, mut rows: Vec<HitRow>, mut v: ui.View<Msg>) -> f32 {
+    match node {
+        .Heading { level, runs } => vellum.render_runs(s, runs, vellum.heading_pt(level) * s.scale, false, at, mut rows, mut v)
+        .Para { runs, tight } => vellum.render_runs(s, runs, BODY_PT * s.scale, !tight, at, mut rows, mut v)
+        .Code { text } | .Raw { text } => vellum.render_code(s, text, at, mut rows, mut v)
+        .Rule => vellum.render_rule(s.light, mut v)
+        .Quote { children } => {
+            let bar = v.style(ui.Style {
+                pad: ui.Insets.xy(QUOTE_PAD_X, QUOTE_PAD_Y)
+                border_w: 1.5
+                border: .Some(vellum.hairline(s.light))
+            })
+            let y = at.y + QUOTE_PAD_Y
+            v.col("q", ui.Box { w: .Fixed(at.width), style: bar }) { mut v =>
+                for ci in 0..children.len() {
+                    let spot = Spot { x: at.x + QUOTE_PAD_X, y, width: at.width - 2.0 * QUOTE_PAD_X, dim: true }
+                    // Its own group: two paragraphs side by side must not share ids.
+                    v.col_ix(ci, ui.Box { w: .Fill }) { mut v =>
+                        y += vellum.render_node(s, block, children[ci], spot, mut tasks, mut rows, mut v)
+                    }
+                }
+            }
+            y + QUOTE_PAD_Y - at.y
+        }
+        .List { ordered, start, items, tight } => vellum.render_list(s, block, ordered, start, items, tight, at, mut tasks, mut rows, mut v)
+        .Table { rows: cells, aligns } => vellum.render_table(s, cells, aligns, at, mut rows, mut v)
+    }
+}
+
+fn render_list(s: Model, block: u64, ordered: bool, start: u64, items: Vec<Item>, tight: bool, at: Spot, mut tasks: u64, mut rows: Vec<HitRow>, mut v: ui.View<Msg>) -> f32 {
+    let line_h = vellum.line_height(BODY_PT * s.scale, s.scale)
+    let font = vellum.font_for(RunStyle {}, s.faces, BODY_PT * s.scale)
+    let pad = if tight { 1.0 } else { 3.0 }
+    // The widest marker sets the indent, so item texts line up.
+    let last = start + items.len()
+    let marker_w = v.measure_text(if ordered { "${last - 1u64}." } else { "•" }, font)
+    for item in items {
+        if !(item.task is .None) && marker_w < TASK_W { marker_w = TASK_W }
+    }
+    let indent = marker_w + LIST_GAP
+    let y = at.y
+    let ix: u64 = 0
+    for item in items {
+        let inner = y + pad
+        v.row_ix(ix, ui.Box { w: .Fixed(at.width), align: .Start, style: v.style(ui.Style { pad: ui.Insets.xy(0.0, pad) }) }) { mut v =>
+            v.row("k", ui.Box { w: .Fixed(indent), h: .Fixed(line_h), align: if item.task is .None { .Start } else { .Center } }) { mut v =>
+                let marker = if ordered { "${start + ix}." } else { "•" }
+                vellum.render_marker(item.task, marker, font, mut tasks, block, s.light, mut v)
+            }
+            v.col("c", ui.Box { w: .Fixed(at.width - indent), min_h: line_h }) { mut v =>
+                for ci in 0..item.children.len() {
+                    let spot = Spot { x: at.x + indent, y: inner, width: at.width - indent, dim: at.dim }
+                    v.col_ix(ci, ui.Box { w: .Fill }) { mut v =>
+                        inner += vellum.render_node(s, block, item.children[ci], spot, mut tasks, mut rows, mut v)
+                    }
+                }
+            }
+        }
+        let used = inner - y - pad
+        y += (if used > line_h { used } else { line_h }) + 2.0 * pad
+        ix += 1u64
+    }
+    y - at.y
+}
+
+fn render_marker(task: Task, marker: str, font: ui.Font, mut task_ix: u64, block: u64, light: bool, mut v: ui.View<Msg>) {
+    match task {
+        .None => v.text("m", marker, v.style(ui.Style { color: .Some(vellum.muted(light)), font }))
+        .Unchecked | .Checked => {
+            let n = task_ix
+            task_ix += 1u64
+            let checked = task is .Checked
+            let tint = if checked { vellum.paper(light) } else { vellum.faint(light) }
+            v.system_symbol("t${n}", if checked { "checkmark.circle.fill" } else { "circle" }, TASK_W, 15.0, 2u8, ui.IconTint.Color { color: tint })
+            v.on_click(Msg.ToggleTask { block, task: n })
+        }
+    }
+}
+
+priv fn render_runs(s: Model, runs: Vec<Run>, size_pt: f32, spaced: bool, at: Spot, mut rows: Vec<HitRow>, mut v: ui.View<Msg>) -> f32 {
+    let light = s.light
+    let text_h = vellum.line_height(size_pt, s.scale)
+    if runs.len() == 0u64 {
+        let h = if spaced { 14.0 } else { text_h }
+        v.rect("p", ui.Box { w: .Fill, h: .Fixed(h) })
+        return h
+    }
+    let pieces = if runs.any({ r => r.image is .Some(_) }) { vellum.split_words(vellum.pictured(s, runs)) } else { vellum.split_words(runs) }
+    for p in mut pieces {
+        p.w = v.measure_text(p.text, vellum.font_for(p.style, s.faces, size_pt))
+        let .Some(dest) = p.image else { continue }
+        let .Some(pic) = vellum.pic_for(s, dest) else { continue }
+        let (w, h) = vellum.pic_size(pic, at.width, s.scale)
+        p.w = w
+        p.h = h
+        p.pic = pic.id
+    }
+    let fitted = vellum.split_wide(move pieces, at.width) { t, st => v.measure_text(t, vellum.font_for(st, s.faces, size_pt)) }
+    let lines = vellum.layout_lines(move fitted, at.width, false)
+    let y = at.y
+    let li: u64 = 0
+    for line in move lines {
+        let line_w: f32 = 0.0
+        // A line with a picture is as tall as the picture.
+        let line_h = text_h
+        for p in line {
+            line_w += p.w
+            if p.h > line_h { line_h = p.h }
+        }
+        let drop = line_h - text_h
+        let spare = if at.width > line_w { at.width - line_w } else { 0.0 }
+        let shift = match at.align { .Right => spare, .Center => spare / 2.0, _ => 0.0 }
+        v.row_ix(li, ui.Box { h: .Fixed(line_h), gap: 0.0, align: if drop > 0.0 { .End } else { .Start } }) { mut v =>
+            // Code boxes and strike lines go behind the words, spaces included.
+            let x = shift
+            for p in line {
+                if p.style.code {
+                    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, drop + 2.0, p.w, text_h - 4.0), fill: vellum.code_bg(light) })
+                }
+                if p.style.strike {
+                    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, drop + text_h / 2.0, p.w, 1.0), fill: vellum.ink_for(p.style, at.dim, light) })
+                }
+                x += p.w
+            }
+            if shift > 0.0 { v.spacer("sh", .Fixed(shift), .Fixed(line_h)) }
+            let pi: u64 = 0
+            for p in line {
+                let style = v.style(ui.Style {
+                    color: .Some(vellum.ink_for(p.style, at.dim, light))
+                    font: vellum.font_for(p.style, s.faces, size_pt)
+                })
+                // Exactly the measured width: what a click is mapped with.
+                v.row_ix(pi, ui.Box { w: .Fixed(p.w), h: .Hug }) { mut v => vellum.draw_piece(p, text_h, style, mut v) }
+                pi += 1u64
+            }
+        }
+        rows.push(HitRow { x: at.x, y, w: at.width, h: line_h, inset: shift, pieces: line })
+        y += line_h
+        li += 1u64
+    }
+    if spaced {
+        v.spacer("sp", .Fill, .Fixed(PARA_GAP))
+        y += PARA_GAP
+    }
+    y - at.y
+}
+
+/// One word, emoji or picture of a line.
+fn draw_piece(p: Piece, line_h: f32, style: ui.StyleId, mut v: ui.View<Msg>) {
+    if !p.pic.is_none() {
+        v.image("r", ui.Size { w: p.w, h: p.h }, p.pic)
+        return
+    }
+    if p.emoji { vellum.draw_emoji(p.text, if p.w < line_h { p.w } else { line_h }, mut v) } else { v.text("r", p.text, style) }
+}
+
+/// `runs` with pictures that are not loaded turned into plain words, so their
+/// alt text wraps like any other.
+fn pictured(s: Model, runs: Vec<Run>) -> Vec<Run> {
+    let out: Vec<Run> = []
+    for r in runs {
+        let shown = match r.image { .Some(dest) => vellum.pic_for(s, dest) is .Some(_), .None => false }
+        out.push(Run { text: r.text.clone(), dest: r.dest.clone(), image: if shown { r.image.clone() } else { .None }, ..r })
+    }
+    out
+}
+
+/// A code block: the same rows the code editor lays out, so entering and
+/// leaving it moves nothing and long lines wrap in both.
+fn render_code(s: Model, text: str, at: Spot, mut rows: Vec<HitRow>, mut v: ui.View<Msg>) -> f32 {
+    let body = if text.ends_with("\n") { text[0..text.len - 1u64] } else { text }
+    let lines = vellum.hit_lines_mode(body, at.width - 2.0 * CODE_PAD_X, s.scale, true) { t, st, pt => v.measure_text(t, vellum.font_for(st, s.faces, pt)) }
+    let shell = v.style(ui.Style { bg: .Some(vellum.code_bg(s.light)), radius: 4.0, pad: ui.Insets.xy(CODE_PAD_X, CODE_PAD_Y), clip_children: true })
+    let mono = v.style(ui.Style { color: .Some(vellum.paper(s.light)), font: vellum.font_for(RunStyle {}, s.faces, BODY_PT * s.scale) })
+    let y = at.y + CODE_PAD_Y
+    v.col("code", ui.Box { w: .Fixed(at.width), style: shell }) { mut v =>
+        for li in 0..lines.len() {
+            let line = lines[li]
+            v.row_ix(li, ui.Box { h: .Fixed(line.h), align: .Center }) { mut v =>
+                let colour: bool = false
+                for p in line.pieces { if p.emoji { colour = true } }
+                if colour {
+                    for pi in 0..line.pieces.len() {
+                        v.row_ix(pi, ui.Box { w: .Fixed(line.pieces[pi].w), h: .Hug }) { mut v => vellum.draw_piece(line.pieces[pi], line.h, mono, mut v) }
+                    }
+                } else {
+                    v.text("t", if line.text.len == 0u64 { " " } else { line.text }, mono)
+                }
+            }
+            rows.push(HitRow { x: at.x + CODE_PAD_X, y, w: at.width - 2.0 * CODE_PAD_X, h: line.h, pieces: line.pieces, breaks: li == 0u64 || lines[li - 1u64].end < line.start })
+            y += line.h
+        }
+    }
+    y + CODE_PAD_Y - at.y
+}
+
+fn render_rule(light: bool, mut v: ui.View<Msg>) -> f32 {
+    let line = v.style(ui.Style { bg: .Some(vellum.hairline(light)) })
+    v.spacer("g1", .Fill, .Fixed(RULE_GAP))
+    v.rect("rule", ui.Box { w: .Fill, h: .Fixed(1.0), style: line })
+    v.spacer("g2", .Fill, .Fixed(RULE_GAP))
+    2.0 * RULE_GAP + 1.0
+}
+
+fn render_table(s: Model, cells: Vec<Vec<Vec<Run>>>, aligns: Vec<md.Align>, at: Spot, mut rows: Vec<HitRow>, mut v: ui.View<Msg>) -> f32 {
+    if cells.len() == 0u64 { return 0.0 }
+    let ncols: u64 = aligns.len()
+    for row in cells { if row.len() > ncols { ncols = row.len() } }
+    // One width per column for every row, so the columns line up.
+    let size = BODY_PT * s.scale
+    let line_h = vellum.line_height(size, s.scale)
+    let natural: Vec<f32> = []
+    for ci in 0..ncols {
+        let widest: f32 = 0.0
+        for row in cells {
+            if ci < row.len() {
+                let w: f32 = 0.0
+                for run in row[ci] {
+                    let st = RunStyle { bold: true, ..run.style }
+                    let pic = match run.image { .Some(dest) => vellum.pic_for(s, dest), .None => Option<Pic>.None }
+                    w += match pic {
+                        .Some(p) => {
+                            let (pw, _) = vellum.pic_size(p, at.width, s.scale)
+                            pw
+                        }
+                        .None => v.measure_text(run.text, vellum.font_for(st, s.faces, size))
+                    }
+                }
+                if w > widest { widest = w }
+            }
+        }
+        natural.push(widest + 2.0 * CELL_PAD_X + 1.0)
+    }
+    let ws = vellum.column_widths(natural, at.width)
+    let y = at.y
+    v.col("tbl", ui.Box { w: .Fixed(at.width), style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+        for ri in 0..cells.len() {
+            let tallest = line_h
+            v.row_ix(ri, ui.Box { w: .Fill, align: .Start }) { mut v =>
+                let x = at.x
+                for ci in 0..ncols {
+                    v.col_ix(ci, ui.Box { w: .Fixed(ws[ci]), style: v.style(ui.Style { pad: ui.Insets.xy(CELL_PAD_X, CELL_PAD_Y) }) }) { mut v =>
+                        if ci < cells[ri].len() && cells[ri][ci].len() > 0u64 {
+                            // The header row is bold; body cells keep their own styles.
+                            let runs: Vec<Run> = []
+                            for run in cells[ri][ci] {
+                                runs.push(Run { text: run.text.clone(), style: RunStyle { bold: run.style.bold || ri == 0u64, ..run.style }, dest: run.dest.clone(), image: run.image.clone() })
+                            }
+                            let align = if ci < aligns.len() { aligns[ci] } else { md.Align.None }
+                            let spot = Spot { x: x + CELL_PAD_X, y: y + CELL_PAD_Y, width: ws[ci] - 2.0 * CELL_PAD_X, dim: at.dim, align }
+                            let h = vellum.render_runs(s, runs, size, false, spot, mut rows, mut v)
+                            if h > tallest { tallest = h }
+                        } else {
+                            v.spacer("e", .Fill, .Fixed(line_h))
+                        }
+                    }
+                    x += ws[ci]
+                }
+            }
+            y += tallest + 2.0 * CELL_PAD_Y
+            if ri == 0u64 {
+                // A hairline under the header.
+                v.rect("hd", ui.Box { w: .Fill, h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(vellum.hairline(s.light)) }) })
+                y += 1.0
+            }
+        }
+    }
+    y - at.y
+}
+
+/// Fits columns of `natural` widths into `avail`: unchanged when they fit,
+/// else narrow columns keep their width and wide ones share the rest.
+pub fn column_widths(natural: Vec<f32>, avail: f32) -> Vec<f32> {
+    let n = natural.len()
+    let total: f32 = 0.0
+    for w in natural { total += w }
+    if total <= avail || n == 0u64 { return natural.clone() }
+    let out: Vec<f32> = []
+    for w in natural { out.push(w) }
+    let done: Vec<bool> = []
+    for _ in 0..n { done.push(false) }
+    let remaining = avail
+    let left = n
+    // Water-filling: settle the narrowest unsettled column each round.
+    while left > 0u64 {
+        let pick = n
+        for i in 0..n {
+            if !done[i] && (pick == n || natural[i] < natural[pick]) { pick = i }
+        }
+        let share = remaining / left.to_f32()
+        let w = if natural[pick] < share { natural[pick] } else { share }
+        out[pick] = w
+        done[pick] = true
+        remaining -= w
+        left -= 1u64
+    }
+    out
+}
+
+// --- Update -----------------------------------------------------------------
+
+pub fn on(mut s: Model, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    let focus_before = s.focus
+    // The find field keeps the keyboard while matches are walked through.
+    let finding = msg is .FindOpen || msg is .FindQuery { .. } || msg is .FindNext || msg is .FindPrev
+    let msg_moves_caret = match msg {
+        .Typed { .. } | .Key { .. } | .NextBlock | .PrevBlock | .FocusEnd => true
+        _ => false
+    }
+    match move msg {
+        .Focus { block, at } => {
+            let in_gap = match s.ed { .Some(e) => e.gap, .None => false }
+            let already = match s.focus {
+                .Some(f) => f == block && s.blocks.len() > 0u64 && !in_gap
+                .None => false
+            }
+            if already {
+                s.set_caret(at, false)
+            } else {
+                let _ = s.focus_block(block, at)
+                vellum.focus_doc(mut s, mut cmds)
+            }
+            // The press that focused also starts a potential drag-selection.
+            s.dragging = true
+        }
+        .Blur => {
+            s.blur()
+            s.dragging = false
+        }
+        .NextBlock => {
+            s.step_block(true)
+            vellum.focus_doc(mut s, mut cmds)
+        }
+        .PrevBlock => {
+            s.step_block(false)
+            vellum.focus_doc(mut s, mut cmds)
+        }
+        .DragEnd => { s.dragging = false }
+        .SelectWord { at } => {
+            s.select_word(at)
+            s.dragging = false
+        }
+        .ExtendSpan { down } => s.extend_span(down)
+        .CycleMeasure => { s.measure = vellum.next_measure(s.measure) }
+        .SelectBlock => {
+            s.select_block()
+            s.dragging = false
+        }
+        .FocusEnd => {
+            s.focus_end()
+            s.dragging = false
+            vellum.focus_doc(mut s, mut cmds)
+        }
+        .Typed { text } => {
+            let _ = s.type_text(text)
+            s.clear_ime()
+            vellum.schedule_autosave(mut s, mut cmds)
+        }
+        .Key { key, mods } => {
+            vellum.apply_key_msg(mut s, key, mods)
+            vellum.schedule_autosave(mut s, mut cmds)
+        }
+        .Caret { at, extend } => s.set_caret(at, extend)
+        .Compose { text, caret } => s.set_ime(text, caret)
+        .Save => {
+            // An untitled document saves through the dialog, like OmaWrite.
+            s.request_save()
+        }
+        .SaveAs => s.file_request = .Some(.SaveAs)
+        .Open => {
+            // Opening replaces the document, so unsaved text blocks it like Cmd+N.
+            if s.dirty { s.status = "Unsaved changes - save first" } else { s.file_request = .Some(.Open) }
+        }
+        .NewDoc => vellum.new_msg(mut s)
+        .ToggleTask { block, task } => {
+            s.toggle_task(block, task)
+            vellum.schedule_autosave(mut s, mut cmds)
+        }
+        .AutoSave => {
+            // OmaWrite rule: auto-save only documents that already have a path.
+            if s.dirty && s.path is .Some(_) { s.file_request = .Some(.Save) }
+        }
+        .ToggleTheme => { s.light = !s.light }
+        .ZoomIn => s.zoom(0.15)
+        .ZoomOut => s.zoom(-0.15)
+        .ZoomReset => s.zoom(0.0)
+        .Page { down } => { s.page = .Some(down) }
+        .FindOpen => {
+            s.open_find()
+            s.refocus = 0u64
+            cmds.focus(vellum.find_id())
+        }
+        .FindQuery { text } => s.set_query(text)
+        .FindNext => s.find_step(true)
+        .FindPrev => s.find_step(false)
+        .FindClose => {
+            s.find = .None
+            vellum.focus_doc(mut s, mut cmds)
+        }
+        .FollowLink { dest } => { s.link_request = .Some(dest) }
+        .Hover { dest } => { s.hover = dest }
+        .KeepMine => { s.file_request = .Some(.KeepMine) }
+        .LoadTheirs => { s.file_request = .Some(.LoadTheirs) }
+    }
+    if msg_moves_caret { s.follow = true }
+    // An edit that moved the caret to another block must also move keyboard
+    // focus there, or later keys land on the old block and do nothing.
+    if s.focus != focus_before && !finding {
+        vellum.focus_doc(mut s, mut cmds)
+    }
+}
+
+/// Gives the keyboard to the focused block.
+fn focus_doc(mut s: Model, mut cmds: ui.Cmds<Msg>) {
+    let .Some(i) = s.focus else { return }
+    cmds.focus(vellum.block_id(i))
+    // ui drops the request for a block that is still off screen.
+    s.refocus = REFOCUS_TURNS
+}
+
+/// Re-arms the idle auto-save timer after an edit.
+fn schedule_autosave(mut s: Model, mut cmds: ui.Cmds<Msg>) {
+    if s.path is .Some(_) {
+        cmds.after(std.time.millis(700), Msg.AutoSave)
+    }
+}
+
+fn apply_key_msg(mut s: Model, key: ui.KeyIn, mods: ui.Mods) {
+    let act = s.key(key, mods)
+    match act {
+        .None => ()
+        .Changed => ()
+        .Paste => { s.clip_request = .Some(.Read) }
+        .Clipboard { op: _, text } => { s.clip_request = .Some(.Write(text)) }
+    }
+}
+
+
+fn new_msg(mut s: Model) {
+    if s.dirty {
+        s.status = "Unsaved changes - save first"
+        return
+    }
+    s.adopt(vellum.Model.new(""))
+    s.status = ""
+}
+
+// --- Caret following ---------------------------------------------------------
+
+/// The scroll step that brings `t` (plus `margin`) inside the viewport `vp`:
+/// positive scrolls down, negative up, zero when it is already visible.
+/// The bottom wins for blocks taller than the view (typing happens there).
+pub fn follow_dy(vp: ui.Rect, t: ui.Rect, margin: f32) -> f32 {
+    let below = t.y + t.h + margin - (vp.y + vp.h)
+    if below > 0.0 { return below }
+    let above = t.y - margin - vp.y
+    if above < 0.0 { return above }
+    0.0
+}
+
+/// `on` adapted to the scene driver's callback shape.
+pub fn on_cmd(mut s: Model, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    vellum.on(mut s, move msg, mut cmds)
+    move cmds
+}
+
+/// The scrolling an input asked for, done once its result has been laid out.
+pub fn after_input(mut w: ui.Scene<Msg>, mut m: Model) {
+    let scroll = ui.key("root").child("scroll")
+    let past_end = match (w.rect_of(scroll), w.rect_of(scroll.child("blocks"))) {
+        (.Some(vp), .Some(col)) => col.y + col.h < vp.y
+        _ => false
+    }
+    // A wheel step does nothing once the text fits the window, so after the
+    // text got shorter (or changed) the offset itself goes back to the top.
+    if m.to_top || past_end { vellum.scroll_to(mut w, 0.0) }
+    m.to_top = false
+    m.to_fit = false
+    vellum.retry_focus(mut w, mut m)
+    if m.follow {
+        m.follow = false
+        vellum.follow_caret(mut w, mut m)
+    }
+    match std.mem.replace(mut m.page, .None) {
+        .Some(down) => {
+            let .Some(vp) = w.rect_of(ui.key("root").child("scroll")) else { return }
+            // Two lines stay in sight to read on from.
+            let step = vp.h - 2.0 * LINE_H * m.scale
+            vellum.scroll_by(mut w, mut m, if down { step } else { -step })
+        }
+        .None => ()
+    }
+}
+
+/// The keyboard's second chance, see `focus_doc`: waits for the block to be
+/// drawn, for a few turns at most.
+fn retry_focus(mut w: ui.Scene<Msg>, mut m: Model) {
+    if m.refocus == 0u64 { return }
+    m.refocus -= 1u64
+    let id = match m.focus { .Some(i) => vellum.block_id(i), .None => ui.Id.none() }
+    if id.is_none() || w.focused() == id {
+        m.refocus = 0u64
+    } else if w.control(id) is .Some(_) {
+        m.refocus = 0u64
+        w.input_with(mut m, ui.Input.Focus { id }, vellum.draw, vellum.on_cmd)
+    }
+}
+
+/// Jumps to scroll offset `y` at once.
+fn scroll_to(mut w: ui.Scene<Msg>, y: f32) {
+    let scroll = ui.key("root").child("scroll")
+    for sc in mut w.eph.scroll { if sc.id == scroll { sc.y = ui.engine.Sprung.rest(y) } }
+    w.invalidate()
+}
+
+/// Scrolls the document by feeding its container a wheel step (ui has no
+/// direct scroll-to in this version).
+fn scroll_by(mut w: ui.Scene<Msg>, mut m: Model, dy: f32) {
+    if dy == 0.0 { return }
+    let .Some(vp) = w.rect_of(ui.key("root").child("scroll")) else { return }
+    w.input_with(mut m, ui.Input.Wheel { x: vp.x + vp.w / 2.0, y: vp.y + vp.h / 2.0, dy }, vellum.draw, vellum.on_cmd)
+}
+
+/// Scrolls `w` so the caret's line stays on screen, and as much of its block
+/// as fits.
+pub fn follow_caret(mut w: ui.Scene<Msg>, mut m: Model) {
+    let .Some(i) = m.focus else { return }
+    let gap = match m.ed {
+        .Some(e) => e.gap
+        .None => false
+    }
+    let scroll = ui.key("root").child("scroll")
+    let id = if gap { scroll.child("blocks").child("gap") } else { vellum.block_id(i) }
+    let .Some(vp) = w.rect_of(scroll) else { return }
+    // Off-screen nodes have no layout; the end of the document is the common
+    // case, so fall back to the bottom of the block column there.
+    let last = m.blocks.len() == 0u64 || i + 1u64 >= m.blocks.len()
+    let t = match w.rect_of(id) {
+        .Some(rect) => rect
+        .None => {
+            if !last { return }
+            let .Some(col) = w.rect_of(scroll.child("blocks")) else { return }
+            ui.Rect.new(col.x, col.y + col.h - TOP_PAD - LINE_H * m.scale, col.w, LINE_H * m.scale)
+        }
+    }
+    // A block that fits shows whole; in a taller one the caret's line counts.
+    let caret = w.rect_of(id.child("ed").child("caret").child("at"))
+    if t.h + 64.0 > vp.h && caret is .Some(line) { t = line }
+    let dy = vellum.follow_dy(vp, t, 32.0)
+    vellum.scroll_by(mut w, mut m, dy)
+    // Far away: be there at once instead of rushing past everything.
+    if dy.abs() > vp.h { vellum.scroll_to(mut w, w.scroll_of(scroll)) }
+}
+
+/// The zoom level as a whole percent ("115%").
+pub fn zoom_label(scale: f32) -> str {
+    "${(scale * 100.0 + 0.5).to_u64()}%"
+}

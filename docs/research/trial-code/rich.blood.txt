@@ -1,0 +1,47 @@
+/// Highlighting and Mermaid for fenced blocks (trial).
+namespace vellum
+
+pub struct Plate { pub src: str, pub drawing: diagram.Drawing }
+
+fn info_of(s: Model, ed: Ed) -> str {
+    if ed.block < s.blocks.len() && s.blocks[ed.block].node is .Code { info, .. } { return info.clone() }
+    ""
+}
+fn plate_of(s: Model, src: str) -> Option<u64> {
+    for i in 0..s.plates.len() { if s.plates[i].src == src { return .Some(i) } }
+    .None
+}
+pub fn code_tones(text: str, info: str) -> Vec<Vec<syntax.Span>> {
+    let out: Vec<Vec<syntax.Span>> = []
+    let lang = info.split(" ")
+    let lx = syntax.start(if lang.len() > 0u64 { lang[0] } else { "" })
+    for line in text.lines() {
+        let sp: Vec<syntax.Span> = []
+        syntax.lex_line(mut lx, line, mut sp)
+        out.push(move sp)
+    }
+    out
+}
+fn flat_tones(text: str, info: str) -> Vec<syntax.Span> {
+    let out: Vec<syntax.Span> = []
+    let at: u64 = 0
+    let lines = text.lines()
+    let rows = vellum.code_tones(text, info)
+    for i in 0..rows.len() {
+        for sp in rows[i] { out.push(syntax.Span { start: sp.start + at, end: sp.end + at, tone: sp.tone }) }
+        at += lines[i].len + 1u64
+    }
+    out
+}
+/// Lays out every ```mermaid block not laid out yet; runs outside `draw`, where the host can measure.
+pub fn lay_plates(mut m: Model, host: u64, width: f32) needs { ui.WindowHost } {
+    let ruler = page.Ruler.new()
+    let add: Vec<Plate> = []
+    for b in m.blocks {
+        if b.node is .Code { text, info } && info.trim() == "mermaid" {
+            let d = provide { page.Type.Host(host) } { diagram.draw(text, diagram.Setting { size: m.scale, w: width }, mut ruler) }
+            if move d is .Some(drawing) { add.push(Plate { src: text.clone(), drawing }) }
+        }
+    }
+    m.plates = move add
+}
