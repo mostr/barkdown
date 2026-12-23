@@ -1,0 +1,131 @@
+/// The key table of the editor, on top of `ui.edit_key`.
+namespace vellum.editor
+
+pub fn Ed.apply_key(mut ed: Ed, key: ui.KeyIn, mods: ui.Mods) -> EdAct {
+    match ui.edit_key(key, mods) {
+        .Pass => plain_key(mut ed, key, mods)
+        .Move { unit, right, extend } => {
+            let before = ed.sel
+            move_caret(mut ed, right, extend, unit)
+            if ed.sel == before { .None } else { .Changed }
+        }
+        .Delete { unit, right } => {
+            if delete_at(mut ed, right, unit) { .Changed } else { .None }
+        }
+        .SelectAll => { Ed.select_all(mut ed); .Changed }
+        .Undo => { if Ed.undo(mut ed) { .Changed } else { .None } }
+        .Redo => { if Ed.redo(mut ed) { .Changed } else { .None } }
+        .Copy => {
+            // Nothing selected: keep what the clipboard already holds.
+            let taken = selection_text(ed)
+            if taken.len == 0u64 { .None } else { .Clipboard { op: .Copy, text: taken } }
+        }
+        .Cut => {
+            let taken = selection_text(ed)
+            let (lo, hi) = Ed.sel_span(ed)
+            if del_range(mut ed, lo, hi) { .Clipboard { op: .Cut, text: taken } } else { .None }
+        }
+        .Paste => .Paste
+    }
+}
+
+/// Keys outside the shared table: Enter, Tab and vertical arrows. Anything with
+/// cmd/ctrl/opt attached is left for window bindings.
+fn plain_key(mut ed: Ed, key: ui.KeyIn, mods: ui.Mods) -> EdAct {
+    if mods.cmd || mods.ctrl || mods.opt { return .None }
+    match key {
+        .Enter => { if enter_key(mut ed) { .Changed } else { .None } }
+        .Tab => {
+            if mods.shift {
+                if shift_lines(mut ed, false) { .Changed } else { .None }
+            } else if tab_key(mut ed) {
+                .Changed
+            } else {
+                .None
+            }
+        }
+        .Up => {
+            let before = ed.sel
+            vertical_key(mut ed, false, mods.shift)
+            if ed.sel == before { .None } else { .Changed }
+        }
+        .Down => {
+            let before = ed.sel
+            vertical_key(mut ed, true, mods.shift)
+            if ed.sel == before { .None } else { .Changed }
+        }
+        .Home => {
+            let before = ed.sel
+            Ed.set_caret(mut ed, vellum.source.line_start_of(ed.text, ed.sel.caret), mods.shift)
+            if ed.sel == before { .None } else { .Changed }
+        }
+        .End => {
+            let before = ed.sel
+            Ed.set_caret(mut ed, vellum.source.line_end_of(ed.text, ed.sel.caret), mods.shift)
+            if ed.sel == before { .None } else { .Changed }
+        }
+        _ => .None
+    }
+}
+
+priv fn move_caret(mut ed: Ed, right: bool, extend: bool, unit: ui.CaretUnit) {
+    let n = ed.text.len
+    let from = ed.sel.caret
+    let (lo, hi) = Ed.sel_span(ed)
+    if lo < hi && !extend && unit is .Grapheme {
+        // A plain arrow leaves a selection at the edge it points to.
+        Ed.set_caret(mut ed, if right { hi } else { lo }, false)
+        return
+    }
+    let to = match unit {
+        .Line => if right { vellum.source.line_end_of(ed.text, from) } else { vellum.source.line_start_of(ed.text, from) }
+        _ => {
+            let bytes: [u8] = ed.text
+            ui.edit_step(bytes, 0, n, from, right, unit)
+        }
+    }
+    Ed.set_caret(mut ed, to, extend)
+}
+
+fn delete_at(mut ed: Ed, right: bool, unit: ui.CaretUnit) -> bool {
+    let (lo, hi) = Ed.sel_span(ed)
+    if lo < hi { return del_range(mut ed, lo, hi) }
+    let n = ed.text.len
+    let from = ed.sel.caret
+    let to = match unit {
+        .Line => if right { vellum.source.line_end_of(ed.text, from) } else { vellum.source.line_start_of(ed.text, from) }
+        _ => {
+            let bytes: [u8] = ed.text
+            ui.edit_step(bytes, 0, n, from, right, unit)
+        }
+    }
+    if to == from { return false }
+    if to > from { del_range(mut ed, from, to) } else { del_range(mut ed, to, from) }
+}
+
+priv fn vertical_key(mut ed: Ed, down: bool, extend: bool) {
+    let text = ed.text
+    let ix = vellum.source.line_index_of(text, ed.sel.caret)
+    let total = vellum.source.hard_line_count(text)
+    if !down && ix == 0u64 {
+        Ed.set_caret(mut ed, 0u64, extend)
+        return
+    }
+    if down && ix + 1u64 >= total {
+        Ed.set_caret(mut ed, text.len, extend)
+        return
+    }
+    let target = if down { ix + 1u64 } else { ix - 1u64 }
+    let start = vellum.source.line_start_ix(text, target)
+    let end = vellum.source.line_end_of(text, start)
+    // Columns count characters, not bytes: "ż" is one column but two bytes.
+    let col = std.text.char_count(text[vellum.source.line_start_of(text, ed.sel.caret)..ed.sel.caret])
+    let to = start
+    while to < end && col > 0u64 {
+        to += 1u64
+        while to < end && !text.is_char_boundary(to) { to += 1u64 }
+        col -= 1u64
+    }
+    let bytes: [u8] = text
+    Ed.set_caret(mut ed, ui.edit_snap(bytes, 0, text.len, to), extend)
+}

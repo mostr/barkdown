@@ -2,22 +2,22 @@
 // the pointer in every kind of block, and nothing is cut off.
 namespace vellum.qa_view_tests
 
-struct Desk { m: vellum.Model, w: ui.Scene<vellum.Msg>, sh: ui.FakeShell }
+struct Desk { m: vellum.document.Model, w: ui.Scene<vellum.view.Msg>, sh: ui.FakeShell }
 
 fn open(text: str) -> Desk {
-    let d = Desk { m: vellum.Model.new(text), w: ui.Scene.open<vellum.Msg>(512, 800.0, 2400.0), sh: ui.FakeShell {} }
+    let d = Desk { m: vellum.document.Model.new(text), w: ui.Scene.open<vellum.view.Msg>(512, 800.0, 2400.0), sh: ui.FakeShell {} }
     redraw(mut d)
     redraw(mut d)
     d
 }
 
-fn redraw(mut d: Desk) { let _ = d.w.step_with(d.m, mut d.sh, ui.OutlineText {}, vellum.draw) }
+fn redraw(mut d: Desk) { let _ = d.w.step_with(d.m, mut d.sh, ui.OutlineText {}, vellum.view.draw) }
 
 /// Clicks the first rendered text node reading exactly `word`; returns the
 /// document text from the caret on.
 fn click_word(mut d: Desk, word: str) -> str {
     let .Some(r) = vellum.qa_view_tests.word_rect(d, word) else { return "no such word: ${word}" }
-    d.w.input_with(mut d.m, ui.Input.Down { x: r.x + 1.0, y: r.y + r.h / 2.0 }, vellum.draw, vellum.on_cmd)
+    d.w.input_with(mut d.m, ui.Input.Down { x: r.x + 1.0, y: r.y + r.h / 2.0 }, vellum.view.draw, vellum.app.on_cmd)
     redraw(mut d)
     match d.m.ed {
         .Some(e) => d.m.text[e.start + e.sel.caret..].clone()
@@ -86,7 +86,7 @@ test "a click on code inside a list lands on the word" {
 }
 test "a click on the last item of a large list at any zoom lands on the word" {
     let d = open("- aa\n- bb\n- cc\n- dd\n- ee\n- ff")
-    for _ in 0..7 { d.w.input_with(mut d.m, ui.Input.Key { key: .Char { ch: '=' }, mods: ui.Mods { cmd: true } }, vellum.draw, vellum.on_cmd) }
+    for _ in 0..7 { d.w.input_with(mut d.m, ui.Input.Key { key: .Char { ch: '=' }, mods: ui.Mods { cmd: true } }, vellum.view.draw, vellum.app.on_cmd) }
     redraw(mut d)
     assert d.m.scale == 2.0
     assert click_word(mut d, "ff") == "ff"
@@ -94,8 +94,8 @@ test "a click on the last item of a large list at any zoom lands on the word" {
 test "ticking a nested task ticks that one" {
     let d = open("- [x] aa\n  - [ ] bb\n  - [ ] cc\n- [ ] dd")
     let .Some(r) = word_rect(d, "cc") else { assert false; return }
-    d.w.input_with(mut d.m, ui.Input.Down { x: r.x - 12.0, y: r.y + r.h / 2.0 }, vellum.draw, vellum.on_cmd)
-    d.w.input_with(mut d.m, ui.Input.Up { x: r.x - 12.0, y: r.y + r.h / 2.0 }, vellum.draw, vellum.on_cmd)
+    d.w.input_with(mut d.m, ui.Input.Down { x: r.x - 12.0, y: r.y + r.h / 2.0 }, vellum.view.draw, vellum.app.on_cmd)
+    d.w.input_with(mut d.m, ui.Input.Up { x: r.x - 12.0, y: r.y + r.h / 2.0 }, vellum.view.draw, vellum.app.on_cmd)
     assert d.m.text == "- [x] aa\n  - [ ] bb\n  - [x] cc\n- [ ] dd"
 }
 test "a numbered list starts at its own number" {
@@ -139,22 +139,22 @@ test "right and centre table columns align their cells" {
 }
 test "entering a paragraph does not move the blocks below" {
     let d = open("one\n\ntwo\n\n# three")
-    let .Some(before) = d.w.rect_of(vellum.block_id(1u64)) else { assert false; return }
+    let .Some(before) = d.w.rect_of(vellum.view.block_id(1u64)) else { assert false; return }
     let _ = click_word(mut d, "one")
-    let .Some(after) = d.w.rect_of(vellum.block_id(1u64)) else { assert false; return }
+    let .Some(after) = d.w.rect_of(vellum.view.block_id(1u64)) else { assert false; return }
     assert before.y == after.y
 }
 test "dragging from a rendered block selects across the next one" {
     let d = open("one two\n\nthree four")
     let .Some(a) = word_rect(d, "two") else { assert false; return }
     let .Some(b) = word_rect(d, "four") else { assert false; return }
-    d.w.input_with(mut d.m, ui.Input.Down { x: a.x + 1.0, y: a.y + 8.0 }, vellum.draw, vellum.on_cmd)
+    d.w.input_with(mut d.m, ui.Input.Down { x: a.x + 1.0, y: a.y + 8.0 }, vellum.view.draw, vellum.app.on_cmd)
     redraw(mut d)
     for k in 1u64..6u64 {
-        d.w.input_with(mut d.m, ui.Input.Move { x: b.x + 1.0, y: a.y + (b.y + 8.0 - a.y) * k.to_f32() / 5.0 }, vellum.draw, vellum.on_cmd)
+        d.w.input_with(mut d.m, ui.Input.Move { x: b.x + 1.0, y: a.y + (b.y + 8.0 - a.y) * k.to_f32() / 5.0 }, vellum.view.draw, vellum.app.on_cmd)
         redraw(mut d)
     }
-    d.w.input_with(mut d.m, ui.Input.Up { x: b.x, y: b.y + 8.0 }, vellum.draw, vellum.on_cmd)
+    d.w.input_with(mut d.m, ui.Input.Up { x: b.x, y: b.y + 8.0 }, vellum.view.draw, vellum.app.on_cmd)
     match d.m.ed {
         .Some(e) => assert e.text[e.sel.anchor..e.sel.caret].starts_with("two\n\nthree")
         .None => assert false

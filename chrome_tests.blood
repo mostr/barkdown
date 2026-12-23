@@ -1,14 +1,14 @@
 // The strip above the text (what is open) and the bar below it (controls).
 namespace vellum.chrome_tests
 
-fn scene(m: vellum.Model, width: f32) -> ui.Scene<vellum.Msg> {
-    let w = ui.Scene.open<vellum.Msg>(128, width, 600.0)
+fn scene(m: vellum.document.Model, width: f32) -> ui.Scene<vellum.view.Msg> {
+    let w = ui.Scene.open<vellum.view.Msg>(128, width, 600.0)
     let sh = ui.FakeShell {}
-    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
-    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.view.draw)
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.view.draw)
     w
 }
-fn text_of(w: ui.Scene<vellum.Msg>, id: ui.Id) -> str {
+fn text_of(w: ui.Scene<vellum.view.Msg>, id: ui.Id) -> str {
     let decl = w.slab.v.decl
     for i in 0..decl.id.len() {
         if decl.id[i] == id {
@@ -18,8 +18,8 @@ fn text_of(w: ui.Scene<vellum.Msg>, id: ui.Id) -> str {
     }
     "nothing"
 }
-fn doc(path: str) -> vellum.Model {
-    let m = vellum.Model.new("text")
+fn doc(path: str) -> vellum.document.Model {
+    let m = vellum.document.Model.new("text")
     m.path = .Some(path.clone())
     m.home = "/Users/me"
     m
@@ -36,7 +36,7 @@ test "the top strip names the file and its folder" {
 }
 test "an untitled document and unsaved edits are shown there" {
     let bar = ui.key("root").child(BAR)
-    let m = vellum.Model.new("text")
+    let m = vellum.document.Model.new("text")
     assert text_of(scene(m, 900.0), bar.child("name")) == "Untitled"
     assert text_of(scene(m, 900.0), bar.child("place")) == "not saved to a file"
     let d = doc("/a/b.md")
@@ -55,10 +55,10 @@ test "a long path is shortened and never reaches the window buttons" {
     }
 }
 test "a folder that only starts like the home folder is not shortened" {
-    assert vellum.short_folder("/Users/me/a.md", "/Users/me") == "~"
-    assert vellum.short_folder("/Users/meg/x/a.md", "/Users/me") == "/Users/meg/x"
-    assert vellum.short_folder("/a.md", "/Users/me") == "/"
-    assert vellum.short_folder("/x/a.md", "") == "/x"
+    assert vellum.paths.short_folder("/Users/me/a.md", "/Users/me") == "~"
+    assert vellum.paths.short_folder("/Users/meg/x/a.md", "/Users/me") == "/Users/meg/x"
+    assert vellum.paths.short_folder("/a.md", "/Users/me") == "/"
+    assert vellum.paths.short_folder("/x/a.md", "") == "/x"
 }
 test "the bottom bar is big enough to read and hit" {
     let w = scene(doc("/a/b.md"), 820.0)
@@ -70,7 +70,7 @@ test "the bottom bar is big enough to read and hit" {
         assert r.h >= 26.0
         assert r.w >= 26.0
     }
-    assert vellum.STATUS_PT >= 13.0
+    assert vellum.view.STATUS_PT >= 13.0
 }
 test "long status text stays inside a narrow window" {
     let m = doc("/a/b.md")

@@ -2,7 +2,7 @@ Package {
     name: "vellum"
     version: "0.1.0"
     src: "."
-    entry: "vellum.main"
+    entry: "vellum.app.main"
     caps: [.Env, .Fs, .Stdio]
     test_caps: [.Env, .Fs, .Stdio]
     deps: [

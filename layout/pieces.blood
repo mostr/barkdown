@@ -1,0 +1,160 @@
+/// Text cut into words, spaces, emoji and pictures.
+namespace vellum.layout
+
+pub struct Piece {
+    pub text: str
+    pub style: vellum.blocks.RunStyle = vellum.blocks.RunStyle {}
+    pub dest: Option<str> = .None
+    pub w: f32 = 0.0
+    pub hard: bool = false
+    pub is_space: bool = false
+    /// Markdown syntax shown faint in the live editor.
+    pub mark: bool = false
+    pub bullet: bool = false
+    /// Drawn in colour, see `split_emoji`.
+    pub emoji: bool = false
+    /// A picture's target; `text` is its alt text.
+    pub image: Option<str> = .None
+    /// The loaded picture and its height; none and 0 for text.
+    pub pic: ui.ImageId = ui.ImageId.none()
+    pub h: f32 = 0.0
+}
+
+/// Splits runs into word and space pieces. Consecutive same-style space pieces
+/// merge. Hard-break runs (`text == "\n"`) become forced line breaks.
+pub fn split_words(runs: Vec<vellum.blocks.Run>) -> Vec<Piece> {
+    let out: Vec<Piece> = []
+    for run in runs {
+        if run.hard || run.text == "\n" {
+            out.push(Piece { text: "\n", hard: true })
+            continue
+        }
+        if run.image is .Some(_) {
+            out.push(Piece { text: run.text.clone(), style: run.style, dest: run.dest.clone(), image: run.image.clone() })
+            continue
+        }
+        let text = run.text
+        let n = text.len
+        let at: u64 = 0
+        while at < n {
+            let is_space = text.byte(at) == ' ' || text.byte(at) == '\t'
+            let seg = at
+            let i = at
+            while i < n {
+                let sp = text.byte(i) == ' ' || text.byte(i) == '\t'
+                if sp != is_space { break }
+                i += 1u64
+            }
+            if is_space && out.len() > 0u64 {
+                let last = out.len() - 1u64
+                if out[last].is_space && out[last].style == run.style {
+                    out[last].text.push(text[seg..i])
+                    at = i
+                    continue
+                }
+            }
+            out.push(Piece {
+                text: text[seg..i].clone(),
+                style: run.style,
+                dest: run.dest.clone(),
+                is_space,
+            })
+            at = i
+        }
+    }
+    split_emoji(move out)
+}
+
+/// Word and space pieces of one styled line, in byte order.
+fn seg_pieces(text: str, line: LiveLine) -> Vec<Piece> {
+    let out: Vec<Piece> = []
+    for sg in line.segs {
+        let at = sg.start
+        while at < sg.end {
+            let sp = text.byte(at) == ' ' || text.byte(at) == '\t'
+            let j = at
+            while j < sg.end && (text.byte(j) == ' ' || text.byte(j) == '\t') == sp { j += 1u64 }
+            out.push(Piece { text: text[at..j].clone(), style: sg.style, is_space: sp, mark: sg.mark, bullet: sg.bullet })
+            at = j
+        }
+    }
+    split_emoji(move out)
+}
+
+/// Splits raw editor text into pieces: words and spaces per hard line, with a
+/// forced break piece after every line but the last.
+pub fn raw_pieces(text: str) -> Vec<Piece> {
+    let out: Vec<Piece> = []
+    let n = text.len
+    let at: u64 = 0
+    while at <= n {
+        let nl = text.find_from("\n", at) ?? n
+        let seg = text[at..nl]
+        let i: u64 = 0
+        let seg_len = seg.len
+        while i < seg_len {
+            let is_space = seg.byte(i) == ' ' || seg.byte(i) == '\t'
+            let start = i
+            let j = i
+            while j < seg_len {
+                let sp = seg.byte(j) == ' ' || seg.byte(j) == '\t'
+                if sp != is_space { break }
+                j += 1u64
+            }
+            if is_space && out.len() > 0u64 {
+                let last = out.len() - 1u64
+                if out[last].is_space {
+                    out[last].text.push(seg[start..j])
+                    i = j
+                    continue
+                }
+            }
+            out.push(Piece {
+                text: seg[start..j].clone()
+                is_space
+            })
+            i = j
+        }
+        if nl < n {
+            out.push(Piece { text: "\n", hard: true })
+            at = nl + 1u64
+        } else {
+            at = n + 1u64
+        }
+    }
+    out
+}
+
+/// Cuts words wider than `max_w` (URLs, unspaced scripts) into parts that fit,
+/// between whole characters. `max_w` of zero or less means no limit.
+pub fn split_wide(move pieces: Vec<Piece>, max_w: f32, measure: (str, vellum.blocks.RunStyle) -> f32) -> Vec<Piece> {
+    if !(max_w > 0.0) { return pieces }
+    let out: Vec<Piece> = []
+    for p in move pieces {
+        if p.w <= max_w || p.hard || p.is_space || p.emoji || p.image is .Some(_) {
+            out.push(p)
+            continue
+        }
+        // Character widths add up (one mono face), and measuring them one by
+        // one needs a single host pass however many rows the word takes.
+        let text = p.text.clone()
+        let bytes: [u8] = text
+        let from: u64 = 0
+        let i: u64 = 0
+        let w: f32 = 0.0
+        while i < text.len {
+            let next = ui.edit_step(bytes, 0, text.len, i, true, .Grapheme)
+            if next <= i { break }
+            let cw = measure(text[i..next].clone(), p.style)
+            if i > from && w + cw > max_w {
+                out.push(Piece { text: text[from..i].clone(), w, dest: p.dest.clone(), image: .None, ..p })
+                from = i
+                w = 0.0
+            }
+            w += cw
+            i = next
+        }
+        out.push(Piece { text: text[from..].clone(), w, dest: p.dest.clone(), image: .None, ..p })
+    }
+    out
+}

@@ -1,0 +1,194 @@
+/// Vellum: a one-pane Markdown editor. Native macOS window through `ui`, GFM
+/// parsing through `md`, dialogs through `ui.desktop`.
+namespace vellum.app
+
+pub fn main() -> u8 {
+    provide { std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemStdio, ui.WindowHost, ui.desktop.DesktopSys } {
+        provide { ui.desktop.Host.Live } {
+            run()
+        }
+    }
+}
+
+fn welcome() -> str {
+    "# Vellum
+
+Write.
+
+Click into this line to see its Markdown; leave it and it settles back. Save with **Cmd+S**, flip the light with **Cmd+Shift+L**, or just type.
+"
+}
+
+pub fn run() -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, ui.desktop.Host } {
+    let r = ui.app.Runner.open<ui.app.Main, vellum.view.Msg>()
+    defer r.close()
+    let m = vellum.document.Model.new(welcome())
+    m.home = std.sys.Env.var("HOME") ?? ""
+    // A Markdown file given at launch (`open Vellum.app --args file.md`) opens
+    // instead of the welcome text. Flags (macOS adds `-psn_...`) are skipped.
+    for a in std.os.args() {
+        if a.len > 0u64 && !a.starts_with("-") {
+            open_path(mut m, a)
+            break
+        }
+    }
+    let fonts_done = false
+    let last_w: f32 = 0.0
+    let last_h: f32 = 0.0
+    // Scrolling needs the layout of the state it follows: wait for its draw.
+    let drawn = false
+    let looked_at: u64 = 0
+    let pics_parsed: u64 = 0
+    let pics_path: Option<str> = .None
+    let pics_wanted: Vec<str> = []
+    let clean = true
+    defer { if !clean { r.abort_turn() } }
+
+    while !r.should_exit() {
+        clean = false
+        let name = match m.path {
+            .Some(p) => vellum.paths.basename(p)
+            .None => "Untitled"
+        }
+        let title = if m.dirty { "● ${name} — Vellum" } else { "${name} — Vellum" }
+        r.sh.clear()
+        let spec = ui.app.WindowSpec {
+            kind: .Standard { initial_size: ui.app.Size { w: 820.0, h: 640.0 } }
+            theme: if m.light { ui.tokens.Theme.Light } else { ui.tokens.Theme.Dark }
+        }
+        r.sh.window_with(ui.app.MAIN, title, spec)
+        r.reconcile_windows()
+        if r.is_open(ui.app.MAIN) {
+            m.host = r.window_handle(ui.app.MAIN)
+        }
+        if !fonts_done {
+            match r.find_slot(ui.app.MAIN) {
+                .Some(slot) => {
+                    let leased = r.take_slot(slot)
+                    if move leased is .Some(lw) {
+                        defer r.restore_slot(slot, move lw)
+                        let plex = lw.sh.font(vellum.view.FACE_BODY, vellum.view.PLEX_FILES[0], 0u8)
+                        if plex {
+                            let _ = lw.sh.font(vellum.view.FACE_BODY_ITALIC, vellum.view.PLEX_FILES[1], 0u8)
+                            let _ = lw.sh.font(vellum.view.FACE_BODY_BOLD, vellum.view.PLEX_FILES[2], 0u8)
+                            let _ = lw.sh.font(vellum.view.FACE_BODY_BOLD_ITALIC, vellum.view.PLEX_FILES[3], 0u8)
+                        }
+                        m.faces = vellum.view.Faces { plex }
+                        fonts_done = true
+                    }
+                }
+                .None => ()
+            }
+        }
+
+        let pump = r.begin_pre_shell()
+        loop {
+            match move pump {
+                .Done => {
+                    if r.is_post_route() { break }
+                    if r.check_quit_after_step() {
+                        clean = true
+                        save_on_exit(mut m)
+                        return 0u8
+                    }
+                    let qp = r.maybe_queue_quit()
+                    if !(qp is .Done) {
+                        pump = move qp
+                        continue
+                    }
+                    r.reconcile_wakes()
+                    r.begin_post_route()
+                    pump = r.poll_and_begin_route()
+                }
+                .Draw { slot } => {
+                    let leased = r.take_slot(slot)
+                    if move leased is .Some(lw) {
+                        defer r.restore_slot(slot, move lw)
+                        vellum.view.draw(m, mut lw.session.scene.draft)
+                    }
+                    drawn = true
+                    pump = r.after_draw()
+                }
+                .On { slot, msg } => {
+                    let sink = r.begin_on_any(slot)
+                    on(mut m, move msg, mut sink)
+                    drawn = false
+                    pump = r.end_on_any(slot, move sink)
+                }
+                .ShellChange { .. } => {
+                    pump = .Done
+                }
+            }
+        }
+
+        // A resize lays out against the previous viewport for one frame;
+        // draw again once the size settles so the column re-centers.
+        match r.window(ui.app.MAIN) {
+            .Some(info) => {
+                if info.w != last_w || info.h != last_h {
+                    last_w = info.w
+                    last_h = info.h
+                    r.invalidate(ui.app.MAIN)
+                }
+            }
+            .None => ()
+        }
+
+        // Keep the caret on screen after an edit or caret move.
+        if m.follow || m.to_top || m.to_fit || m.refocus > 0u64 || m.page is .Some(_) {
+            if drawn {
+                match r.find_slot(ui.app.MAIN) {
+                    .Some(slot) => {
+                        let leased = r.take_slot(slot)
+                        if move leased is .Some(lw) {
+                            defer r.restore_slot(slot, move lw)
+                            after_input(mut lw.session.scene, mut m)
+                        }
+                    }
+                    .None => ()
+                }
+            }
+            r.invalidate(ui.app.MAIN)
+            r.wake_now()
+        }
+
+        // Host-side work queued by `on`: clipboard, files and links.
+        let touched = drain_clipboard(mut m)
+        let touched_files = drain_files(mut m)
+        let touched_link = drain_link(mut m)
+        // Coming back to the window wakes this loop, so another program's
+        // change shows up then. Once a second is plenty.
+        let now = ui.WindowHost.now_ns()
+        let look = now - looked_at > 1000000000u64
+        if look { looked_at = now }
+        let news = look && vellum.document.check_disk(mut m)
+        if touched || touched_files || touched_link || news {
+            drawn = false
+            r.invalidate(ui.app.MAIN)
+            r.wake_now()
+        }
+
+        // Pictures load one per turn, so a page full of them stays usable.
+        if look || m.path != pics_path || m.parsed != pics_parsed {
+            pics_path = m.path.clone()
+            pics_parsed = m.parsed
+            let free = vellum.pictures.drop_pics(mut m)
+            if free.len() > 0u64 {
+                let _ = r.with_window(ui.app.MAIN) { mut sh => for id in free { sh.release_image(id) } }
+                r.invalidate(ui.app.MAIN)
+            }
+            pics_wanted = vellum.pictures.missing_pics(m)
+            // Taken from the end: the top of the document comes first.
+            pics_wanted.reverse()
+        }
+        if pics_wanted.len() > 0u64 {
+            load_pic(mut r, mut m, pics_wanted.pop() ?? "")
+            drawn = false
+            r.invalidate(ui.app.MAIN)
+            r.wake_now()
+        }
+        clean = true
+    }
+    save_on_exit(mut m)
+    0u8
+}

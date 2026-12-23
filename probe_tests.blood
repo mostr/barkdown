@@ -1,10 +1,10 @@
 namespace vellum.probe_tests
 
 fn typed_all(base: str, tail: str) -> str {
-    let m = vellum.Model.new(base)
-    let w = ui.Scene.open<vellum.Msg>(64, 800.0, 600.0)
+    let m = vellum.document.Model.new(base)
+    let w = ui.Scene.open<vellum.view.Msg>(64, 800.0, 600.0)
     let sh = ui.FakeShell {}
-    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.view.draw)
     let last = m.blocks.len() - 1u64
     let _ = m.focus_block(last, m.blocks[last].end - m.blocks[last].start)
     for i in 0..tail.len {
@@ -14,10 +14,10 @@ fn typed_all(base: str, tail: str) -> str {
         } else {
             let _ = m.type_text(c)
         }
-        let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
+        let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.view.draw)
     }
     m.blur()
-    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.view.draw)
     m.text
 }
 

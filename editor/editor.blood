@@ -1,0 +1,141 @@
+/// The editor of the focused block: its text, selection and basic edits.
+namespace vellum.editor
+
+pub struct Preedit {
+    pub text: str
+    pub caret: u64
+}
+
+struct Snap {
+    text: str
+    sel: ui.doc.Selection
+}
+
+pub struct Ed {
+    pub block: u64
+    pub start: u64
+    pub end: u64
+    pub text: str
+    pub sel: ui.doc.Selection = ui.doc.Selection {}
+    pub ime: Option<Preedit> = .None
+    /// True when the editor sits in the blank space after block `block`
+    /// (that block renders; the caret waits for a new paragraph).
+    pub gap: bool = false
+    /// Extra blocks covered after `block` (a selection across blocks).
+    pub span: u64 = 0
+    /// Editing only the code lines of a fenced block (fences are hidden).
+    pub code: bool = false
+    undo: Vec<Snap> = []
+    redo: Vec<Snap> = []
+}
+
+const HISTORY: u64 = 100
+
+@derive(Copy, Eq, Show)
+pub enum ClipOp { Copy, Cut }
+
+/// Result of one key applied to the editor; clipboard work is left to the caller.
+@derive(Eq, Show)
+pub enum EdAct {
+    None
+    Changed
+    Clipboard { op: ClipOp, text: str }
+    Paste
+}
+
+pub fn Ed.new(block: u64, start: u64, text: str, caret: u64) -> Ed {
+    let n = text.len
+    let at = text.floor_char_boundary(caret)
+    Ed {
+        block
+        start
+        end: start + n
+        text: text.clone()
+        sel: ui.doc.Selection { anchor: at, caret: at }
+    }
+}
+
+pub fn Ed.caret(ed: Ed) -> u64 { ed.sel.caret }
+
+pub fn Ed.sel_span(ed: Ed) -> (u64, u64) {
+    let a = ed.sel.anchor
+    let c = ed.sel.caret
+    if a <= c { (a, c) } else { (c, a) }
+}
+
+pub fn Ed.set_caret(mut ed: Ed, at: u64, extend: bool) {
+    let to = ed.text.floor_char_boundary(at)
+    ed.sel = if extend {
+        ui.doc.Selection { anchor: ed.sel.anchor, caret: to }
+    } else {
+        ui.doc.Selection { anchor: to, caret: to }
+    }
+}
+
+pub fn Ed.select_all(mut ed: Ed) {
+    ed.sel = ui.doc.Selection { anchor: 0, caret: ed.text.len }
+}
+
+fn snap(mut ed: Ed) {
+    if ed.undo.len() >= HISTORY {
+        // Drop the oldest snapshot: one bounded copy at the cap.
+        ed.undo = ed.undo.slice(1u64, ed.undo.len())
+    }
+    ed.undo.push(Snap { text: ed.text.clone(), sel: ed.sel })
+    ed.redo.clear()
+}
+
+/// Inserts `text` at the caret, replacing any selection. One undoable edit.
+pub fn Ed.type_text(mut ed: Ed, text: str) -> bool {
+    let (lo, hi) = Ed.sel_span(ed)
+    if lo == hi && text.len == 0u64 { return false }
+    snap(mut ed)
+    let out = "${ed.text[0..lo]}${text}${ed.text[hi..]}"
+    let at = lo + text.len
+    ed.text = out
+    ed.sel = ui.doc.Selection { anchor: at, caret: at }
+    true
+}
+
+pub fn Ed.paste(mut ed: Ed, text: str) -> bool {
+    Ed.type_text(mut ed, vellum.source.unix_lines(text))
+}
+
+fn del_range(mut ed: Ed, lo: u64, hi: u64) -> bool {
+    if lo >= hi { return false }
+    snap(mut ed)
+    ed.text = "${ed.text[0..lo]}${ed.text[hi..]}"
+    ed.sel = ui.doc.Selection { anchor: lo, caret: lo }
+    true
+}
+
+pub fn Ed.undo(mut ed: Ed) -> bool {
+    if ed.undo.len() == 0u64 { return false }
+    ed.redo.push(Snap { text: ed.text.clone(), sel: ed.sel })
+    let s = ed.undo.pop() ?? Snap { text: "", sel: ui.doc.Selection {} }
+    ed.text = s.text
+    ed.sel = s.sel
+    true
+}
+
+pub fn Ed.redo(mut ed: Ed) -> bool {
+    if ed.redo.len() == 0u64 { return false }
+    ed.undo.push(Snap { text: ed.text.clone(), sel: ed.sel })
+    let s = ed.redo.pop() ?? Snap { text: "", sel: ui.doc.Selection {} }
+    ed.text = s.text
+    ed.sel = s.sel
+    true
+}
+
+fn selection_text(ed: Ed) -> str {
+    let (lo, hi) = Ed.sel_span(ed)
+    ed.text[lo..hi].clone()
+}
+
+fn insert_at(mut ed: Ed, at: u64, text: str) -> bool {
+    snap(mut ed)
+    ed.text = "${ed.text[0..at]}${text}${ed.text[at..]}"
+    let moved = text.len
+    ed.sel = ui.doc.Selection { anchor: ed.sel.anchor + moved, caret: ed.sel.caret + moved }
+    true
+}

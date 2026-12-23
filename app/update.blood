@@ -1,0 +1,153 @@
+/// What each message does.
+namespace vellum.app
+
+pub fn on(mut s: vellum.document.Model, move msg: vellum.view.Msg, mut cmds: ui.Cmds<vellum.view.Msg>) {
+    let focus_before = s.focus
+    // The find field keeps the keyboard while matches are walked through.
+    let finding = msg is .FindOpen || msg is .FindQuery { .. } || msg is .FindNext || msg is .FindPrev
+    let msg_moves_caret = match msg {
+        .Typed { .. } | .Key { .. } | .NextBlock | .PrevBlock | .FocusEnd => true
+        _ => false
+    }
+    match move msg {
+        .Focus { block, at } => {
+            let in_gap = match s.ed { .Some(e) => e.gap, .None => false }
+            let already = match s.focus {
+                .Some(f) => f == block && s.blocks.len() > 0u64 && !in_gap
+                .None => false
+            }
+            if already {
+                s.set_caret(at, false)
+            } else {
+                let _ = s.focus_block(block, at)
+                focus_doc(mut s, mut cmds)
+            }
+            // The press that focused also starts a potential drag-selection.
+            s.dragging = true
+        }
+        .Blur => {
+            s.blur()
+            s.dragging = false
+        }
+        .NextBlock => {
+            s.step_block(true)
+            focus_doc(mut s, mut cmds)
+        }
+        .PrevBlock => {
+            s.step_block(false)
+            focus_doc(mut s, mut cmds)
+        }
+        .DragEnd => { s.dragging = false }
+        .SelectWord { at } => {
+            s.select_word(at)
+            s.dragging = false
+        }
+        .ExtendSpan { down } => s.extend_span(down)
+        .CycleMeasure => { s.measure = vellum.view.next_measure(s.measure) }
+        .SelectBlock => {
+            s.select_block()
+            s.dragging = false
+        }
+        .FocusEnd => {
+            s.focus_end()
+            s.dragging = false
+            focus_doc(mut s, mut cmds)
+        }
+        .Typed { text } => {
+            let _ = s.type_text(text)
+            s.clear_ime()
+            schedule_autosave(mut s, mut cmds)
+        }
+        .Key { key, mods } => {
+            apply_key_msg(mut s, key, mods)
+            schedule_autosave(mut s, mut cmds)
+        }
+        .Caret { at, extend } => s.set_caret(at, extend)
+        .Compose { text, caret } => s.set_ime(text, caret)
+        .Save => {
+            // An untitled document saves through the dialog, like OmaWrite.
+            s.request_save()
+        }
+        .SaveAs => s.file_request = .Some(.SaveAs)
+        .Open => {
+            // Opening replaces the document, so unsaved text blocks it like Cmd+N.
+            if s.dirty { s.status = "Unsaved changes - save first" } else { s.file_request = .Some(.Open) }
+        }
+        .NewDoc => new_msg(mut s)
+        .ToggleTask { block, task } => {
+            s.toggle_task(block, task)
+            schedule_autosave(mut s, mut cmds)
+        }
+        .AutoSave => {
+            // OmaWrite rule: auto-save only documents that already have a path.
+            if s.dirty && s.path is .Some(_) { s.file_request = .Some(.Save) }
+        }
+        .ToggleTheme => { s.light = !s.light }
+        .ZoomIn => s.zoom(0.15)
+        .ZoomOut => s.zoom(-0.15)
+        .ZoomReset => s.zoom(0.0)
+        .Page { down } => { s.page = .Some(down) }
+        .FindOpen => {
+            s.open_find()
+            s.refocus = 0u64
+            cmds.focus(vellum.view.find_id())
+        }
+        .FindQuery { text } => s.set_query(text)
+        .FindNext => s.find_step(true)
+        .FindPrev => s.find_step(false)
+        .FindClose => {
+            s.find = .None
+            focus_doc(mut s, mut cmds)
+        }
+        .FollowLink { dest } => { s.link_request = .Some(dest) }
+        .Hover { dest } => { s.hover = dest }
+        .KeepMine => { s.file_request = .Some(.KeepMine) }
+        .LoadTheirs => { s.file_request = .Some(.LoadTheirs) }
+    }
+    if msg_moves_caret { s.follow = true }
+    // An edit that moved the caret to another block must also move keyboard
+    // focus there, or later keys land on the old block and do nothing.
+    if s.focus != focus_before && !finding {
+        focus_doc(mut s, mut cmds)
+    }
+}
+
+/// `on` adapted to the scene driver's callback shape.
+pub fn on_cmd(mut s: vellum.document.Model, move msg: vellum.view.Msg, move cmds: ui.Cmds<vellum.view.Msg>) -> ui.Cmds<vellum.view.Msg> {
+    on(mut s, move msg, mut cmds)
+    move cmds
+}
+
+/// Gives the keyboard to the focused block.
+fn focus_doc(mut s: vellum.document.Model, mut cmds: ui.Cmds<vellum.view.Msg>) {
+    let .Some(i) = s.focus else { return }
+    cmds.focus(vellum.view.block_id(i))
+    // ui drops the request for a block that is still off screen.
+    s.refocus = vellum.document.REFOCUS_TURNS
+}
+
+/// Re-arms the idle auto-save timer after an edit.
+fn schedule_autosave(mut s: vellum.document.Model, mut cmds: ui.Cmds<vellum.view.Msg>) {
+    if s.path is .Some(_) {
+        cmds.after(std.time.millis(700), vellum.view.Msg.AutoSave)
+    }
+}
+
+fn apply_key_msg(mut s: vellum.document.Model, key: ui.KeyIn, mods: ui.Mods) {
+    let act = s.key(key, mods)
+    match act {
+        .None => ()
+        .Changed => ()
+        .Paste => { s.clip_request = .Some(.Read) }
+        .Clipboard { op: _, text } => { s.clip_request = .Some(.Write(text)) }
+    }
+}
+
+fn new_msg(mut s: vellum.document.Model) {
+    if s.dirty {
+        s.status = "Unsaved changes - save first"
+        return
+    }
+    s.adopt(vellum.document.Model.new(""))
+    s.status = ""
+}

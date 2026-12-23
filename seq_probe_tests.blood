@@ -1,7 +1,7 @@
 namespace vellum.seq_probe_tests
 
 test "probe: nested enter then shift-tab" {
-    let m = vellum.Model.new("- one\n- two")
+    let m = vellum.document.Model.new("- one\n- two")
     assert m.focus_block(0u64, 11u64)
     let _ = m.key(.Tab, ui.Mods {})
     assert m.text == "- one\n    - two"

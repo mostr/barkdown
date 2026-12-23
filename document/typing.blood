@@ -1,0 +1,261 @@
+/// Typing, keys and paste, with the rules that depend on whole blocks.
+namespace vellum.document
+
+pub fn Model.type_text(mut m: Model, text: str) -> bool {
+    let before = doc_snap(m)
+    let changed = type_raw(mut m, text)
+    record(mut m, move before, text)
+    changed
+}
+
+fn type_raw(mut m: Model, text: str) -> bool {
+    let .Some(ed) = std.mem.replace(mut m.ed, .None) else { return false }
+    let changed = vellum.editor.Ed.type_text(mut ed, text)
+    if changed && text == "`" && may_open_fence(m, ed) { open_fence(mut ed) }
+    m.ed = .Some(move ed)
+    if changed { sync_ed(mut m) }
+    changed
+}
+
+pub fn Model.paste(mut m: Model, text: str) -> bool {
+    let before = doc_snap(m)
+    let changed = paste_raw(mut m, text)
+    record(mut m, move before, "")
+    changed
+}
+
+fn paste_raw(mut m: Model, text: str) -> bool {
+    let .Some(ed) = std.mem.replace(mut m.ed, .None) else { return false }
+    let changed = vellum.editor.Ed.paste(mut ed, text)
+    m.ed = .Some(move ed)
+    if changed { sync_ed(mut m) }
+    changed
+}
+
+pub fn Model.key(mut m: Model, key: ui.KeyIn, mods: ui.Mods) -> vellum.editor.EdAct {
+    match ui.edit_key(key, mods) {
+        .Undo => return step_history(mut m, true)
+        .Redo => return step_history(mut m, false)
+        _ => ()
+    }
+    let before = doc_snap(m)
+    let act = key_raw(mut m, key, mods)
+    if (key is .Backspace || key is .Delete) && mods == (ui.Mods {}) {
+        record_delete(mut m, move before)
+    } else {
+        record(mut m, move before, "")
+    }
+    act
+}
+
+fn key_raw(mut m: Model, key: ui.KeyIn, mods: ui.Mods) -> vellum.editor.EdAct {
+    if m.ed is .None { return .None }
+    if ui.edit_key(key, mods) is .SelectAll {
+        select_doc(mut m)
+        return .Changed
+    }
+    if mods == (ui.Mods { cmd: true }) {
+        match key {
+            .Char { ch: 'b' } => return format_key(mut m, true)
+            .Char { ch: 'i' } => return format_key(mut m, false)
+            _ => ()
+        }
+    }
+    if (key is .Up || key is .Down) && mods.cmd && !mods.opt && !mods.ctrl {
+        go_edge(mut m, key is .Down, mods.shift)
+        return .Changed
+    }
+    let bare = !mods.cmd && !mods.opt && !mods.ctrl
+    // Up/Down at a block's edge leave it (Shift grows the selection instead),
+    // however the key arrived (editor or a rendered block holding focus).
+    if (key is .Up || key is .Down) && bare {
+        let down = key is .Down
+        let .Some(e) = m.ed else { return .None }
+        if e.gap && !mods.shift {
+            // The blank line between blocks is one stop: Up returns to the
+            // block above, Down enters the block below.
+            if down {
+                m.step_block(true)
+            } else {
+                let b = e.block
+                let _ = m.focus_block(b, entry_end(m, b))
+            }
+            return .Changed
+        }
+        let line = vellum.source.line_index_of(e.text, e.sel.caret)
+        let (first, last) = edit_lines(m, e)
+        if (!down && line <= first) || (down && line >= last) {
+            if mods.shift { m.extend_span(down) } else { m.step_block(down) }
+            return .Changed
+        }
+    }
+    // Backspace at a block's start / Delete at its end join the neighbours.
+    if (key is .Backspace || key is .Delete) && bare && !mods.shift {
+        let .Some(e) = m.ed else { return .None }
+        let collapsed = e.sel.anchor == e.sel.caret
+        if e.code && collapsed {
+            // Fences are syntax: an empty code block goes away whole, and
+            // the caret never eats into a fence.
+            if key is .Backspace && e.sel.caret == 0u64 {
+                if e.text.len == 0u64 { return remove_block(mut m, e.block) }
+                return .None
+            }
+            if key is .Delete && e.sel.caret == e.text.len { return .None }
+        }
+        if collapsed && !e.gap && e.span == 0u64 {
+            if key is .Backspace && e.sel.caret == 0u64 { return join_back(mut m) }
+            if key is .Delete && e.sel.caret == e.text.len { return join_forward(mut m) }
+        }
+    }
+    // Enter at the very start of a block opens an empty line above it.
+    if key is .Enter && mods == (ui.Mods {}) {
+        let .Some(e) = m.ed else { return .None }
+        // On the blank line between blocks Enter would only add blank lines
+        // Markdown collapses anyway: nothing to do.
+        if e.gap { return .None }
+        let b = e.block
+        if e.sel.anchor == 0u64 && e.sel.caret == 0u64 && !e.gap && !e.code && e.span == 0u64 && b > 0u64 && b < m.blocks.len() && e.text.len > 0u64 {
+            let at = m.blocks[b].start
+            m.text = "${m.text[0..at]}\n\n${m.text[at..]}"
+            refresh(mut m)
+            place(mut m, at)
+            m.dirty = true
+            return .Changed
+        }
+    }
+    if cross_edge(mut m, key, mods) { return .Changed }
+    let .Some(ed) = std.mem.replace(mut m.ed, .None) else { return .None }
+    let plain = mods == (ui.Mods {})
+    let act = if key is .Enter && plain && opens_fence(ed) {
+        // Typora rule: an opening fence gets its closing fence at once and
+        // the caret waits on the empty line between them.
+        let at = ed.sel.caret
+        if vellum.editor.Ed.type_text(mut ed, "\n\n```") {
+            vellum.editor.Ed.set_caret(mut ed, at + 1u64, false)
+            vellum.editor.EdAct.Changed
+        } else {
+            vellum.editor.EdAct.None
+        }
+    } else if key is .Enter && plain && breaks_block(m, ed) {
+        // Typora rule: Enter finishes the block, so the source gets a
+        // paragraph break and the caret moves past it.
+        if vellum.editor.Ed.type_text(mut ed, "\n\n") { vellum.editor.EdAct.Changed } else { vellum.editor.EdAct.None }
+    } else {
+        vellum.editor.Ed.apply_key(mut ed, key, mods)
+    }
+    m.ed = .Some(move ed)
+    if !(act is .None) { sync_ed(mut m) }
+    act
+}
+
+/// Cmd+B / Cmd+I, keeping what was selected selected.
+fn format_key(mut m: Model, bold: bool) -> vellum.editor.EdAct {
+    let .Some(ed) = std.mem.replace(mut m.ed, .None) else { return .None }
+    let changed = vellum.editor.Ed.toggle_mark(mut ed, bold)
+    let anchor = ed.start + ed.sel.anchor
+    let caret = ed.start + ed.sel.caret
+    m.ed = .Some(move ed)
+    if !changed { return .None }
+    sync_ed(mut m)
+    if anchor != caret { select_global(mut m, anchor, caret) }
+    .Changed
+}
+
+/// Removes block `ix` entirely (both fences of a code block, say) and puts
+/// the caret where it was.
+fn remove_block(mut m: Model, ix: u64) -> vellum.editor.EdAct {
+    let s = m.blocks[ix].start
+    let ce = content_end(m, ix)
+    m.text = "${m.text[0..s]}${m.text[ce..]}"
+    refresh(mut m)
+    place(mut m, s)
+    m.dirty = true
+    .Changed
+}
+
+/// Backspace at a block's start: join it onto the block above, or step into
+/// the end of a code block, table or rule above.
+fn join_back(mut m: Model) -> vellum.editor.EdAct {
+    let .Some(e) = m.ed else { return .None }
+    let b = e.block
+    if b == 0u64 || b >= m.blocks.len() { return .None }
+    let prev = b - 1u64
+    if is_solid(m, prev) || is_solid(m, b) {
+        let _ = m.focus_block(prev, entry_end(m, prev))
+        return .Changed
+    }
+    let ce = content_end(m, prev)
+    let start = m.blocks[b].start
+    m.text = "${m.text[0..ce]}${m.text[start..]}"
+    refresh(mut m)
+    place(mut m, ce)
+    m.dirty = true
+    .Changed
+}
+
+/// Delete at a block's end: pull the next block up onto it.
+fn join_forward(mut m: Model) -> vellum.editor.EdAct {
+    let .Some(e) = m.ed else { return .None }
+    let b = e.block
+    if b + 1u64 >= m.blocks.len() { return .None }
+    let next = b + 1u64
+    if is_solid(m, next) || is_solid(m, b) { return .None }
+    let ce = content_end(m, b)
+    let start = m.blocks[next].start
+    m.text = "${m.text[0..ce]}${m.text[start..]}"
+    refresh(mut m)
+    place(mut m, ce)
+    m.dirty = true
+    .Changed
+}
+
+/// Whether a just-typed backtick made the caret's line a bare ``` outside
+/// any code block: Typora rule, that is always a new code block.
+fn may_open_fence(m: Model, ed: vellum.editor.Ed) -> bool {
+    if ed.code || ed.span > 0u64 { return false }
+    if !ed.gap && ed.block < m.blocks.len() && m.blocks[ed.block].node is .Code { .. } { return false }
+    let caret = ed.sel.caret
+    if caret != vellum.source.line_end_of(ed.text, caret) { return false }
+    ed.text[vellum.source.line_start_of(ed.text, caret)..caret] == "```"
+}
+
+/// Turns the caret's ``` line into a fence pair with the caret between.
+fn open_fence(mut ed: vellum.editor.Ed) {
+    let at = ed.sel.caret
+    ed.text = "${ed.text[0..at]}\n\n```${ed.text[at..]}"
+    ed.sel = ui.doc.Selection { anchor: at + 1u64, caret: at + 1u64 }
+}
+
+/// Whether the caret ends a fence line that opens a code block with no
+/// closing fence after it.
+fn opens_fence(ed: vellum.editor.Ed) -> bool {
+    let text = ed.text
+    let caret = ed.sel.caret
+    if caret != vellum.source.line_end_of(text, caret) { return false }
+    let ls = vellum.source.line_start_of(text, caret)
+    if !text[ls..caret].trim().starts_with("```") { return false }
+    let before: u64 = 0
+    let after: u64 = 0
+    for line_ix in 0..vellum.source.hard_line_count(text) {
+        let a = vellum.source.line_start_ix(text, line_ix)
+        let b = vellum.source.line_end_of(text, a)
+        if text[a..b].trim().starts_with("```") {
+            if a <= ls { before += 1u64 } else { after += 1u64 }
+        }
+    }
+    before % 2u64 == 1u64 && after == 0u64
+}
+
+/// Whether a plain Enter in `ed` should end its block. Lists continue their
+/// markers, code and tables take plain newlines, the gap adds blank lines.
+fn breaks_block(m: Model, ed: vellum.editor.Ed) -> bool {
+    if ed.gap || ed.block >= m.blocks.len() { return false }
+    // A line starting with a pipe is a table row in progress: keep rows together.
+    let ls = vellum.source.line_start_of(ed.text, ed.sel.caret)
+    let le = vellum.source.line_end_of(ed.text, ed.sel.caret)
+    if ed.text[ls..le].trim().starts_with("|") { return false }
+    match m.blocks[ed.block].node {
+        .Code { .. } | .Table { .. } | .List { .. } | .Quote { .. } => false
+        _ => true
+    }
+}

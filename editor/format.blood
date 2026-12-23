@@ -1,0 +1,220 @@
+/// Bold and italic (Cmd+B, Cmd+I) on the raw source: marks go on or come off so
+/// that the selected text ends up formatted, whatever marks it touches.
+namespace vellum.editor
+
+/// Cmd+B / Cmd+I. Acts on the selection, else on the word at the caret, else
+/// opens an empty pair around the caret. One undoable edit.
+pub fn Ed.toggle_mark(mut ed: Ed, bold: bool) -> bool {
+    if ed.code { return false }
+    let text = ed.text.clone()
+    let kind = if bold { MarkKind.Bold } else { MarkKind.Italic }
+    let mark = if bold { "**" } else { "*" }
+    let (lo, hi) = Ed.sel_span(ed)
+    let caret_only = lo == hi
+    if caret_only {
+        while lo > 0u64 && vellum.source.word_byte(text.byte(lo - 1u64)) { lo -= 1u64 }
+        while hi < text.len && vellum.source.word_byte(text.byte(hi)) { hi += 1u64 }
+        if lo == hi { return toggle_empty(mut ed, mark) }
+    }
+    // What to format, span by span, and the pairs around it.
+    let parts: Vec<(u64, u64, Vec<MarkPair>)> = []
+    let on: bool = true
+    for (from, to) in markable(text) {
+        let (a, b) = trimmed(text, if lo > from { lo } else { from }, if hi < to { hi } else { to })
+        if a >= b { continue }
+        let pairs: Vec<MarkPair> = []
+        mark_pairs(text, from, to, mut pairs)
+        if !all_marked(text, pairs, kind, a, b) { on = false }
+        parts.push((a, b, pairs))
+    }
+    if parts.len() == 0u64 { return false }
+    let edits: Vec<MarkEdit> = []
+    for (a, b, pairs) in parts {
+        if on { unmark(text, pairs, kind, mark, a, b, mut edits) } else { mark_up(text, pairs, kind, mark, a, b, mut edits) }
+    }
+    if edits.len() == 0u64 { return false }
+    // Nested pairs report their edits out of order.
+    edits.sort_by_key { e => e.at }
+    let (first, _, _) = parts[0]
+    let (_, last, _) = parts[parts.len() - 1u64]
+    let forward = ed.sel.anchor <= ed.sel.caret
+    let sel = if caret_only {
+        let at = after_edits(edits, ed.sel.caret, true, false)
+        ui.doc.Selection { anchor: at, caret: at }
+    } else {
+        let x = after_edits(edits, first, true, true)
+        let y = after_edits(edits, last, false, false)
+        if forward { ui.doc.Selection { anchor: x, caret: y } } else { ui.doc.Selection { anchor: y, caret: x } }
+    }
+    snap(mut ed)
+    let out: str = ""
+    let at: u64 = 0
+    for e in edits {
+        out.push(text[at..e.at])
+        out.push(e.ins)
+        at = e.at + e.del
+    }
+    out.push(text[at..])
+    ed.text = out
+    ed.sel = sel
+    true
+}
+
+/// The caret has no word: open an empty pair around it, or drop one.
+fn toggle_empty(mut ed: Ed, mark: str) -> bool {
+    let at = ed.sel.caret
+    let text = ed.text.clone()
+    let left: u64 = 0
+    while left < at && text.byte(at - left - 1u64) == '*' { left += 1u64 }
+    let right = vellum.source.run_len(text, at, text.len, '*')
+    let run = if left < right { left } else { right }
+    let k = mark.len
+    if (k == 2u64 && run >= 2u64) || (k == 1u64 && run % 2u64 == 1u64) {
+        snap(mut ed)
+        ed.text = "${text[0..at - k]}${text[at + k..]}"
+        ed.sel = ui.doc.Selection { anchor: at - k, caret: at - k }
+        return true
+    }
+    // Anywhere in prose, and on a blank line, but not in code or HTML.
+    let open = text[vellum.source.line_start_of(text, at)..vellum.source.line_end_of(text, at)].trim().len == 0u64
+    for (from, to) in markable(text) { if at >= from && at <= to { open = true } }
+    if !open { return false }
+    let _ = Ed.type_text(mut ed, "${mark}${mark}")
+    Ed.set_caret(mut ed, at + k, false)
+    true
+}
+
+/// One change to the source: `del` bytes go at `at`, then `ins` comes in.
+struct MarkEdit {
+    at: u64
+    del: u64 = 0
+    ins: str = ""
+    /// The inserted mark opens a stretch (a caret at `at` ends up after it).
+    opens: bool = false
+}
+
+/// Marks `lo..hi` as one stretch, swallowing pairs of the same kind it touches
+/// and growing over any other pair or code span it would cut through.
+fn mark_up(text: str, pairs: Vec<MarkPair>, kind: MarkKind, mark: str, lo: u64, hi: u64, mut edits: Vec<MarkEdit>) {
+    let a = lo
+    let b = hi
+    let moved: bool = true
+    while moved {
+        moved = false
+        for p in pairs {
+            if p.open >= a && p.end <= b { continue }
+            let touches = if p.kind == kind { p.open <= b && p.end >= a } else { p.open < b && p.end > a }
+            if !touches { continue }
+            let inside = a >= p.inner && b <= p.inner_end
+            // Its whole inside is chosen: the new marks go around it.
+            let whole = a == p.inner && b == p.inner_end
+            if p.kind != kind && inside && !whole && !p.literal { continue }
+            if p.open < a { a = p.open }
+            if p.end > b { b = p.end }
+            moved = true
+        }
+    }
+    // A lone backslash at the end would turn the closing mark into text.
+    let slashes: u64 = 0
+    while slashes < b - a && text.byte(b - slashes - 1u64) == '\\' { slashes += 1u64 }
+    if slashes % 2u64 == 1u64 { return }
+    edits.push(MarkEdit { at: a, ins: mark.clone(), opens: true })
+    drop_marks(pairs, kind, a, b, mut edits)
+    edits.push(MarkEdit { at: b, ins: mark.clone() })
+}
+
+/// Takes the format off `lo..hi`; what the old pairs covered around it keeps
+/// marks of its own.
+fn unmark(text: str, pairs: Vec<MarkPair>, kind: MarkKind, mark: str, lo: u64, hi: u64, mut edits: Vec<MarkEdit>) {
+    for p in pairs {
+        if p.kind != kind || p.inner >= hi || p.inner_end <= lo { continue }
+        // Do not cut another pair in half: free it whole.
+        let a = lo
+        let b = hi
+        let moved: bool = true
+        while moved {
+            moved = false
+            for q in pairs {
+                let within = q.open >= p.inner && q.end <= p.inner_end
+                if !within || q.open >= b || q.end <= a || (q.open >= a && q.end <= b) { continue }
+                if q.open < a { a = q.open }
+                if q.end > b { b = q.end }
+                moved = true
+            }
+        }
+        edits.push(MarkEdit { at: p.open, del: p.inner - p.open })
+        let (la, lb) = trimmed(text, p.inner, if a > p.inner { a } else { p.inner })
+        if la < lb {
+            edits.push(MarkEdit { at: la, ins: mark.clone(), opens: true })
+            edits.push(MarkEdit { at: lb, ins: mark.clone() })
+        }
+        let (ra, rb) = trimmed(text, if b < p.inner_end { b } else { p.inner_end }, p.inner_end)
+        if ra < rb {
+            edits.push(MarkEdit { at: ra, ins: mark.clone(), opens: true })
+            edits.push(MarkEdit { at: rb, ins: mark.clone() })
+        }
+        edits.push(MarkEdit { at: p.inner_end, del: p.end - p.inner_end })
+    }
+}
+
+/// Removes the marks of every `kind` pair inside `a..b`, in source order.
+fn drop_marks(pairs: Vec<MarkPair>, kind: MarkKind, a: u64, b: u64, mut edits: Vec<MarkEdit>) {
+    let cuts: Vec<MarkEdit> = []
+    for p in pairs {
+        if p.kind != kind || p.open < a || p.end > b { continue }
+        cuts.push(MarkEdit { at: p.open, del: p.inner - p.open })
+        cuts.push(MarkEdit { at: p.inner_end, del: p.end - p.inner_end })
+    }
+    cuts.sort_by_key { e => e.at }
+    for e in move cuts { edits.push(move e) }
+}
+
+/// Where offset `at` ends up. `start` keeps it right of a mark opened there,
+/// `past` also right of one closed there.
+fn after_edits(edits: Vec<MarkEdit>, at: u64, start: bool, past: bool) -> u64 {
+    let add: u64 = 0
+    let cut: u64 = 0
+    for e in edits {
+        if e.at < at || (e.at == at && ((e.opens && start) || past)) { add += e.ins.len }
+        if e.at < at { cut += if at - e.at < e.del { at - e.at } else { e.del } }
+    }
+    at + add - cut
+}
+
+/// Whether all text in `lo..hi` already has the `kind` format.
+fn all_marked(text: str, pairs: Vec<MarkPair>, kind: MarkKind, lo: u64, hi: u64) -> bool {
+    let any: bool = false
+    for i in lo..hi {
+        if vellum.source.is_blank(text.byte(i)) { continue }
+        let mark: bool = false
+        let on: bool = false
+        for p in pairs {
+            if (i >= p.open && i < p.inner) || (i >= p.inner_end && i < p.end) { mark = true }
+            if p.kind == kind && i >= p.inner && i < p.inner_end { on = true }
+        }
+        if mark { continue }
+        if !on { return false }
+        any = true
+    }
+    any
+}
+
+/// `lo..hi` without blanks, line breaks and quote markers at its ends.
+fn trimmed(text: str, lo: u64, hi: u64) -> (u64, u64) {
+    let a = lo
+    let b = hi
+    while a < b && vellum.source.is_blank(text.byte(a)) {
+        a += 1u64
+        if text.byte(a - 1u64) == '\n' { a = vellum.source.quote_end(text, a, b) }
+    }
+    while b > a {
+        if vellum.source.is_blank(text.byte(b - 1u64)) {
+            b -= 1u64
+            continue
+        }
+        // Only a quote marker left of here on this line: it goes too.
+        let ls = vellum.source.line_start_of(text, b)
+        if ls > a && vellum.source.only_of(text[ls..b], "> ") { b = ls } else { break }
+    }
+    (a, b)
+}

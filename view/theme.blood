@@ -1,10 +1,11 @@
 /// Minimal palette and typography, after OmaWrite: IBM Plex Mono for
 /// everything, one ink, one faint, one hairline per mode, nothing else.
-namespace vellum
+namespace vellum.view
 
 // User font face slots (16 and up) for the bundled IBM Plex Mono.
 pub const FACE_BODY: u8 = 16
 pub const FACE_BODY_BOLD: u8 = 17
+
 pub const FACE_BODY_ITALIC: u8 = 18
 pub const FACE_BODY_BOLD_ITALIC: u8 = 19
 
@@ -26,24 +27,31 @@ pub struct Faces {
 pub fn bg(light: bool) -> ui.Color {
     if light { ui.Color.srgb(250u8, 250u8, 248u8, 1.0) } else { ui.Color.srgb(24u8, 24u8, 26u8, 1.0) }
 }
+
 pub fn paper(light: bool) -> ui.Color {
     if light { ui.Color.srgb(34u8, 34u8, 36u8, 1.0) } else { ui.Color.srgb(214u8, 214u8, 212u8, 1.0) }
 }
+
 pub fn muted(light: bool) -> ui.Color {
     if light { ui.Color.srgb(130u8, 130u8, 127u8, 1.0) } else { ui.Color.srgb(124u8, 124u8, 122u8, 1.0) }
 }
+
 pub fn faint(light: bool) -> ui.Color {
     if light { ui.Color.srgb(170u8, 170u8, 166u8, 1.0) } else { ui.Color.srgb(88u8, 88u8, 86u8, 1.0) }
 }
+
 pub fn link(light: bool) -> ui.Color {
     if light { ui.Color.srgb(62u8, 99u8, 155u8, 1.0) } else { ui.Color.srgb(120u8, 152u8, 200u8, 1.0) }
 }
+
 pub fn sel(light: bool) -> ui.Color {
     if light { ui.Color.srgb(222u8, 222u8, 216u8, 1.0) } else { ui.Color.srgb(54u8, 54u8, 58u8, 1.0) }
 }
+
 pub fn code_bg(light: bool) -> ui.Color {
     if light { ui.Color.srgb(243u8, 243u8, 239u8, 1.0) } else { ui.Color.srgb(31u8, 31u8, 34u8, 1.0) }
 }
+
 pub fn hairline(light: bool) -> ui.Color {
     if light { ui.Color.srgb(228u8, 228u8, 223u8, 1.0) } else { ui.Color.srgb(44u8, 44u8, 47u8, 1.0) }
 }
@@ -52,13 +60,15 @@ pub fn hairline(light: bool) -> ui.Color {
 // little scale carry all the structure.
 pub const BODY_PT: f32 = 14.0
 pub const MONO_PT: f32 = 13.5
+
 pub const STATUS_PT: f32 = 13.0
 pub const BAR_PT: f32 = 13.0
+
 pub const TITLE_PT: f32 = 12.5
 
 /// Body font for one inline style at `size_pt`. Mono for everything: bold,
 /// italic, and code all stay in the family.
-pub fn font_for(style: RunStyle, faces: Faces, size_pt: f32) -> ui.Font {
+pub fn font_for(style: vellum.blocks.RunStyle, faces: Faces, size_pt: f32) -> ui.Font {
     if faces.plex {
         let face = if style.bold && style.italic { FACE_BODY_BOLD_ITALIC }
         else if style.bold { FACE_BODY_BOLD }
@@ -71,7 +81,7 @@ pub fn font_for(style: RunStyle, faces: Faces, size_pt: f32) -> ui.Font {
 }
 
 /// Ink color for one inline style.
-pub fn ink_for(style: RunStyle, dim: bool, light: bool) -> ui.Color {
+pub fn ink_for(style: vellum.blocks.RunStyle, dim: bool, light: bool) -> ui.Color {
     if style.link { link(light) } else if dim { muted(light) } else { paper(light) }
 }
 

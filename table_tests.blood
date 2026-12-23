@@ -2,10 +2,10 @@
 // cell), empty cells hold their column, and columns share one width.
 namespace vellum.table_tests
 
-fn table_of(src: str) -> (Vec<Vec<Vec<vellum.Run>>>, u64) {
-    let bs = vellum.parse_blocks(src)
+fn table_of(src: str) -> (Vec<Vec<Vec<vellum.blocks.Run>>>, u64) {
+    let bs = vellum.blocks.parse_blocks(src)
     match bs[0].node {
-        vellum.Node.Table { rows, aligns } => (rows.clone(), aligns.len())
+        vellum.blocks.Node.Table { rows, aligns } => (rows.clone(), aligns.len())
         _ => ([], 0u64)
     }
 }
@@ -28,7 +28,7 @@ test "an empty cell keeps its column" {
 
 test "column widths fit the table width and keep every column visible" {
     let natural: Vec<f32> = [100.0, 900.0]
-    let ws = vellum.column_widths(natural, 600.0)
+    let ws = vellum.layout.column_widths(natural, 600.0)
     assert ws.len() == 2u64
     assert ws[0] + ws[1] <= 600.5
     assert ws[0] >= 80.0
@@ -37,16 +37,16 @@ test "column widths fit the table width and keep every column visible" {
 
 test "narrow tables keep their natural widths" {
     let natural: Vec<f32> = [100.0, 150.0]
-    let ws = vellum.column_widths(natural, 600.0)
+    let ws = vellum.layout.column_widths(natural, 600.0)
     assert ws[0] == 100.0 && ws[1] == 150.0
 }
 
 test "a table row's cells draw with the same column widths as the header" {
-    let m = vellum.Model.new("| Field | Contract |\n|---|---|\n| `id` | short |\n| `privacy` | `personal`, or `restricted` |\n")
-    let w = ui.Scene.open<vellum.Msg>(64, 900.0, 600.0)
+    let m = vellum.document.Model.new("| Field | Contract |\n|---|---|\n| `id` | short |\n| `privacy` | `personal`, or `restricted` |\n")
+    let w = ui.Scene.open<vellum.view.Msg>(64, 900.0, 600.0)
     let sh = ui.FakeShell {}
-    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
-    let tbl = vellum.block_id(0u64).child("tbl")
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.view.draw)
+    let tbl = vellum.view.block_id(0u64).child("tbl")
     let .Some(h1) = w.rect_of(tbl.index(0u64).index(1u64)) else { assert false; return }
     let .Some(r1) = w.rect_of(tbl.index(2u64).index(1u64)) else { assert false; return }
     assert h1.x == r1.x

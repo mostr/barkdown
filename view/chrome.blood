@@ -1,0 +1,116 @@
+/// The title strip and the bars under the page.
+namespace vellum.view
+
+/// What is open: the file's name, then its folder, centered beside the
+/// window's own buttons.
+fn draw_title(s: vellum.document.Model, mut v: ui.View<Msg>) {
+    let font = ui.Font.sized(TITLE_PT, face_body(s.faces))
+    let strong = ui.Font.sized(TITLE_PT, face_bold(s.faces))
+    let file = match s.path { .Some(p) => vellum.paths.basename(p), .None => "Untitled" }
+    let folder = match s.path { .Some(p) => vellum.paths.short_folder(p, s.home), .None => "not saved to a file" }
+    // One mono face: what fits is a number of characters.
+    let room = (v.vp().w - 2.0 * TITLE_SIDE - 12.0) / v.measure_text("m", strong)
+    let cells = if room > 8.0 { room.to_u64() } else { 8u64 }
+    let name = ui.tokens.fit(if s.dirty { "● ${file}" } else { file }, cells, .Middle)
+    let left = cells - std.num.min(cells, name.str_width())
+    v.row("titlebar", ui.Box { w: .Fill, h: .Fixed(TITLE_H), gap: 12.0, align: .Center, justify: .Center, pad: ui.Insets.xy(TITLE_SIDE, 0.0) }) { mut v =>
+        v.text("name", name, v.style(ui.Style { color: .Some(paper(s.light)), font: strong }))
+        // Too little room for a folder says less than none at all.
+        if left >= 6u64 {
+            v.text("place", ui.tokens.fit(folder, left, .Middle), v.style(ui.Style { color: .Some(muted(s.light)), font }))
+        }
+    }
+}
+
+fn draw_footer(s: vellum.document.Model, mut v: ui.View<Msg>) {
+    v.row("footer", ui.Box { w: .Fill, h: .Hug, gap: 4.0, align: .Center, pad: ui.Insets.xy(SIDE_PAD - 10.0, 6.0) }) { mut v =>
+        let font = ui.Font.sized(STATUS_PT, face_body(s.faces))
+        let meta = v.style(ui.Style { color: .Some(muted(s.light)), font, pad: ui.Insets.xy(10.0, 0.0) })
+        let mode = v.style(ui.Style {
+            color: .Some(muted(s.light))
+            font
+            pad: ui.Insets.xy(10.0, 6.0)
+            radius: 6.0
+            hover_color: .Some(paper(s.light))
+            hover_bg: .Some(code_bg(s.light))
+        })
+        v.text("theme", if s.light { "light" } else { "dark" }, mode)
+        v.on_click(Msg.ToggleTheme)
+        v.text("measure", measure_label(s.measure), mode)
+        v.on_click(Msg.CycleMeasure)
+        // Zoom: smaller, the level (click resets), larger.
+        v.text("zoom_out", "−", mode)
+        v.on_click(Msg.ZoomOut)
+        v.text("zoom", zoom_label(s.scale), mode)
+        v.on_click(Msg.ZoomReset)
+        v.text("zoom_in", "+", mode)
+        v.on_click(Msg.ZoomIn)
+        v.space()
+        let words = "${s.words()} words"
+        // The message gets what the controls and the word count leave.
+        let room = (v.vp().w - FOOTER_FIXED) / v.measure_text("m", font)
+        let cells = if room > words.len.to_f32() { room.to_u64() - words.len } else { 0u64 }
+        let message = if s.hover.len > 0u64 { "Cmd+click: ${s.hover}" } else { s.status }
+        if message.len > 0u64 && cells >= 6u64 { v.text("status", ui.tokens.fit(message, cells, .Middle), meta) }
+        v.text("words", words, meta)
+    }
+}
+
+/// The style of a word that works as a button.
+fn button_style(s: vellum.document.Model, mut v: ui.View<Msg>) -> ui.StyleId {
+    v.style(ui.Style {
+        color: .Some(link(s.light))
+        font: ui.Font.sized(BAR_PT, face_body(s.faces))
+        pad: ui.Insets.xy(6.0, 3.0)
+        hover_color: .Some(paper(s.light))
+    })
+}
+
+fn bar_box(s: vellum.document.Model, mut v: ui.View<Msg>) -> ui.Box {
+    ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center, pad: ui.Insets.xy(SIDE_PAD, 5.0), style: v.style(ui.Style { bg: .Some(code_bg(s.light)) }) }
+}
+
+/// The file changed elsewhere and this document has edits too.
+fn draw_conflict(s: vellum.document.Model, mut v: ui.View<Msg>) {
+    let ink = v.style(ui.Style { color: .Some(paper(s.light)), font: ui.Font.sized(BAR_PT, face_body(s.faces)) })
+    let button = button_style(s, mut v)
+    v.row("conflict", bar_box(s, mut v)) { mut v =>
+        v.text("what", "Another program changed this file.", ink)
+        v.space()
+        v.text("theirs", "Load theirs", button)
+        v.on_click(Msg.LoadTheirs)
+        v.text("mine", "Keep mine", button)
+        v.on_click(Msg.KeepMine)
+    }
+}
+
+/// The find field's id, for keyboard focus.
+fn find_id() -> ui.Id { ui.key("root").child("find").child("q") }
+
+fn draw_find(s: vellum.document.Model, f: vellum.document.Find, mut v: ui.View<Msg>) {
+    let meta = v.style(ui.Style { color: .Some(muted(s.light)), font: ui.Font.sized(BAR_PT, face_body(s.faces)) })
+    let button = button_style(s, mut v)
+    let empty = f.query.len == 0u64
+    let field = v.style(ui.Style {
+        color: .Some(if empty { faint(s.light) } else { paper(s.light) })
+        font: ui.Font.sized(BODY_PT, face_body(s.faces))
+    })
+    v.row("find", bar_box(s, mut v)) { mut v =>
+        v.field("q", "vellum.document.Find", f.query, ui.FieldSpec { h: .Fixed(26.0), style: field }, |move text| Msg.FindQuery { text })
+        v.on_key(.Enter, ui.Mods {}, Msg.FindNext)
+        v.on_key(.Enter, ui.Mods { shift: true }, Msg.FindPrev)
+        v.on_key(.Escape, ui.Mods {}, Msg.FindClose)
+        v.text("count", s.find_label(), meta)
+        v.text("prev", "‹", button)
+        v.on_click(Msg.FindPrev)
+        v.text("next", "›", button)
+        v.on_click(Msg.FindNext)
+        v.text("done", "Done", button)
+        v.on_click(Msg.FindClose)
+    }
+}
+
+/// The zoom level as a whole percent ("115%").
+pub fn zoom_label(scale: f32) -> str {
+    "${(scale * 100.0 + 0.5).to_u64()}%"
+}

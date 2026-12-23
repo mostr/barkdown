@@ -2,8 +2,8 @@
 // with caret-following re-parse, and file round-trips.
 namespace vellum.model_tests
 
-fn model(text: str) -> vellum.Model {
-    vellum.Model.new(text)
+fn model(text: str) -> vellum.document.Model {
+    vellum.document.Model.new(text)
 }
 
 test "new model parses blocks and has no focus" {
@@ -181,7 +181,7 @@ test "load and save round-trip through the filesystem" {
         defer std.r#test.TempDir.close_quiet(move tmp)
         let path = tmp.join("note.md")?
         std.sys.write_text(path, "# Round\n\ntrip")?
-        let m = vellum.load_file(path)?
+        let m = vellum.document.load_file(path)?
         assert m.text == "# Round\n\ntrip"
         match m.path {
             .Some(p) => assert p == path
@@ -211,16 +211,16 @@ test "auto save only fires for documents with a path" {
         defer std.r#test.TempDir.close_quiet(move tmp)
         let path = tmp.join("note.md")?
         std.sys.write_text(path, "# Round\n\ntrip")?
-        let m = vellum.load_file(path)?
+        let m = vellum.document.load_file(path)?
         // Untitled drafts never auto-save.
         let untitled = model("draft text")
-        let cmds = ui.Cmds<vellum.Msg>.new()
-        vellum.on(mut untitled, .AutoSave, mut cmds)
+        let cmds = ui.Cmds<vellum.view.Msg>.new()
+        vellum.app.on(mut untitled, .AutoSave, mut cmds)
         assert untitled.file_request is .None
         // Saved documents do, once edited.
         m.focus_block(0u64, 7u64)
         m.type_text("!")
-        vellum.on(mut m, .AutoSave, mut cmds)
+        vellum.app.on(mut m, .AutoSave, mut cmds)
         assert m.file_request is .Some(.Save)
     }
 }
@@ -228,7 +228,7 @@ test "auto save only fires for documents with a path" {
 test "toggle theme flips the palette mode" {
     let m = model("# hi")
     assert !m.light
-    let cmds = ui.Cmds<vellum.Msg>.new()
-    vellum.on(mut m, .ToggleTheme, mut cmds)
+    let cmds = ui.Cmds<vellum.view.Msg>.new()
+    vellum.app.on(mut m, .ToggleTheme, mut cmds)
     assert m.light
 }

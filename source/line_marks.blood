@@ -1,0 +1,161 @@
+/// What a Markdown line starts with: quote, list, task, heading, fence.
+namespace vellum.source
+
+fn is_fence(text: str, at: u64, nl: u64) -> bool {
+    let line = text[at..nl].trim()
+    line.starts_with("```") || line.starts_with("~~~")
+}
+
+/// `#` count of an ATX heading opener ("## "), else 0. The space is required,
+/// so "#tag" and a lone "##" stay body text while typing.
+fn heading_hashes(text: str, at: u64, nl: u64) -> u64 {
+    let k: u64 = 0
+    while at + k < nl && text.byte(at + k) == '#' { k += 1u64 }
+    if k == 0u64 || k > 6u64 { return 0u64 }
+    if at + k < nl && text.byte(at + k) == ' ' { k } else { 0u64 }
+}
+
+/// Past the `>` markers at the start of a line, with or without spaces.
+fn quote_end(text: str, at: u64, end: u64) -> u64 {
+    let q = at
+    let i = at
+    while i < end && (text.byte(i) == ' ' || text.byte(i) == '>') {
+        i += 1u64
+        if text.byte(i - 1u64) == '>' { q = i }
+    }
+    q
+}
+
+/// The run of `> ` quote markers at the start of `line` ("" when none).
+pub fn quote_prefix(line: str) -> str {
+    let i: u64 = 0
+    while i < line.len && line.byte(i) == ' ' { i += 1u64 }
+    let q = i
+    while q < line.len && line.byte(q) == '>' {
+        q += 1u64
+        if q < line.len && line.byte(q) == ' ' { q += 1u64 }
+    }
+    if q == i { return "" }
+    let p = line[0..q].clone()
+    if p.ends_with(" ") { p } else { "${p} " }
+}
+
+/// `line` without its quote markers.
+fn unquoted(line: str) -> str {
+    let i: u64 = 0
+    while i < line.len && (line.byte(i) == ' ' || line.byte(i) == '>') { i += 1u64 }
+    line[i..].clone()
+}
+
+/// Length of leading block markers: indentation, quote `> `, a list bullet
+/// or number with its space, and a task box.
+fn marker_len(text: str, at: u64, nl: u64) -> u64 {
+    let i = at
+    while i < nl && text.byte(i) == ' ' { i += 1u64 }
+    while i + 1u64 < nl && text.byte(i) == '>' && text.byte(i + 1u64) == ' ' { i += 2u64 }
+    if i + 1u64 < nl {
+        let b = text.byte(i)
+        if (b == '-' || b == '*' || b == '+') && text.byte(i + 1u64) == ' ' {
+            i += 2u64
+        } else {
+            let d = i
+            while d < nl && text.byte(d) >= '0' && text.byte(d) <= '9' { d += 1u64 }
+            if d > i && d + 1u64 < nl && (text.byte(d) == '.' || text.byte(d) == ')') && text.byte(d + 1u64) == ' ' {
+                i = d + 2u64
+            }
+        }
+    }
+    if i + 3u64 < nl && text.byte(i) == '[' && text.byte(i + 2u64) == ']' && text.byte(i + 3u64) == ' ' {
+        let c = text.byte(i + 1u64)
+        if c == ' ' || c == 'x' || c == 'X' { i += 4u64 }
+    }
+    i - at
+}
+
+/// Position of the bullet character inside the marker `at..end`, if the
+/// marker is a bulleted list item.
+fn bullet_at(text: str, at: u64, end: u64) -> Option<u64> {
+    let i = at
+    while i < end {
+        let b = text.byte(i)
+        if b == ' ' || b == '>' {
+            i += 1u64
+            continue
+        }
+        if (b == '-' || b == '*' || b == '+') && i + 1u64 < end && text.byte(i + 1u64) == ' ' { return .Some(i) }
+        return .None
+    }
+    .None
+}
+
+/// The continuation marker for a list line: `- `, `* `, `+ `, `1. ` or `3) `,
+/// including leading indent, and `[ ] ` when the line carries a task.
+fn list_marker(line: str) -> Option<str> {
+    let lead: u64 = 0
+    while lead < line.len && line.byte(lead) == ' ' { lead += 1u64 }
+    let rest = line[lead..line.len]
+    let head: str = ""
+    let head_len: u64 = 0
+    if rest.starts_with("- ") || rest.starts_with("* ") || rest.starts_with("+ ") {
+        head = rest[0..2].clone()
+        head_len = 2u64
+    } else {
+        let digits: u64 = 0
+        while digits < rest.len && rest.byte(digits) >= '0' && rest.byte(digits) <= '9' { digits += 1u64 }
+        if digits == 0u64 || digits + 1u64 >= rest.len { return .None }
+        let sep = rest.byte(digits)
+        if (sep != '.' && sep != ')') || rest.byte(digits + 1u64) != ' ' { return .None }
+        let num = std.num.parse_u64(rest[0..digits]) ?? 0u64
+        let sep_ch = if sep == '.' { "." } else { ")" }
+        head = "${num + 1u64}${sep_ch} "
+        head_len = digits + 2u64
+    }
+    let out = "${line[0..lead]}${head}"
+    let after = rest[head_len..rest.len]
+    if after.starts_with("[ ] ") || after.starts_with("[x] ") || after.starts_with("[X] ") {
+        return .Some("${out}[ ] ")
+    }
+    .Some(out)
+}
+
+/// True when the line is only a list marker, or a marker plus an empty task.
+fn line_is_empty_item(line: str) -> bool {
+    let lead: u64 = 0
+    while lead < line.len && line.byte(lead) == ' ' { lead += 1u64 }
+    let rest = line[lead..line.len]
+    let head_len: u64 = 0
+    if rest.starts_with("- ") || rest.starts_with("* ") || rest.starts_with("+ ") {
+        head_len = 2u64
+    } else {
+        let digits: u64 = 0
+        while digits < rest.len && rest.byte(digits) >= '0' && rest.byte(digits) <= '9' { digits += 1u64 }
+        if digits == 0u64 || digits + 1u64 >= rest.len { return false }
+        let sep = rest.byte(digits)
+        if (sep != '.' && sep != ')') || rest.byte(digits + 1u64) != ' ' { return false }
+        head_len = digits + 2u64
+    }
+    let after = rest[head_len..rest.len]
+    let body = if after.starts_with("[ ] ") {
+        after[4u64..after.len]
+    } else if after.starts_with("[x] ") || after.starts_with("[X] ") {
+        after[4u64..after.len]
+    } else if after == "[ ]" || after == "[x]" || after == "[X]" {
+        ""
+    } else {
+        after
+    }
+    body.trim().len == 0u64
+}
+
+/// Indent, number and digit count of the ordered marker on the line at `ls`.
+fn ordered_at(text: str, ls: u64) -> Option<(u64, u64, u64)> {
+    let i = ls
+    while i < text.len && text.byte(i) == ' ' { i += 1u64 }
+    let d = i
+    while d < text.len && text.byte(d) >= '0' && text.byte(d) <= '9' { d += 1u64 }
+    if d == i || d + 1u64 >= text.len { return .None }
+    if (text.byte(d) != '.' && text.byte(d) != ')') || text.byte(d + 1u64) != ' ' { return .None }
+    // CommonMark allows at most nine digits.
+    if d - i > 9u64 { return .None }
+    .Some((i - ls, std.num.parse_u64(text[i..d]) ?? 0u64, d - i))
+}

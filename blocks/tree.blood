@@ -1,0 +1,67 @@
+/// The parsed document: blocks, their nodes and inline runs.
+namespace vellum.blocks
+
+@derive(Copy, Eq, Show)
+pub struct RunStyle {
+    pub bold: bool = false
+    pub italic: bool = false
+    pub code: bool = false
+    pub strike: bool = false
+    pub link: bool = false
+}
+
+pub struct Run {
+    pub text: str
+    pub style: RunStyle = RunStyle {}
+    pub dest: Option<str> = .None
+    /// A picture's target; `text` is its alt text.
+    pub image: Option<str> = .None
+    /// A forced line break (`text == "\n"`); never merged with neighbours.
+    pub hard: bool = false
+}
+
+@derive(Copy, Eq, Show)
+pub enum Task { None, Unchecked, Checked }
+
+pub struct Item {
+    pub task: Task = .None
+    pub children: Vec<Node> = []
+}
+
+pub enum Node {
+    Heading { level: u64, runs: Vec<Run> }
+    Para { runs: Vec<Run>, tight: bool }
+    Code { text: str }
+    Rule
+    Quote { children: Vec<Node> }
+    /// `start` is the first item's number (ordered lists).
+    List { ordered: bool, start: u64, items: Vec<Item>, tight: bool }
+    /// Rows of cells; each cell keeps its own runs (code and text together).
+    Table { rows: Vec<Vec<Vec<Run>>>, aligns: Vec<md.Align> }
+    Raw { text: str }
+}
+
+/// One top-level block: its raw half-open byte span in the document and its render node.
+pub struct Blk {
+    pub start: u64
+    pub end: u64
+    pub node: Node
+}
+
+/// A heading's anchor the way GitHub writes it: lower case, spaces as dashes,
+/// punctuation dropped.
+fn slug_of(runs: Vec<Run>) -> str {
+    let out: str = ""
+    for r in runs {
+        let t = std.text.lower(r.text)
+        let i: u64 = 0
+        while i < t.len {
+            let b = t.byte(i)
+            let j = i + 1u64
+            while j < t.len && !t.is_char_boundary(j) { j += 1u64 }
+            if b == ' ' { out.push("-") } else if vellum.source.word_byte(b) || b == '-' { out.push(t[i..j]) }
+            i = j
+        }
+    }
+    out
+}

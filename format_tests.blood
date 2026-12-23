@@ -1,7 +1,7 @@
 // Cmd+B and Cmd+I. In the cases, [ and ] mark the selection and | the caret.
 namespace vellum.format_tests
 
-fn show(m: vellum.Model) -> str {
+fn show(m: vellum.document.Model) -> str {
     let .Some(e) = m.ed else { return "no caret" }
     let a = e.start + e.sel.anchor
     let c = e.start + e.sel.caret
@@ -9,13 +9,13 @@ fn show(m: vellum.Model) -> str {
     if lo == hi { return "${m.text[0..lo]}|${m.text[lo..]}" }
     "${m.text[0..lo]}[${m.text[lo..hi]}]${m.text[hi..]}"
 }
-fn start(case: str) -> vellum.Model {
+fn start(case: str) -> vellum.document.Model {
     let caret = if case.replace("|", "").len + 1u64 != case.len { case.len } else { case.find("|") ?? case.len }
     let lo = case.find("[") ?? case.len
     let plain = if caret < case.len { case.replace("|", "") } else { case.replace("[", "").replace("]", "") }
     let hi = if caret < case.len { caret } else { (case.find("]") ?? 1u64) - 1u64 }
     if caret < case.len { lo = caret }
-    let m = vellum.Model.new(plain)
+    let m = vellum.document.Model.new(plain)
     let b: u64 = 0
     for i in 0..m.blocks.len() { if m.blocks[i].start <= lo { b = i } }
     let _ = m.focus_block(b, 0u64)
@@ -100,11 +100,11 @@ test "formatting is one undo step and marks the document unsaved" {
 }
 test "Cmd+B works from the window" {
     let m = start("a [word] b")
-    let w = ui.Scene.open<vellum.Msg>(64, 800.0, 600.0)
+    let w = ui.Scene.open<vellum.view.Msg>(64, 800.0, 600.0)
     let sh = ui.FakeShell {}
-    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
-    w.input_with(mut m, ui.Input.Focus { id: vellum.block_id(0u64) }, vellum.draw, vellum.on_cmd)
-    w.input_with(mut m, ui.Input.Key { key: .Char { ch: 'b' }, mods: ui.Mods { cmd: true } }, vellum.draw, vellum.on_cmd)
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.view.draw)
+    w.input_with(mut m, ui.Input.Focus { id: vellum.view.block_id(0u64) }, vellum.view.draw, vellum.app.on_cmd)
+    w.input_with(mut m, ui.Input.Key { key: .Char { ch: 'b' }, mods: ui.Mods { cmd: true } }, vellum.view.draw, vellum.app.on_cmd)
     assert m.text == "a **word** b"
 }
 test "stars that are not marks are left alone" {
@@ -135,7 +135,7 @@ test "addresses and tags are formatted whole" {
     assert bold("a <span cla|ss=\"x\">b") == "a **<span cla|ss=\"x\">**b"
 }
 test "cells of a table without outer pipes stay apart" {
-    let m = vellum.Model.new("a | b\n--|--\nc | d")
+    let m = vellum.document.Model.new("a | b\n--|--\nc | d")
     let _ = m.focus_block(0u64, 0u64)
     m.select_block()
     let _ = m.key(.Char { ch: 'b' }, ui.Mods { cmd: true })
@@ -143,7 +143,7 @@ test "cells of a table without outer pipes stay apart" {
 }
 /// Selects the whole document, then presses Cmd+`ch`.
 fn all(text: str, ch: u32) -> str {
-    let m = vellum.Model.new(text)
+    let m = vellum.document.Model.new(text)
     let _ = m.focus_block(0u64, 0u64)
     let _ = m.key(.Char { ch: 'a' }, ui.Mods { cmd: true })
     let _ = m.key(.Char { ch }, ui.Mods { cmd: true })

@@ -4,23 +4,23 @@ namespace vellum.fix3_tests
 
 fn cmd(ch: u32) -> ui.Mods { ui.Mods { cmd: true } }
 
-fn undo(mut m: vellum.Model) {
+fn undo(mut m: vellum.document.Model) {
     let _ = m.key(.Char { ch: 'z' }, ui.Mods { cmd: true })
 }
 
-fn redo(mut m: vellum.Model) {
+fn redo(mut m: vellum.document.Model) {
     let _ = m.key(.Char { ch: 'z' }, ui.Mods { cmd: true, shift: true })
 }
 
 test "Tab anywhere in a list item nests the whole item" {
-    let m = vellum.Model.new("- a\n- b")
+    let m = vellum.document.Model.new("- a\n- b")
     assert m.focus_block(0u64, 7u64)
     let _ = m.key(.Tab, ui.Mods {})
     assert m.text == "- a\n    - b"
 }
 
 test "Tab on an empty list item nests it" {
-    let m = vellum.Model.new("- a\n- ")
+    let m = vellum.document.Model.new("- a\n- ")
     assert m.focus_block(0u64, 6u64)
     let _ = m.key(.Tab, ui.Mods {})
     assert m.text == "- a\n    - "
@@ -29,14 +29,14 @@ test "Tab on an empty list item nests it" {
 }
 
 test "Shift+Tab un-nests a list item" {
-    let m = vellum.Model.new("- a\n    - b")
+    let m = vellum.document.Model.new("- a\n    - b")
     assert m.focus_block(0u64, 11u64)
     let _ = m.key(.Tab, ui.Mods { shift: true })
     assert m.text == "- a\n- b"
 }
 
 test "list bullets are flagged for drawing as dots" {
-    let lines = vellum.live_lines("- a\n  * b\n1. c\n*i*")
+    let lines = vellum.layout.live_lines("- a\n  * b\n1. c\n*i*")
     assert lines[0].segs[0].bullet
     assert lines[0].segs[0].end - lines[0].segs[0].start == 1u64
     let nested: bool = false
@@ -47,7 +47,7 @@ test "list bullets are flagged for drawing as dots" {
 }
 
 test "undo restores a line deleted across a block merge" {
-    let m = vellum.Model.new("one\n\ntwo")
+    let m = vellum.document.Model.new("one\n\ntwo")
     assert m.focus_block(1u64, 3u64)
     m.select_block()
     let _ = m.key(.Backspace, ui.Mods {})
@@ -61,7 +61,7 @@ test "undo restores a line deleted across a block merge" {
 }
 
 test "undo reverts an Enter that split a paragraph" {
-    let m = vellum.Model.new("abcd")
+    let m = vellum.document.Model.new("abcd")
     assert m.focus_block(0u64, 2u64)
     let _ = m.key(.Enter, ui.Mods {})
     assert m.text == "ab\n\ncd"
@@ -72,7 +72,7 @@ test "undo reverts an Enter that split a paragraph" {
 }
 
 test "typing undoes a word at a time" {
-    let m = vellum.Model.new("")
+    let m = vellum.document.Model.new("")
     m.focus_end()
     for c in ["a", "b", " ", "c", "d"] {
         assert m.type_text(c)
@@ -87,7 +87,7 @@ test "typing undoes a word at a time" {
 }
 
 test "redo replays an undone edit and new edits clear redo" {
-    let m = vellum.Model.new("x")
+    let m = vellum.document.Model.new("x")
     assert m.focus_block(0u64, 1u64)
     assert m.type_text("y")
     undo(mut m)
@@ -101,7 +101,7 @@ test "redo replays an undone edit and new edits clear redo" {
 }
 
 test "caret moves do not create undo steps" {
-    let m = vellum.Model.new("ab")
+    let m = vellum.document.Model.new("ab")
     assert m.focus_block(0u64, 2u64)
     assert m.type_text("c")
     let _ = m.key(.Left, ui.Mods {})
@@ -111,7 +111,7 @@ test "caret moves do not create undo steps" {
 }
 
 test "Enter on an opening fence adds the closing fence and waits inside" {
-    let m = vellum.Model.new("")
+    let m = vellum.document.Model.new("")
     m.focus_end()
     assert m.type_text("```")
     let _ = m.key(.Enter, ui.Mods {})
@@ -121,21 +121,21 @@ test "Enter on an opening fence adds the closing fence and waits inside" {
 }
 
 test "Enter on a fence with a language also closes it" {
-    let m = vellum.Model.new("```rust")
+    let m = vellum.document.Model.new("```rust")
     assert m.focus_block(0u64, 7u64)
     let _ = m.key(.Enter, ui.Mods {})
     assert m.text == "```rust\n\n```"
 }
 
 test "Enter on a closing fence does not add another" {
-    let m = vellum.Model.new("```\nx\n```")
+    let m = vellum.document.Model.new("```\nx\n```")
     assert m.focus_block(0u64, 5u64)
     let _ = m.key(.Enter, ui.Mods {})
     assert m.text == "```\nx\n\n```"
 }
 
 test "Down past the last block opens a new line after it" {
-    let m = vellum.Model.new("```\nx\n```")
+    let m = vellum.document.Model.new("```\nx\n```")
     assert m.focus_block(0u64, 5u64)
     m.step_block(true)
     match m.ed {
@@ -147,7 +147,7 @@ test "Down past the last block opens a new line after it" {
 }
 
 test "Enter on a table row adds a row instead of a new paragraph" {
-    let m = vellum.Model.new("")
+    let m = vellum.document.Model.new("")
     m.focus_end()
     assert m.type_text("| a | b |")
     let _ = m.key(.Enter, ui.Mods {})
@@ -160,12 +160,12 @@ test "Enter on a table row adds a row instead of a new paragraph" {
 }
 
 test "select_word selects the word under the offset" {
-    let m = vellum.Model.new("hello big world")
+    let m = vellum.document.Model.new("hello big world")
     assert m.focus_block(0u64, 0u64)
     m.select_word(7u64)
     match m.ed {
         .Some(e) => {
-            let (lo, hi) = vellum.Ed.sel_span(e)
+            let (lo, hi) = vellum.editor.Ed.sel_span(e)
             assert lo == 6u64 && hi == 9u64
         }
         .None => assert false
@@ -173,12 +173,12 @@ test "select_word selects the word under the offset" {
 }
 
 test "select_word on a space selects nothing extra" {
-    let m = vellum.Model.new("ab   cd")
+    let m = vellum.document.Model.new("ab   cd")
     assert m.focus_block(0u64, 0u64)
     m.select_word(3u64)
     match m.ed {
         .Some(e) => {
-            let (lo, hi) = vellum.Ed.sel_span(e)
+            let (lo, hi) = vellum.editor.Ed.sel_span(e)
             assert lo == 3u64 && hi == 3u64
         }
         .None => assert false
@@ -186,12 +186,12 @@ test "select_word on a space selects nothing extra" {
 }
 
 test "select_block selects the whole block source" {
-    let m = vellum.Model.new("ab cd")
+    let m = vellum.document.Model.new("ab cd")
     assert m.focus_block(0u64, 1u64)
     m.select_block()
     match m.ed {
         .Some(e) => {
-            let (lo, hi) = vellum.Ed.sel_span(e)
+            let (lo, hi) = vellum.editor.Ed.sel_span(e)
             assert lo == 0u64 && hi == 5u64
         }
         .None => assert false
@@ -199,7 +199,7 @@ test "select_block selects the whole block source" {
 }
 
 test "Up on the first line moves to the block above" {
-    let m = vellum.Model.new("first\n\nsecond")
+    let m = vellum.document.Model.new("first\n\nsecond")
     assert m.focus_block(1u64, 3u64)
     let _ = m.key(.Up, ui.Mods {})
     match m.focus {
@@ -209,7 +209,7 @@ test "Up on the first line moves to the block above" {
 }
 
 test "Down on the last line moves to the block below" {
-    let m = vellum.Model.new("first\n\nsecond")
+    let m = vellum.document.Model.new("first\n\nsecond")
     assert m.focus_block(0u64, 2u64)
     let _ = m.key(.Down, ui.Mods {})
     match m.focus {
@@ -219,7 +219,7 @@ test "Down on the last line moves to the block below" {
 }
 
 test "Up inside a multi-line block stays in the block" {
-    let m = vellum.Model.new("a\nb")
+    let m = vellum.document.Model.new("a\nb")
     assert m.focus_block(0u64, 3u64)
     let _ = m.key(.Up, ui.Mods {})
     match m.ed {
@@ -229,7 +229,7 @@ test "Up inside a multi-line block stays in the block" {
 }
 
 test "Up from the blank line after a block returns to its end" {
-    let m = vellum.Model.new("first")
+    let m = vellum.document.Model.new("first")
     assert m.focus_block(0u64, 5u64)
     let _ = m.key(.Enter, ui.Mods {})
     let _ = m.key(.Up, ui.Mods {})

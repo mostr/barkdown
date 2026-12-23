@@ -1,0 +1,130 @@
+/// Inline events to runs, and tables to rows of them.
+namespace vellum.blocks
+
+fn push_run(mut runs: Vec<Run>, text: str, style: RunStyle, dest: Option<str>, hard: bool) {
+    if text.len == 0u64 { return }
+    if !hard && runs.len() > 0u64 {
+        let n = runs.len() - 1u64
+        if runs[n].style == style && runs[n].dest == dest && !runs[n].hard && runs[n].image is .None {
+            runs[n].text.push(text)
+            return
+        }
+    }
+    runs.push(Run { text: text.clone(), style, dest: dest.clone(), hard })
+}
+
+fn inline_runs(mut inlines: md.Inlines, text: [u8], span: md.Span, mut runs: Vec<Run>) {
+    let bold: u64 = 0
+    let italic: u64 = 0
+    let strike: u64 = 0
+    let link: Option<str> = .None
+    // Inside a picture all text is alt text and collects here.
+    let picture: Option<str> = .None
+    let alt: str = ""
+    inlines.parse(md.Span.slice(span, text)) { ev =>
+        match ev {
+            .Text { text: body } | .Code { text: body } if picture is .Some(_) => alt.push(std.text.from_utf8_slice(body) ?? "")
+            .Text { text: body } => {
+                let st = RunStyle {
+                    bold: bold > 0u64, italic: italic > 0u64, strike: strike > 0u64,
+                    code: false, link: link is .Some(_),
+                }
+                push_run(mut runs, std.text.from_utf8_slice(body) ?? "", st, link, false)
+            }
+            .Code { text: body } => {
+                push_run(mut runs, std.text.from_utf8_slice(body) ?? "", RunStyle { code: true }, .None, false)
+            }
+            .Html { text: body } => {
+                push_run(mut runs, std.text.from_utf8_slice(body) ?? "", RunStyle { code: true }, .None, false)
+            }
+            .Autolink { kind, text: body, safe } => {
+                if safe {
+                    let label = std.text.from_utf8_slice(body) ?? ""
+                    let dest = match kind {
+                        .Email => "mailto:${label}"
+                        .Www => "http://${label}"
+                        _ => label.clone()
+                    }
+                    push_run(mut runs, label, RunStyle { link: true }, .Some(dest), false)
+                } else {
+                    push_run(mut runs, std.text.from_utf8_slice(body) ?? "", RunStyle {}, .None, false)
+                }
+            }
+            .Open { tag } => {
+                match tag { .Em => italic += 1u64, .Strong => bold += 1u64, .Del => strike += 1u64 }
+            }
+            .Close { tag } => {
+                match tag {
+                    .Em => { if italic > 0u64 { italic -= 1u64 } }
+                    .Strong => { if bold > 0u64 { bold -= 1u64 } }
+                    .Del => { if strike > 0u64 { strike -= 1u64 } }
+                }
+            }
+            .Link { dest, safe: _ } => { link = .Some(std.text.from_utf8_slice(dest) ?? "") }
+            .EndLink => { link = .None }
+            .Image { dest, .. } => {
+                picture = .Some(std.text.from_utf8_slice(dest) ?? "")
+                alt = ""
+            }
+            .EndImage => {
+                let target = std.mem.replace(mut picture, .None) ?? ""
+                // Without its picture this is ordinary text, so it needs some.
+                let shown = if alt.trim().len > 0u64 { alt.clone() } else { "image" }
+                let dest = if link is .Some(_) { link.clone() } else { Option<str>.Some(target.clone()) }
+                runs.push(Run { text: shown, style: RunStyle { bold: bold > 0u64, italic: italic > 0u64, strike: strike > 0u64, link: link is .Some(_) }, dest, image: .Some(target) })
+            }
+            .Break { .. } if picture is .Some(_) => alt.push(" ")
+            .Break { kind } => {
+                push_run(mut runs, if kind is .Hard { "\n" } else { " " }, RunStyle {}, .None, kind is .Hard)
+            }
+        }
+    }
+}
+
+fn table_node(mut inlines: md.Inlines, batch: md.Batch, text: md.Span, layout: md.TableLayout) -> Node {
+    let sb = md.Span.slice(text, batch.text)
+    let cols = batch.columns[layout.start..layout.end]
+    let rows: Vec<Vec<Vec<Run>>> = []
+    let aligns: Vec<md.Align> = []
+    let header: Vec<Vec<Run>> = []
+    for c in cols {
+        aligns.push(c.align)
+        let cell: Vec<Run> = []
+        inline_runs(mut inlines, sb, c.cell, mut cell)
+        header.push(move cell)
+    }
+    rows.push(move header)
+    // Body rows: whole lines after the delimiter row, split on unescaped pipes.
+    let at = layout.body
+    let spans: Vec<md.Span> = []
+    while at < sb.len {
+        let line_end = line_end(sb, at)
+        let next = if line_end < sb.len { line_end + 1u64 } else { sb.len }
+        let blank = line_end == at
+        spans.clear()
+        if !blank { md.split_table_row(sb[at..line_end], mut spans) }
+        if !blank && spans.len() > 0u64 {
+            let cells: Vec<Vec<Run>> = []
+            let row_len = line_end - at
+            for sp in spans {
+                // An empty cell still holds its column.
+                let cell: Vec<Run> = []
+                if sp.start < sp.end && sp.end <= row_len {
+                    let cell_span = md.Span { start: sp.start + at, end: sp.end + at }
+                    inline_runs(mut inlines, sb, cell_span, mut cell)
+                }
+                cells.push(move cell)
+            }
+            rows.push(cells)
+        }
+        at = next
+    }
+    Node.Table { rows, aligns }
+}
+
+fn line_end(sb: [u8], at: u64) -> u64 {
+    let n = sb.len
+    let i = at
+    while i < n && sb[i] != '\n' { i += 1u64 }
+    i
+}

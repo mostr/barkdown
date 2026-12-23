@@ -1,0 +1,86 @@
+/// Lines of plain text: where they start and end.
+namespace vellum.source
+
+/// Byte offset of the start of the hard line containing `at`.
+pub fn line_start_of(text: str, at: u64) -> u64 {
+    let a = if at > text.len { text.len } else { at }
+    let i = a
+    while i > 0u64 && text.byte(i - 1u64) != '\n' { i -= 1u64 }
+    i
+}
+
+/// Byte offset of the end (exclusive, before `\n`) of the hard line containing `at`.
+pub fn line_end_of(text: str, at: u64) -> u64 {
+    let a = if at > text.len { text.len } else { at }
+    let i = a
+    while i < text.len && text.byte(i) != '\n' { i += 1u64 }
+    i
+}
+
+/// Index of the hard line containing `at`.
+pub fn line_index_of(text: str, at: u64) -> u64 {
+    let a = if at > text.len { text.len } else { at }
+    let n: u64 = 0
+    for i in 0..a {
+        if text.byte(i) == '\n' { n += 1u64 }
+    }
+    n
+}
+
+/// Number of hard lines (at least one).
+pub fn hard_line_count(text: str) -> u64 {
+    1u64 + line_index_of(text, text.len)
+}
+
+/// Start offset of hard line `ix`.
+pub fn line_start_ix(text: str, ix: u64) -> u64 {
+    let i: u64 = 0
+    let hit: u64 = 0
+    while i < text.len {
+        if hit == ix { return i }
+        if text.byte(i) == '\n' { hit += 1u64 }
+        i += 1u64
+    }
+    text.len
+}
+
+/// `text` with Windows (and old Mac) line ends turned into plain newlines.
+pub fn unix_lines(text: str) -> str {
+    if !text.contains("\r") { return text.clone() }
+    text.replace("\r\n", "\n").replace("\r", "\n")
+}
+
+/// Whether every line of `text` ends the Windows way. A file that mixes both
+/// styles is left exactly as it is.
+fn all_crlf(text: str) -> bool {
+    let any: bool = false
+    for i in 0..text.len {
+        if text.byte(i) == '\n' {
+            if i == 0u64 || text.byte(i - 1u64) != '\r' { return false }
+            any = true
+        } else if text.byte(i) == '\r' && (i + 1u64 == text.len || text.byte(i + 1u64) != '\n') {
+            return false
+        }
+    }
+    any
+}
+
+/// Whether `line` holds nothing but bytes of `set` (true for an empty line).
+fn only_of(line: str, set: str) -> bool {
+    for i in 0..line.len {
+        let hit: bool = false
+        for k in 0..set.len { if set.byte(k) == line.byte(i) { hit = true } }
+        if !hit { return false }
+    }
+    true
+}
+
+fn is_blank(b: u8) -> bool { b == ' ' || b == '\t' || b == '\n' }
+
+fn is_word(b: u8) -> bool {
+    (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9')
+}
+
+fn word_byte(b: u8) -> bool {
+    (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_' || b >= 128u8
+}

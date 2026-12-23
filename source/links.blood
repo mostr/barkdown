@@ -1,0 +1,62 @@
+/// Addresses written in Markdown source.
+namespace vellum.source
+
+/// The link target written around offset `at` of Markdown source.
+pub fn link_at(text: str, at: u64) -> Option<str> {
+    let ls = line_start_of(text, at)
+    let le = line_end_of(text, at)
+    let i = ls
+    while i < le {
+        if text.byte(i) == '[' {
+            match try_pair(text, ls, i, le, vellum.blocks.RunStyle {}) {
+                .Some(p) => {
+                    if at >= i && at < p.close_end {
+                        // The target may carry a title, or sit in <...>.
+                        let inside = text[p.inner_end + 2u64..p.close_end - 1u64].trim()
+                        let cut = inside.len
+                        for k in 1u64..inside.len {
+                            let q = inside.byte(k)
+                            if (q == '"' || q == '\'' || q == '(') && inside.byte(k - 1u64) == ' ' {
+                                cut = k
+                                break
+                            }
+                        }
+                        let dest = inside[0..cut].trim()
+                        if dest.starts_with("<") && dest.ends_with(">") { return .Some(dest[1u64..dest.len - 1u64].clone()) }
+                        return .Some(dest.clone())
+                    }
+                    i = p.close_end
+                    continue
+                }
+                .None => ()
+            }
+        }
+        i += 1u64
+    }
+    // A bare address: the word around `at` without its punctuation.
+    let a = if at > le { le } else { at }
+    let b = a
+    while a > ls && !ends_address(text.byte(a - 1u64)) { a -= 1u64 }
+    while b < le && !ends_address(text.byte(b)) { b += 1u64 }
+    b = address_end(text, a, b)
+    let word = text[a..b]
+    if at >= b { return .None }
+    if word.starts_with("www.") { return .Some("http://${word}") }
+    if word.starts_with("http://") || word.starts_with("https://") || word.starts_with("mailto:") { return .Some(word.clone()) }
+    .None
+}
+
+/// `a..b` without closing punctuation, which belongs to the sentence.
+fn address_end(text: str, a: u64, b: u64) -> u64 {
+    let end = b
+    while end > a {
+        let c = text.byte(end - 1u64)
+        if c != '.' && c != ',' && c != ';' && c != ':' && c != '!' && c != '?' && c != '\'' && c != '*' && c != '_' && c != '~' { break }
+        end -= 1u64
+    }
+    end
+}
+
+fn ends_address(b: u8) -> bool {
+    b == ' ' || b == '\t' || b == '<' || b == '>' || b == '(' || b == ')' || b == '[' || b == ']' || b == '"' || b == '|' || b == '\n'
+}

@@ -1,0 +1,114 @@
+/// Inline Markdown pairs: emphasis, code, strike and links.
+namespace vellum.source
+
+/// A matched inline pair at some position: opener length, where the inner
+/// text ends, where the closer ends, and the inner style.
+@derive(Copy)
+struct Pair {
+    open: u64
+    inner_end: u64
+    close_end: u64
+    style: vellum.blocks.RunStyle
+    /// Code spans and nothing else take their inside literally.
+    literal: bool
+}
+
+/// The closed pair opening at `i`, if any. Unclosed openers stay plain.
+fn try_pair(text: str, from: u64, i: u64, to: u64, base: vellum.blocks.RunStyle) -> Option<Pair> {
+    let b = text.byte(i)
+    if b == '`' {
+        let r = run_len(text, i, to, '`')
+        let j = i + r
+        while j < to {
+            if text.byte(j) == '`' {
+                let k = run_len(text, j, to, '`')
+                if k == r && j > i + r {
+                    return .Some(Pair { open: r, inner_end: j, close_end: j + r, style: vellum.blocks.RunStyle { code: true, ..base }, literal: true })
+                }
+                j += k
+            } else {
+                j += 1u64
+            }
+        }
+        return .None
+    }
+    if b == '~' {
+        if i + 1u64 >= to || text.byte(i + 1u64) != '~' { return .None }
+        if !hugs_right(text, i + 2u64, to) { return .None }
+        let close = i + 2u64
+        while close + 1u64 < to && !(text.byte(close) == '~' && text.byte(close + 1u64) == '~' && !is_blank(text.byte(close - 1u64))) {
+            close += if text.byte(close) == '\\' { 2u64 } else { 1u64 }
+        }
+        if close + 2u64 > to || close == i + 2u64 { return .None }
+        return .Some(Pair { open: 2u64, inner_end: close, close_end: close + 2u64, style: vellum.blocks.RunStyle { strike: true, ..base }, literal: false })
+    }
+    if b == '[' {
+        let mid = closing(text, i, to, '[', ']')
+        if mid + 1u64 >= to || mid == i + 1u64 || text.byte(mid + 1u64) != '(' { return .None }
+        let close = closing(text, mid + 1u64, to, '(', ')')
+        if close >= to { return .None }
+        return .Some(Pair { open: 1u64, inner_end: mid, close_end: close + 1u64, style: vellum.blocks.RunStyle { link: true, ..base }, literal: false })
+    }
+    if b != '*' && b != '_' { return .None }
+    // `_` never opens inside a word (snake_case stays plain).
+    if b == '_' && i > from && is_word(text.byte(i - 1u64)) { return .None }
+    let r = run_len(text, i, to, b)
+    if !hugs_right(text, i + r, to) { return .None }
+    if r >= 2u64 {
+        // Bold: the closer is the last two of a run of 2+ (so `***` closes an
+        // inner italic first, then the bold).
+        let j = i + 2u64
+        while j < to {
+            if text.byte(j) == b {
+                let k = run_len(text, j, to, b)
+                if k >= 2u64 && j + k - 2u64 > i + 2u64 && !is_blank(text.byte(j - 1u64)) {
+                    let close = j + k - 2u64
+                    return .Some(Pair { open: 2u64, inner_end: close, close_end: close + 2u64, style: vellum.blocks.RunStyle { bold: true, ..base }, literal: false })
+                }
+                j += k
+            } else {
+                j += if text.byte(j) == '\\' { 2u64 } else { 1u64 }
+            }
+        }
+        return .None
+    }
+    // Italic: the first lone delimiter (runs of exactly two belong to bold).
+    let j = i + 1u64
+    while j < to {
+        if text.byte(j) == b {
+            let k = run_len(text, j, to, b)
+            if k != 2u64 && j > i + 1u64 && !is_blank(text.byte(j - 1u64)) {
+                return .Some(Pair { open: 1u64, inner_end: j, close_end: j + 1u64, style: vellum.blocks.RunStyle { italic: true, ..base }, literal: false })
+            }
+            j += k
+        } else {
+            j += if text.byte(j) == '\\' { 2u64 } else { 1u64 }
+        }
+    }
+    .None
+}
+
+fn run_len(text: str, at: u64, to: u64, b: u8) -> u64 {
+    let k: u64 = 0
+    while at + k < to && text.byte(at + k) == b { k += 1u64 }
+    k
+}
+
+/// An opening mark has text right after it; "2 * 3" holds no mark.
+fn hugs_right(text: str, at: u64, to: u64) -> bool { at < to && !is_blank(text.byte(at)) }
+
+/// Where the bracket opened at `at` closes, minding nesting and escapes, or
+/// `to` when it does not.
+fn closing(text: str, at: u64, to: u64, open: u8, close: u8) -> u64 {
+    let depth: u64 = 0
+    let i = at
+    while i < to {
+        let b = text.byte(i)
+        if b == '\\' { i += 1u64 } else if b == open { depth += 1u64 } else if b == close {
+            depth -= 1u64
+            if depth == 0u64 { return i }
+        }
+        i += 1u64
+    }
+    to
+}

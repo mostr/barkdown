@@ -8,7 +8,7 @@ fn next(mut s: u64) -> u64 {
 }
 fn boundary(t: str, at: u64) -> bool { at >= t.len || (t.byte(at) & 192u8) != 128u8 }
 
-fn check(m: vellum.Model) -> str {
+fn check(m: vellum.document.Model) -> str {
     let last: u64 = 0
     for b in m.blocks {
         if b.start < last || b.end < b.start || b.end > m.text.len { return "blocks" }
@@ -49,7 +49,7 @@ fn unmarked(t: str) -> str { t.replace("*", "").replace("_", "").replace("\n", "
 fn run(seed: u64, steps: u64) -> str {
     let r = seed * 7919u64 + 17u64
     let start = SEEDS[seed % 9u64]
-    let m = vellum.Model.new(start)
+    let m = vellum.document.Model.new(start)
     let log: str = "seed ${seed}:"
     for step in 0..steps {
         let op = next(mut r) % 27u64
@@ -115,7 +115,7 @@ fn mark_run(from: u64, to: u64) -> str {
         let r = seed * 7919u64 + 31u64
         let t: str = ""
         for _ in 0..(3u64 + next(mut r) % 14u64) { t.push(BITS[next(mut r) % 22u64]) }
-        let e = vellum.Ed.new(0u64, 0u64, t, 0u64)
+        let e = vellum.editor.Ed.new(0u64, 0u64, t, 0u64)
         e.set_caret(next(mut r) % (t.len + 1u64), false)
         e.set_caret(next(mut r) % (t.len + 1u64), true)
         for k in 0..3u64 {

@@ -3,19 +3,19 @@
 namespace vellum.parse_tests
 
 test "empty document has no blocks" {
-    assert vellum.parse_blocks("").len() == 0u64
-    assert vellum.parse_blocks("\n\n\n").len() == 0u64
+    assert vellum.blocks.parse_blocks("").len() == 0u64
+    assert vellum.blocks.parse_blocks("\n\n\n").len() == 0u64
 }
 
 test "heading paragraph code split with exact source spans" {
     let src = "# Title\n\nIntro **bold** text.\n\n```rust\nfn main() {}\n```\n"
-    let bs = vellum.parse_blocks(src)
+    let bs = vellum.blocks.parse_blocks(src)
     assert bs.len() == 3u64
     assert src[bs[0].start..bs[0].end] == "# Title"
     assert src[bs[1].start..bs[1].end] == "Intro **bold** text."
     assert src[bs[2].start..bs[2].end] == "```rust\nfn main() {}\n```"
     match bs[0].node {
-        vellum.Node.Heading { level, runs } => {
+        vellum.blocks.Node.Heading { level, runs } => {
             assert level == 1u64
             assert runs.len() == 1u64
         }
@@ -26,10 +26,10 @@ test "heading paragraph code split with exact source spans" {
 }
 
 test "heading level and runs decode" {
-    let bs = vellum.parse_blocks("### Small *it* title")
+    let bs = vellum.blocks.parse_blocks("### Small *it* title")
     assert bs.len() == 1u64
     match bs[0].node {
-        vellum.Node.Heading { level, runs } => {
+        vellum.blocks.Node.Heading { level, runs } => {
             assert level == 3u64
             assert runs.len() == 3u64
             assert runs[0].text == "Small "
@@ -42,9 +42,9 @@ test "heading level and runs decode" {
 }
 
 test "inline emphasis code strike and link runs" {
-    let bs = vellum.parse_blocks("plain **bold** `code` *it* ~~gone~~ [go](https://x.y) end")
+    let bs = vellum.blocks.parse_blocks("plain **bold** `code` *it* ~~gone~~ [go](https://x.y) end")
     let runs = match bs[0].node {
-        vellum.Node.Para { runs, tight: _ } => runs
+        vellum.blocks.Node.Para { runs, tight: _ } => runs
         _ => {
             assert false
             return
@@ -65,9 +65,9 @@ test "inline emphasis code strike and link runs" {
 }
 
 test "hard and soft breaks split runs with newline text" {
-    let bs = vellum.parse_blocks("one  \ntwo\nthree")
+    let bs = vellum.blocks.parse_blocks("one  \ntwo\nthree")
     let runs = match bs[0].node {
-        vellum.Node.Para { runs, tight: _ } => runs
+        vellum.blocks.Node.Para { runs, tight: _ } => runs
         _ => {
             assert false
             return
@@ -80,27 +80,27 @@ test "hard and soft breaks split runs with newline text" {
 }
 
 test "quote wraps children" {
-    let bs = vellum.parse_blocks("> quoted line\n\n> - item\n> - item")
+    let bs = vellum.blocks.parse_blocks("> quoted line\n\n> - item\n> - item")
     assert bs.len() == 2u64
     match bs[0].node {
-        vellum.Node.Quote { children } => {
+        vellum.blocks.Node.Quote { children } => {
             assert children.len() == 1u64
             assert children[0] is .Para
         }
         _ => assert false
     }
     match bs[1].node {
-        vellum.Node.Quote { children } => assert children.len() == 1u64
+        vellum.blocks.Node.Quote { children } => assert children.len() == 1u64
         _ => assert false
     }
 }
 
 test "list items with tasks and nesting" {
     let src = "- plain\n- [x] done\n- [ ] open\n\n1. first\n2. second\n"
-    let bs = vellum.parse_blocks(src)
+    let bs = vellum.blocks.parse_blocks(src)
     assert bs.len() == 2u64
     match bs[0].node {
-        vellum.Node.List { ordered, items, tight } => {
+        vellum.blocks.Node.List { ordered, items, tight } => {
             assert !ordered
             assert items.len() == 3u64
             match items[0].task {
@@ -120,7 +120,7 @@ test "list items with tasks and nesting" {
         _ => assert false
     }
     match bs[1].node {
-        vellum.Node.List { ordered, items, tight } => {
+        vellum.blocks.Node.List { ordered, items, tight } => {
             assert ordered
             assert items.len() == 2u64
             assert tight
@@ -130,9 +130,9 @@ test "list items with tasks and nesting" {
 }
 
 test "loose list marks items loose" {
-    let bs = vellum.parse_blocks("- a\n\n- b\n")
+    let bs = vellum.blocks.parse_blocks("- a\n\n- b\n")
     match bs[0].node {
-        vellum.Node.List { ordered: _, items, tight } => {
+        vellum.blocks.Node.List { ordered: _, items, tight } => {
             assert !tight
             assert items.len() == 2u64
         }
@@ -142,11 +142,11 @@ test "loose list marks items loose" {
 
 test "rule and table blocks" {
     let src = "---\n\n| left | mid |\n|:-----|:---:|\n| a | b |\n"
-    let bs = vellum.parse_blocks(src)
+    let bs = vellum.blocks.parse_blocks(src)
     assert bs.len() == 2u64
     assert bs[0].node is .Rule
     match bs[1].node {
-        vellum.Node.Table { rows, aligns } => {
+        vellum.blocks.Node.Table { rows, aligns } => {
             assert rows.len() == 2u64
             assert rows[0].len() == 2u64
             assert rows[1].len() == 2u64
@@ -166,9 +166,9 @@ test "rule and table blocks" {
 
 test "task toggle rewrites the nth marker in raw source" {
     let src = "- [ ] first\n- [x] second\n- [ ] third\n"
-    let flipped = vellum.toggle_task(src, 1u64)
+    let flipped = vellum.blocks.toggle_task(src, 1u64)
     assert flipped == "- [ ] first\n- [ ] second\n- [ ] third\n"
-    let flipped0 = vellum.toggle_task(flipped, 0u64)
+    let flipped0 = vellum.blocks.toggle_task(flipped, 0u64)
     assert flipped0 == "- [x] first\n- [ ] second\n- [ ] third\n"
-    assert vellum.toggle_task("no markers here", 0u64) == "no markers here"
+    assert vellum.blocks.toggle_task("no markers here", 0u64) == "no markers here"
 }

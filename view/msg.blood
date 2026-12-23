@@ -1,0 +1,60 @@
+/// Everything the window can ask the app to do.
+namespace vellum.view
+
+@derive(Eq, Show)
+pub enum Msg {
+    /// Click on a rendered block: focus it with the caret at `at`.
+    Focus { block: u64, at: u64 }
+    /// Keyboard focus left editing; pure reading mode.
+    Blur
+    NextBlock
+    PrevBlock
+    /// Committed text (key or IME).
+    Typed { text: str }
+    /// One editing key, decoded by the model through `ui.edit_key`.
+    Key { key: ui.KeyIn, mods: ui.Mods }
+    /// Caret move inside the focused editor (already resolved to a byte offset).
+    Caret { at: u64, extend: bool }
+    /// IME composition in progress.
+    Compose { text: str, caret: u64 }
+    Save
+    SaveAs
+    Open
+    NewDoc
+    ToggleTask { block: u64, task: u64 }
+    /// Fired by the idle auto-save timer.
+    AutoSave
+    /// Switches the light/dark palette.
+    ToggleTheme
+    /// Text size steps (Cmd+=, Cmd+-, Cmd+0).
+    ZoomIn
+    ZoomOut
+    ZoomReset
+    /// The pointer button released: a drag-selection ends.
+    DragEnd
+    /// Click in the empty space below the text: a new line at the end.
+    FocusEnd
+    /// Double-click: select the word at editor offset `at`.
+    SelectWord { at: u64 }
+    /// Triple-click: select the whole block.
+    SelectBlock
+    /// A drag left the editor's top or bottom: grow the selection a block.
+    ExtendSpan { down: bool }
+    /// Footer toggle: narrow, wide, full column.
+    CycleMeasure
+    /// Page Up / Page Down: scroll, the caret stays.
+    Page { down: bool }
+    /// Find bar.
+    FindOpen
+    FindQuery { text: str }
+    FindNext
+    FindPrev
+    FindClose
+    /// Cmd+click on a link.
+    FollowLink { dest: str }
+    /// The link under the pointer changed ("" for none).
+    Hover { dest: str }
+    /// The conflict bar's two answers.
+    KeepMine
+    LoadTheirs
+}

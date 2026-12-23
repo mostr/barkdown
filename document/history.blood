@@ -1,0 +1,71 @@
+/// Undo and redo over the whole document.
+namespace vellum.document
+
+fn doc_snap(m: Model) -> DocSnap {
+    let caret = match m.ed {
+        .Some(e) => e.start + e.sel.caret
+        .None => 0u64
+    }
+    DocSnap { text: m.text.clone(), caret, crlf: m.crlf, epoch: m.epoch }
+}
+
+/// Records `before` as an undo step if the edit changed the text. Letters
+/// typed inside a word join the previous step; spaces and other edits start
+/// a new one.
+fn record(mut m: Model, move before: DocSnap, typed: str) {
+    m.deleting = false
+    if before.text == m.text {
+        m.typing = false
+        return
+    }
+    let word = typed.len > 0u64 && !typed.contains(" ") && !typed.contains("\n") && !typed.contains("\t")
+    if !(word && m.typing) {
+        if m.undo.len() >= DOC_HISTORY { m.undo = m.undo.slice(1u64, m.undo.len()) }
+        m.undo.push(move before)
+    }
+    m.redo.clear()
+    m.typing = word
+}
+
+/// Like `record`, but a run of single deletes undoes as one step.
+fn record_delete(mut m: Model, move before: DocSnap) {
+    m.typing = false
+    if before.text == m.text {
+        m.deleting = false
+        return
+    }
+    if !m.deleting {
+        if m.undo.len() >= DOC_HISTORY { m.undo = m.undo.slice(1u64, m.undo.len()) }
+        m.undo.push(move before)
+    }
+    m.redo.clear()
+    m.deleting = true
+}
+
+/// Undo (`back`) or redo one document step, putting the caret where it was.
+fn step_history(mut m: Model, back: bool) -> vellum.editor.EdAct {
+    let empty = if back { m.undo.len() == 0u64 } else { m.redo.len() == 0u64 }
+    if empty { return .None }
+    let now = doc_snap(m)
+    let snap = if back { m.undo.pop() ?? DocSnap { text: "", caret: 0u64 } } else { m.redo.pop() ?? DocSnap { text: "", caret: 0u64 } }
+    if back { m.redo.push(move now) } else { m.undo.push(move now) }
+    m.crlf = snap.crlf
+    m.epoch = snap.epoch
+    if m.epoch != m.disk_epoch { m.conflict = true }
+    m.text = snap.text
+    refresh(mut m)
+    let at = if snap.caret > m.text.len { m.text.len } else { snap.caret }
+    place(mut m, at)
+    m.typing = false
+    m.deleting = false
+    m.dirty = true
+    .Changed
+}
+
+/// Forgets undo and redo: they belong to the document that was open before.
+pub fn Model.drop_history(mut m: Model) {
+    m.undo.clear()
+    m.redo.clear()
+    m.typing = false
+    m.deleting = false
+}

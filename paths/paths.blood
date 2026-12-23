@@ -1,0 +1,53 @@
+/// File paths and link targets.
+namespace vellum.paths
+
+/// The last path component of `path`.
+pub fn basename(path: str) -> str {
+    let i = path.len
+    while i > 0u64 && path.byte(i - 1u64) != '/' { i -= 1u64 }
+    path[i..path.len].clone()
+}
+
+/// The folder of `path`, with the home folder as `~`.
+fn short_folder(path: str, home: str) -> str {
+    let dir = std.path.parent(path) ?? "/"
+    if home.len == 0u64 || !dir.starts_with(home) { return dir }
+    if dir.len == home.len { return "~" }
+    if dir.byte(home.len) != '/' { return dir }
+    "~${dir[home.len..]}"
+}
+
+/// The scheme of `dest` ("https"), lower case, or "" for paths and fragments.
+fn scheme_of(dest: str) -> str {
+    for i in 0..dest.len {
+        let b = dest.byte(i)
+        if b == ':' { return std.text.ascii_lower_str(dest[0..i].clone()) }
+        if !(vellum.source.is_word(b) || b == '+' || b == '-' || b == '.') { return "" }
+    }
+    ""
+}
+
+/// `%20` and friends turned back into characters; broken escapes stay.
+fn unescaped(s: str) -> str {
+    let out: str = ""
+    std.enc.push_percent_decode_lossy(mut out, s)
+    out
+}
+
+/// The file a link or picture target names, seen from the document at `doc`.
+/// `.None` for web addresses, and for relative paths in an untitled document.
+pub fn file_target(doc: Option<str>, dest: str) -> Option<str> {
+    let scheme = scheme_of(dest)
+    if scheme.len > 0u64 && scheme != "file" { return .None }
+    let raw = if dest.starts_with("file://") { dest[7u64..] } else { dest }
+    let path = unescaped(raw)
+    if path.len == 0u64 || path.contains("\0") { return .None }
+    if path.starts_with("/") { return .Some(std.path.normalize(path)) }
+    let .Some(d) = doc else { return .None }
+    .Some(std.path.normalize(std.path.join(std.path.parent(d) ?? ".", path)))
+}
+
+fn is_text_file(path: str) -> bool {
+    let p = std.text.ascii_lower_str(path)
+    p.ends_with(".md") || p.ends_with(".markdown") || p.ends_with(".mdown") || p.ends_with(".mkd") || p.ends_with(".txt")
+}

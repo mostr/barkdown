@@ -1,6 +1,6 @@
 /// Colour emoji: text drawing paints them in one ink, so they are cut out of
 /// words and drawn as pictures of their own.
-namespace vellum
+namespace vellum.layout
 
 /// Scalars shown in colour on their own (Unicode Emoji_Presentation), as
 /// first/last pairs.
@@ -43,10 +43,10 @@ pub fn is_emoji(cluster: str) -> bool {
 
 /// Cuts the emoji out of `pieces`, each into a piece of its own.
 fn split_emoji(move pieces: Vec<Piece>) -> Vec<Piece> {
-    if !pieces.any({ p => vellum.may_hold_emoji(p.text) }) { return pieces }
+    if !pieces.any({ p => may_hold_emoji(p.text) }) { return pieces }
     let out: Vec<Piece> = []
     for p in move pieces {
-        if p.hard || p.is_space || p.bullet || !(p.image is .None) || !vellum.may_hold_emoji(p.text) {
+        if p.hard || p.is_space || p.bullet || !(p.image is .None) || !may_hold_emoji(p.text) {
             out.push(p)
             continue
         }
@@ -55,7 +55,7 @@ fn split_emoji(move pieces: Vec<Piece>) -> Vec<Piece> {
         let at: u64 = 0
         while at < text.len {
             let next = std.text.next_grapheme(text, at)
-            if vellum.is_emoji(text[at..next]) {
+            if is_emoji(text[at..next]) {
                 if at > from { out.push(Piece { text: text[from..at].clone(), dest: p.dest.clone(), image: .None, ..p }) }
                 out.push(Piece { text: text[at..next].clone(), dest: p.dest.clone(), image: .None, emoji: true, ..p })
                 from = next

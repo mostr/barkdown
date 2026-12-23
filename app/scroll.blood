@@ -1,0 +1,101 @@
+/// Scrolling and keyboard focus that need the laid-out page.
+namespace vellum.app
+
+/// The scroll step that brings `t` (plus `margin`) inside the viewport `vp`:
+/// positive scrolls down, negative up, zero when it is already visible.
+/// The bottom wins for blocks taller than the view (typing happens there).
+pub fn follow_dy(vp: ui.Rect, t: ui.Rect, margin: f32) -> f32 {
+    let below = t.y + t.h + margin - (vp.y + vp.h)
+    if below > 0.0 { return below }
+    let above = t.y - margin - vp.y
+    if above < 0.0 { return above }
+    0.0
+}
+
+/// The scrolling an input asked for, done once its result has been laid out.
+pub fn after_input(mut w: ui.Scene<vellum.view.Msg>, mut m: vellum.document.Model) {
+    let scroll = ui.key("root").child("scroll")
+    let past_end = match (w.rect_of(scroll), w.rect_of(scroll.child("blocks"))) {
+        (.Some(vp), .Some(col)) => col.y + col.h < vp.y
+        _ => false
+    }
+    // A wheel step does nothing once the text fits the window, so after the
+    // text got shorter (or changed) the offset itself goes back to the top.
+    if m.to_top || past_end { scroll_to(mut w, 0.0) }
+    m.to_top = false
+    m.to_fit = false
+    retry_focus(mut w, mut m)
+    if m.follow {
+        m.follow = false
+        follow_caret(mut w, mut m)
+    }
+    match std.mem.replace(mut m.page, .None) {
+        .Some(down) => {
+            let .Some(vp) = w.rect_of(ui.key("root").child("scroll")) else { return }
+            // Two lines stay in sight to read on from.
+            let step = vp.h - 2.0 * vellum.view.LINE_H * m.scale
+            scroll_by(mut w, mut m, if down { step } else { -step })
+        }
+        .None => ()
+    }
+}
+
+/// The keyboard's second chance, see `focus_doc`: waits for the block to be
+/// drawn, for a few turns at most.
+fn retry_focus(mut w: ui.Scene<vellum.view.Msg>, mut m: vellum.document.Model) {
+    if m.refocus == 0u64 { return }
+    m.refocus -= 1u64
+    let id = match m.focus { .Some(i) => vellum.view.block_id(i), .None => ui.Id.none() }
+    if id.is_none() || w.focused() == id {
+        m.refocus = 0u64
+    } else if w.control(id) is .Some(_) {
+        m.refocus = 0u64
+        w.input_with(mut m, ui.Input.Focus { id }, vellum.view.draw, on_cmd)
+    }
+}
+
+/// Jumps to scroll offset `y` at once.
+fn scroll_to(mut w: ui.Scene<vellum.view.Msg>, y: f32) {
+    let scroll = ui.key("root").child("scroll")
+    for sc in mut w.eph.scroll { if sc.id == scroll { sc.y = ui.engine.Sprung.rest(y) } }
+    w.invalidate()
+}
+
+/// Scrolls the document by feeding its container a wheel step (ui has no
+/// direct scroll-to in this version).
+fn scroll_by(mut w: ui.Scene<vellum.view.Msg>, mut m: vellum.document.Model, dy: f32) {
+    if dy == 0.0 { return }
+    let .Some(vp) = w.rect_of(ui.key("root").child("scroll")) else { return }
+    w.input_with(mut m, ui.Input.Wheel { x: vp.x + vp.w / 2.0, y: vp.y + vp.h / 2.0, dy }, vellum.view.draw, on_cmd)
+}
+
+/// Scrolls `w` so the caret's line stays on screen, and as much of its block
+/// as fits.
+pub fn follow_caret(mut w: ui.Scene<vellum.view.Msg>, mut m: vellum.document.Model) {
+    let .Some(i) = m.focus else { return }
+    let gap = match m.ed {
+        .Some(e) => e.gap
+        .None => false
+    }
+    let scroll = ui.key("root").child("scroll")
+    let id = if gap { scroll.child("blocks").child("gap") } else { vellum.view.block_id(i) }
+    let .Some(vp) = w.rect_of(scroll) else { return }
+    // Off-screen nodes have no layout; the end of the document is the common
+    // case, so fall back to the bottom of the block column there.
+    let last = m.blocks.len() == 0u64 || i + 1u64 >= m.blocks.len()
+    let t = match w.rect_of(id) {
+        .Some(rect) => rect
+        .None => {
+            if !last { return }
+            let .Some(col) = w.rect_of(scroll.child("blocks")) else { return }
+            ui.Rect.new(col.x, col.y + col.h - vellum.view.TOP_PAD - vellum.view.LINE_H * m.scale, col.w, vellum.view.LINE_H * m.scale)
+        }
+    }
+    // A block that fits shows whole; in a taller one the caret's line counts.
+    let caret = w.rect_of(id.child("ed").child("caret").child("at"))
+    if t.h + 64.0 > vp.h && caret is .Some(line) { t = line }
+    let dy = follow_dy(vp, t, 32.0)
+    scroll_by(mut w, mut m, dy)
+    // Far away: be there at once instead of rushing past everything.
+    if dy.abs() > vp.h { scroll_to(mut w, w.scroll_of(scroll)) }
+}

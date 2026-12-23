@@ -1,0 +1,91 @@
+/// Visual rows of the editor, with their place in the source.
+namespace vellum.layout
+
+/// One visual editor line: byte span `start..end` of the editor text (the
+/// newline that ends a hard line belongs to no visual line), its pieces, and
+/// its box: top `y`, height `h`, and font size.
+pub struct HitLine {
+    pub start: u64
+    pub end: u64
+    pub text: str
+    pub w: f32
+    pub y: f32 = 0.0
+    pub h: f32 = 0.0
+    pub size: f32 = 0.0
+    pub pieces: Vec<Piece> = []
+    /// Left edge of the line's text inside its node (rendered code is inset).
+    pub x0: f32 = 0.0
+}
+
+/// Line height for text at `size` points: the body line, or more for headings.
+pub fn line_height(size: f32, scale: f32) -> f32 {
+    let body = vellum.view.LINE_H * scale
+    let tall = size * 1.45
+    if tall > body { tall } else { body }
+}
+
+/// Font size of a live line: its heading size, or the body size.
+pub fn live_size(level: u64, scale: f32) -> f32 {
+    if level > 0u64 { vellum.view.heading_pt(level) * scale } else { vellum.view.BODY_PT * scale }
+}
+
+/// Lays live-styled editor text out into visual lines whose offsets index the
+/// original text. Each hard line wraps on its own at its own size, so newline
+/// bytes fall between lines and a trailing newline yields an empty last line.
+/// `measure` gives a piece's width for its style at a size.
+/// `code` lays `text` out as plain code lines.
+pub fn hit_lines_mode(text: str, max_w: f32, scale: f32, code: bool, measure: (str, vellum.blocks.RunStyle, f32) -> f32) -> Vec<HitLine> {
+    let hl: Vec<HitLine> = []
+    let y: f32 = 0.0
+    let lines = if code { live_lines_code(text) } else { live_lines(text) }
+    for line in lines {
+        let size = live_size(line.level, scale)
+        let h = line_height(size, scale)
+        let pieces = seg_pieces(text, line)
+        for p in mut pieces {
+            p.w = measure(p.text, p.style, size)
+        }
+        let off = line.start
+        let fitted = split_wide(move pieces, max_w) { t, st => measure(t, st, size) }
+        let rows = layout_lines(move fitted, max_w, true)
+        for row in move rows {
+            let t: str = ""
+            let w: f32 = 0.0
+            for p in row {
+                t.push(p.text)
+                w += p.w
+            }
+            let len = t.len
+            hl.push(HitLine { start: off, end: off + len, text: t, w, y, h, size, pieces: row })
+            off += len
+            y += h
+        }
+    }
+    hl
+}
+
+/// The visual line holding `caret`. A caret on a soft-wrap boundary belongs
+/// to the following line, matching where typing continues.
+pub fn caret_line_of(hl: Vec<HitLine>, caret: u64) -> u64 {
+    let n = hl.len()
+    if n == 0u64 { return 0u64 }
+    let line: u64 = n - 1u64
+    for k in 0..n {
+        if hl[k].start <= caret && caret <= hl[k].end {
+            line = k
+            if caret < hl[k].end { break }
+        }
+    }
+    line
+}
+
+/// Keeps only the caret's line, at the top: the blank line between blocks
+/// always draws one line tall, however many blank lines the file holds.
+pub fn drop_lead(move hl: Vec<HitLine>, caret: u64) -> Vec<HitLine> {
+    if hl.len() == 0u64 { return hl }
+    let k = caret_line_of(hl, caret)
+    let out = hl.slice(k, k + 1u64)
+    let y0 = out[0].y
+    for l in mut out { l.y -= y0 }
+    out
+}

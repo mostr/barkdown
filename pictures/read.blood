@@ -1,0 +1,45 @@
+/// Reading and decoding picture files.
+namespace vellum.pictures
+
+/// A decoded picture. `w` and `h` are its size in the document; the pixels
+/// may be fewer, for very large files.
+pub struct PicData {
+    pub w: u32
+    pub h: u32
+    pub pixels: image.Image
+}
+
+const MAX_PICTURE_BYTES: u64 = 67108864
+const MAX_PICTURE_PIXELS: u64 = 64000000
+
+/// Wider or taller pictures are scaled down before they go to the window.
+const MAX_SIDE: u32 = 2400
+
+/// Reads and decodes a picture (PNG, JPEG, GIF, WebP or BMP).
+pub fn read_pic(path: str) -> Option<PicData> needs { std.sys.Fs } {
+    // `stat` first: a huge file, or a device, must never be read whole. MemFs
+    // and links answer it too; a link's own size says nothing, so it is read
+    // through its target.
+    let real = std.sys.Fs.resolve(path) ?? path.clone()
+    let st = try { std.sys.Fs.stat(real)? } catch { std.sys.IoError { .. } => { return .None } }
+    if !(st.kind is .File) || st.len > MAX_PICTURE_BYTES { return .None }
+    let raw = std.sys.Fs.read(real) ?? []
+    if raw.len() == 0u64 { return .None }
+    let turn = exif_turn(raw.view_of())
+    let im = try { image.decode(raw.view_of(), image.Caps { max_pixels: MAX_PICTURE_PIXELS })? } catch {
+        image.Error.Malformed => { return .None }
+        image.Error.Unsupported => { return .None }
+        image.Error.PixelLimit { .. } => { return .None }
+    }
+    if im.w == 0u32 || im.h == 0u32 { return .None }
+    let (w, h) = (im.w, im.h)
+    let side = if w > h { w } else { h }
+    let small = if side > MAX_SIDE {
+        let k = MAX_SIDE.to_f64() / side.to_f64()
+        let sw = (w.to_f64() * k).to_u32()
+        let sh = (h.to_f64() * k).to_u32()
+        image.resize(im, if sw == 0u32 { 1u32 } else { sw }, if sh == 0u32 { 1u32 } else { sh }) ?? im
+    } else { im }
+    let flat = turn >= 5u32
+    .Some(PicData { w: if flat { h } else { w }, h: if flat { w } else { h }, pixels: upright(small, turn) })
+}

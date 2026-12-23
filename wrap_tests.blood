@@ -2,15 +2,15 @@
 // by the caller so the algorithm stays pure and testable.
 namespace vellum.wrap_tests
 
-fn piece(text: str, w: f32) -> vellum.Piece {
-    vellum.Piece { text: text.clone(), w: w, is_space: text == " " }
+fn piece(text: str, w: f32) -> vellum.layout.Piece {
+    vellum.layout.Piece { text: text.clone(), w: w, is_space: text == " " }
 }
 
-fn hard() -> vellum.Piece {
-    vellum.Piece { text: "\n", w: 0.0, hard: true }
+fn hard() -> vellum.layout.Piece {
+    vellum.layout.Piece { text: "\n", w: 0.0, hard: true }
 }
 
-fn texts(lines: Vec<Vec<vellum.Piece>>) -> str {
+fn texts(lines: Vec<Vec<vellum.layout.Piece>>) -> str {
     let parts: Vec<str> = []
     for line in lines {
         let one: Vec<str> = []
@@ -21,12 +21,12 @@ fn texts(lines: Vec<Vec<vellum.Piece>>) -> str {
 }
 
 test "split_words breaks runs on spaces keeping space pieces" {
-    let runs: Vec<vellum.Run> = [
-        vellum.Run { text: "hello " },
-        vellum.Run { text: "big", style: vellum.RunStyle { bold: true } },
-        vellum.Run { text: " world" },
+    let runs: Vec<vellum.blocks.Run> = [
+        vellum.blocks.Run { text: "hello " },
+        vellum.blocks.Run { text: "big", style: vellum.blocks.RunStyle { bold: true } },
+        vellum.blocks.Run { text: " world" },
     ]
-    let pieces = vellum.split_words(runs)
+    let pieces = vellum.layout.split_words(runs)
     let parts: Vec<str> = []
     for p in pieces { parts.push(p.text.clone()) }
     let flat = std.text.join(parts, "|")
@@ -36,51 +36,51 @@ test "split_words breaks runs on spaces keeping space pieces" {
 }
 
 test "layout wraps at the width limit" {
-    let pieces: Vec<vellum.Piece> = [piece("aaaa", 40.0), piece(" ", 10.0), piece("bbbb", 40.0), piece(" ", 10.0), piece("cccc", 40.0)]
-    let lines = vellum.layout_lines(pieces, 100.0, false)
+    let pieces: Vec<vellum.layout.Piece> = [piece("aaaa", 40.0), piece(" ", 10.0), piece("bbbb", 40.0), piece(" ", 10.0), piece("cccc", 40.0)]
+    let lines = vellum.layout.layout_lines(pieces, 100.0, false)
     assert texts(lines) == "aaaa+ +bbbb/cccc"
 }
 
 test "layout keeps a fitting line whole" {
-    let pieces: Vec<vellum.Piece> = [piece("aa", 20.0), piece(" ", 10.0), piece("bb", 20.0)]
-    let lines = vellum.layout_lines(pieces, 100.0, false)
+    let pieces: Vec<vellum.layout.Piece> = [piece("aa", 20.0), piece(" ", 10.0), piece("bb", 20.0)]
+    let lines = vellum.layout.layout_lines(pieces, 100.0, false)
     assert texts(lines) == "aa+ +bb"
 }
 
 test "oversized word goes on its own line" {
-    let pieces: Vec<vellum.Piece> = [piece("small", 30.0), piece(" ", 10.0), piece("gggggggggg", 400.0), piece(" ", 10.0), piece("tail", 30.0)]
-    let lines = vellum.layout_lines(pieces, 100.0, false)
+    let pieces: Vec<vellum.layout.Piece> = [piece("small", 30.0), piece(" ", 10.0), piece("gggggggggg", 400.0), piece(" ", 10.0), piece("tail", 30.0)]
+    let lines = vellum.layout.layout_lines(pieces, 100.0, false)
     assert texts(lines) == "small/gggggggggg/tail"
 }
 
 test "hard break forces a new line and drops the leading space" {
-    let pieces: Vec<vellum.Piece> = [piece("one", 30.0), hard(), piece(" ", 10.0), piece("two", 30.0)]
-    let lines = vellum.layout_lines(pieces, 100.0, false)
+    let pieces: Vec<vellum.layout.Piece> = [piece("one", 30.0), hard(), piece(" ", 10.0), piece("two", 30.0)]
+    let lines = vellum.layout.layout_lines(pieces, 100.0, false)
     assert texts(lines) == "one/two"
 }
 
 test "wrapping drops a space piece at a line start" {
-    let pieces: Vec<vellum.Piece> = [piece("aaaa", 40.0), piece(" ", 10.0), piece("bbbb", 40.0), piece(" ", 10.0), piece("c", 10.0)]
-    let lines = vellum.layout_lines(pieces, 90.0, false)
+    let pieces: Vec<vellum.layout.Piece> = [piece("aaaa", 40.0), piece(" ", 10.0), piece("bbbb", 40.0), piece(" ", 10.0), piece("c", 10.0)]
+    let lines = vellum.layout.layout_lines(pieces, 90.0, false)
     assert texts(lines) == "aaaa+ +bbbb/c"
 }
 
 test "empty input yields a single empty line" {
-    let lines = vellum.layout_lines([], 100.0, false)
+    let lines = vellum.layout.layout_lines([], 100.0, false)
     assert lines.len() == 1u64
     assert lines[0].len() == 0u64
 }
 
 test "raw layout keeps leading spaces after breaks" {
-    let pieces: Vec<vellum.Piece> = [piece("one", 30.0), hard(), piece("  ", 20.0), piece("two", 30.0)]
-    let lines = vellum.layout_lines(pieces, 100.0, true)
+    let pieces: Vec<vellum.layout.Piece> = [piece("one", 30.0), hard(), piece("  ", 20.0), piece("two", 30.0)]
+    let lines = vellum.layout.layout_lines(pieces, 100.0, true)
     assert texts(lines) == "one/  +two"
 }
 
-fn char_w(t: str, st: vellum.RunStyle, pt: f32) -> f32 { t.len.to_f32() }
+fn char_w(t: str, st: vellum.blocks.RunStyle, pt: f32) -> f32 { t.len.to_f32() }
 
 test "hit_lines keeps byte offsets across newlines" {
-    let hl = vellum.hit_lines_mode("ab\n\ncd", 0.0, 1.0, false, char_w)
+    let hl = vellum.layout.hit_lines_mode("ab\n\ncd", 0.0, 1.0, false, char_w)
     assert hl.len() == 3u64
     assert hl[0].start == 0u64 && hl[0].end == 2u64
     assert hl[1].start == 3u64 && hl[1].end == 3u64
@@ -89,13 +89,13 @@ test "hit_lines keeps byte offsets across newlines" {
 }
 
 test "hit_lines gives a trailing newline its own empty line" {
-    let hl = vellum.hit_lines_mode("ab\n", 0.0, 1.0, false, char_w)
+    let hl = vellum.layout.hit_lines_mode("ab\n", 0.0, 1.0, false, char_w)
     assert hl.len() == 2u64
     assert hl[1].start == 3u64 && hl[1].end == 3u64
 }
 
 test "hit_lines soft-wraps inside one hard line without gaps" {
-    let hl = vellum.hit_lines_mode("aa bb\ncc", 3.0, 1.0, false, char_w)
+    let hl = vellum.layout.hit_lines_mode("aa bb\ncc", 3.0, 1.0, false, char_w)
     assert hl.len() == 3u64
     assert hl[0].start == 0u64 && hl[0].end == 3u64
     assert hl[1].start == 3u64 && hl[1].end == 5u64
@@ -103,49 +103,49 @@ test "hit_lines soft-wraps inside one hard line without gaps" {
 }
 
 test "caret_line_of finds the line after newlines" {
-    let hl = vellum.hit_lines_mode("ab\n\ncd", 0.0, 1.0, false, char_w)
-    assert vellum.caret_line_of(hl, 0u64) == 0u64
-    assert vellum.caret_line_of(hl, 2u64) == 0u64
-    assert vellum.caret_line_of(hl, 3u64) == 1u64
-    assert vellum.caret_line_of(hl, 4u64) == 2u64
-    assert vellum.caret_line_of(hl, 6u64) == 2u64
+    let hl = vellum.layout.hit_lines_mode("ab\n\ncd", 0.0, 1.0, false, char_w)
+    assert vellum.layout.caret_line_of(hl, 0u64) == 0u64
+    assert vellum.layout.caret_line_of(hl, 2u64) == 0u64
+    assert vellum.layout.caret_line_of(hl, 3u64) == 1u64
+    assert vellum.layout.caret_line_of(hl, 4u64) == 2u64
+    assert vellum.layout.caret_line_of(hl, 6u64) == 2u64
 }
 
 test "caret_line_of puts a soft-wrap boundary on the next line" {
-    let hl = vellum.hit_lines_mode("aa bb", 3.0, 1.0, false, char_w)
-    assert vellum.caret_line_of(hl, 3u64) == 1u64
+    let hl = vellum.layout.hit_lines_mode("aa bb", 3.0, 1.0, false, char_w)
+    assert vellum.layout.caret_line_of(hl, 3u64) == 1u64
 }
 
 test "drop_lead hides the break lines above a gap caret" {
-    let hl = vellum.drop_lead(vellum.hit_lines_mode("\n\n", 0.0, 1.0, false, char_w), 2u64)
+    let hl = vellum.layout.drop_lead(vellum.layout.hit_lines_mode("\n\n", 0.0, 1.0, false, char_w), 2u64)
     assert hl.len() == 1u64
     assert hl[0].start == 2u64
-    let more = vellum.drop_lead(vellum.hit_lines_mode("\n\n\n", 0.0, 1.0, false, char_w), 3u64)
+    let more = vellum.layout.drop_lead(vellum.layout.hit_lines_mode("\n\n\n", 0.0, 1.0, false, char_w), 3u64)
     assert more.len() == 1u64
-    let early = vellum.drop_lead(vellum.hit_lines_mode("\n\n", 0.0, 1.0, false, char_w), 1u64)
+    let early = vellum.layout.drop_lead(vellum.layout.hit_lines_mode("\n\n", 0.0, 1.0, false, char_w), 1u64)
     assert early.len() == 1u64
 }
 
-fn size_w(t: str, st: vellum.RunStyle, pt: f32) -> f32 { t.len.to_f32() * pt }
+fn size_w(t: str, st: vellum.blocks.RunStyle, pt: f32) -> f32 { t.len.to_f32() * pt }
 
 test "a heading line is taller and measured at heading size" {
-    let hl = vellum.hit_lines_mode("## Hi\nbody", 0.0, 1.0, false, size_w)
+    let hl = vellum.layout.hit_lines_mode("## Hi\nbody", 0.0, 1.0, false, size_w)
     assert hl.len() == 2u64
-    assert hl[0].size == vellum.heading_pt(2u64)
+    assert hl[0].size == vellum.view.heading_pt(2u64)
     assert hl[0].h > hl[1].h
     assert hl[1].y == hl[0].h
-    assert hl[0].w == 5.0 * vellum.heading_pt(2u64)
+    assert hl[0].w == 5.0 * vellum.view.heading_pt(2u64)
 }
 
 test "changing ## to # grows the line at once" {
-    let h2 = vellum.hit_lines_mode("## Hi", 0.0, 1.0, false, size_w)
-    let h1 = vellum.hit_lines_mode("# Hi", 0.0, 1.0, false, size_w)
+    let h2 = vellum.layout.hit_lines_mode("## Hi", 0.0, 1.0, false, size_w)
+    let h1 = vellum.layout.hit_lines_mode("# Hi", 0.0, 1.0, false, size_w)
     assert h1[0].size > h2[0].size
     assert h1[0].h > h2[0].h
 }
 
 test "pieces carry live styles and marker flags" {
-    let hl = vellum.hit_lines_mode("a **b**", 0.0, 1.0, false, char_w)
+    let hl = vellum.layout.hit_lines_mode("a **b**", 0.0, 1.0, false, char_w)
     let p = hl[0].pieces
     assert p.len() == 5u64
     assert p[2].mark && p[2].text == "**"
@@ -153,27 +153,27 @@ test "pieces carry live styles and marker flags" {
 }
 
 test "raw wrapping never drops an overflowing space" {
-    let hl = vellum.hit_lines_mode("aa bb", 2.0, 1.0, false, char_w)
+    let hl = vellum.layout.hit_lines_mode("aa bb", 2.0, 1.0, false, char_w)
     let total: u64 = 0
     for l in hl { total += l.end - l.start }
     assert total == 5u64
 }
 
 test "drop_lead rebases line tops to zero" {
-    let hl = vellum.drop_lead(vellum.hit_lines_mode("\n\nx", 0.0, 1.0, false, char_w), 2u64)
+    let hl = vellum.layout.drop_lead(vellum.layout.hit_lines_mode("\n\nx", 0.0, 1.0, false, char_w), 2u64)
     assert hl[0].y == 0.0
 }
 
 fn line_texts(src: str, max_w: f32, raw: bool) -> str {
-    let runs: Vec<vellum.Run> = []
-    match vellum.parse_blocks(src)[0].node {
-        .Para { runs: rs, .. } => { for r in rs { runs.push(vellum.Run { text: r.text.clone(), style: r.style }) } }
+    let runs: Vec<vellum.blocks.Run> = []
+    match vellum.blocks.parse_blocks(src)[0].node {
+        .Para { runs: rs, .. } => { for r in rs { runs.push(vellum.blocks.Run { text: r.text.clone(), style: r.style }) } }
         _ => ()
     }
-    let pieces = vellum.split_words(runs)
+    let pieces = vellum.layout.split_words(runs)
     for p in mut pieces { p.w = p.text.len.to_f32() }
     let out: Vec<str> = []
-    for line in vellum.layout_lines(move pieces, max_w, raw) {
+    for line in vellum.layout.layout_lines(move pieces, max_w, raw) {
         let t: str = ""
         for p in line { t.push(p.text) }
         out.push(t)

@@ -1,5 +1,5 @@
 /// Find in the document: the matches, the current one, and stepping.
-namespace vellum
+namespace vellum.document
 
 pub struct Find {
     pub query: str = ""
@@ -18,7 +18,7 @@ pub struct Find {
 pub fn Model.open_find(mut m: Model) {
     let (origin, picked) = match m.ed {
         .Some(e) => {
-            let (lo, hi) = vellum.Ed.sel_span(e)
+            let (lo, hi) = vellum.editor.Ed.sel_span(e)
             (e.start + lo, e.text[lo..hi].clone())
         }
         .None => (0u64, "")
@@ -35,7 +35,7 @@ pub fn Model.open_find(mut m: Model) {
 pub fn Model.set_query(mut m: Model, query: str) {
     let .Some(f) = std.mem.replace(mut m.find, .None) else { return }
     f.query = query.clone()
-    f.hits = vellum.find_all(m.text, query)
+    f.hits = find_all(m.text, query)
     f.at = 0u64
     for i in 0..f.hits.len() {
         let (a, _) = f.hits[i]
@@ -45,14 +45,14 @@ pub fn Model.set_query(mut m: Model, query: str) {
         }
     }
     m.find = .Some(move f)
-    vellum.show_hit(mut m)
+    show_hit(mut m)
 }
 
 /// Goes to the next (or previous) match, around the ends of the document.
 pub fn Model.find_step(mut m: Model, forward: bool) {
-    let here = vellum.global_sel(m)
+    let here = global_sel(m)
     let .Some(f) = std.mem.replace(mut m.find, .None) else { return }
-    f.hits = vellum.find_all(m.text, f.query)
+    f.hits = find_all(m.text, f.query)
     let n = f.hits.len()
     if n > 0u64 {
         let same = f.shown is .Some(_) && f.shown == here && f.at < n
@@ -75,7 +75,7 @@ pub fn Model.find_step(mut m: Model, forward: bool) {
         f.origin = a
     }
     m.find = .Some(move f)
-    vellum.show_hit(mut m)
+    show_hit(mut m)
 }
 
 /// Selects the current match and scrolls it into view.
@@ -84,19 +84,11 @@ fn show_hit(mut m: Model) {
     f.shown = .None
     if f.at < f.hits.len() {
         let (a, b) = f.hits[f.at]
-        vellum.select_global(mut m, a, b)
-        f.shown = vellum.global_sel(m)
+        select_global(mut m, a, b)
+        f.shown = global_sel(m)
         m.follow = true
     }
     m.find = .Some(move f)
-}
-
-/// The selection as document offsets (anchor, caret).
-fn global_sel(m: Model) -> Option<(u64, u64)> {
-    match m.ed {
-        .Some(e) => .Some((e.start + e.sel.anchor, e.start + e.sel.caret))
-        .None => .None
-    }
 }
 
 /// "2 of 7", "No matches", or nothing while the query is empty.
@@ -122,7 +114,7 @@ pub fn find_all(text: str, query: str) -> Vec<(u64, u64)> {
             at = a + query.len
             continue
         }
-        let end = vellum.match_end(text, at, query)
+        let end = match_end(text, at, query)
         if end > at {
             out.push((at, end))
             at = end

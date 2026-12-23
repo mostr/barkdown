@@ -5,7 +5,7 @@ namespace vellum.live_tests
 /// Compact dump: per line "L<level>:" then segments as text with a style tag.
 fn dump(text: str) -> str {
     let out: Vec<str> = []
-    for line in vellum.live_lines(text) {
+    for line in vellum.layout.live_lines(text) {
         let parts: Vec<str> = []
         for s in line.segs {
             let tag: str = ""
@@ -83,7 +83,7 @@ test "each hard line is styled on its own" {
 
 test "segments cover every byte of the line" {
     let text = "x **y** [z](w) `q`"
-    let lines = vellum.live_lines(text)
+    let lines = vellum.layout.live_lines(text)
     let at: u64 = 0
     for s in lines[0].segs {
         assert s.start == at
@@ -96,18 +96,18 @@ test "fence lines are markers and code inside is not parsed" {
     assert dump("```\n**x**\n```") == "L0:```/m\nL0:**x**/c\nL0:```/m"
 }
 
-fn editor_h(m: vellum.Model) -> f32 {
-    let w = ui.Scene.open<vellum.Msg>(64, 800.0, 600.0)
+fn editor_h(m: vellum.document.Model) -> f32 {
+    let w = ui.Scene.open<vellum.view.Msg>(64, 800.0, 600.0)
     let sh = ui.FakeShell {}
-    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
-    match w.rect_of(vellum.block_id(0u64).child("ed")) {
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.view.draw)
+    match w.rect_of(vellum.view.block_id(0u64).child("ed")) {
         .Some(r) => r.h
         .None => 0.0
     }
 }
 
 test "typing ## sizes the edited line up at once, # sizes it further" {
-    let m = vellum.Model.new("Hi")
+    let m = vellum.document.Model.new("Hi")
     assert m.focus_block(0u64, 0u64)
     let body = editor_h(m)
     assert m.type_text("## ")

@@ -1,0 +1,31 @@
+/// Table column widths.
+namespace vellum.layout
+
+/// Fits columns of `natural` widths into `avail`: unchanged when they fit,
+/// else narrow columns keep their width and wide ones share the rest.
+pub fn column_widths(natural: Vec<f32>, avail: f32) -> Vec<f32> {
+    let n = natural.len()
+    let total: f32 = 0.0
+    for w in natural { total += w }
+    if total <= avail || n == 0u64 { return natural.clone() }
+    let out: Vec<f32> = []
+    for w in natural { out.push(w) }
+    let done: Vec<bool> = []
+    for _ in 0..n { done.push(false) }
+    let remaining = avail
+    let left = n
+    // Water-filling: settle the narrowest unsettled column each round.
+    while left > 0u64 {
+        let pick = n
+        for i in 0..n {
+            if !done[i] && (pick == n || natural[i] < natural[pick]) { pick = i }
+        }
+        let share = remaining / left.to_f32()
+        let w = if natural[pick] < share { natural[pick] } else { share }
+        out[pick] = w
+        done[pick] = true
+        remaining -= w
+        left -= 1u64
+    }
+    out
+}

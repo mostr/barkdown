@@ -2,7 +2,7 @@
 // host events posted into a headless window, exactly like the app loop.
 namespace vellum.runner_probe_tests
 
-fn pump_turn(move r: ui.app.Runner<ui.app.Main, vellum.Msg>, move m: vellum.Model, draw: |vellum.Model, mut ui.View<vellum.Msg>| -> (), on_fn: |mut vellum.Model, move vellum.Msg, mut ui.Cmds<vellum.Msg>| -> ()) -> (ui.app.Runner<ui.app.Main, vellum.Msg>, vellum.Model) needs { ui.WindowHost } {
+fn pump_turn(move r: ui.app.Runner<ui.app.Main, vellum.view.Msg>, move m: vellum.document.Model, draw: |vellum.document.Model, mut ui.View<vellum.view.Msg>| -> (), on_fn: |mut vellum.document.Model, move vellum.view.Msg, mut ui.Cmds<vellum.view.Msg>| -> ()) -> (ui.app.Runner<ui.app.Main, vellum.view.Msg>, vellum.document.Model) needs { ui.WindowHost } {
     // One full turn, mirroring vellum.run's loop.
     let pump = r.begin_pre_shell()
     loop {
@@ -44,8 +44,8 @@ fn pump_turn(move r: ui.app.Runner<ui.app.Main, vellum.Msg>, move m: vellum.Mode
 
 test "click and enter through the real runner route" {
     provide { ui.WindowHost } {
-    let r = ui.app.Runner.open_headless<ui.app.Main, vellum.Msg>()
-    let m = vellum.Model.new("- first")
+    let r = ui.app.Runner.open_headless<ui.app.Main, vellum.view.Msg>()
+    let m = vellum.document.Model.new("- first")
 
     r.sh.clear()
     r.sh.window_with(ui.app.MAIN, "probe", ui.app.WindowSpec.standard(800.0, 600.0))
@@ -89,15 +89,15 @@ test "click and enter through the real runner route" {
     }
 }
 
-fn runner_probe_on(mut s: vellum.Model, move msg: vellum.Msg, mut cmds: ui.Cmds<vellum.Msg>) {
-    vellum.on(mut s, move msg, mut cmds)
+fn runner_probe_on(mut s: vellum.document.Model, move msg: vellum.view.Msg, mut cmds: ui.Cmds<vellum.view.Msg>) {
+    vellum.app.on(mut s, move msg, mut cmds)
 }
 
-fn runner_probe_draw(s: vellum.Model, mut v: ui.View<vellum.Msg>) {
-    vellum.draw(s, mut v)
+fn runner_probe_draw(s: vellum.document.Model, mut v: ui.View<vellum.view.Msg>) {
+    vellum.view.draw(s, mut v)
 }
 
-fn post_key(mut r: ui.app.Runner<ui.app.Main, vellum.Msg>, a: i32, b: i32) needs { ui.WindowHost } {
+fn post_key(mut r: ui.app.Runner<ui.app.Main, vellum.view.Msg>, a: i32, b: i32) needs { ui.WindowHost } {
     match r.find_slot(ui.app.MAIN) {
         .Some(slot) => {
             let leased = r.take_slot(slot)
@@ -112,8 +112,8 @@ fn post_key(mut r: ui.app.Runner<ui.app.Main, vellum.Msg>, a: i32, b: i32) needs
 
 test "typing keeps working after an edit splits the block" {
     provide { ui.WindowHost } {
-    let r = ui.app.Runner.open_headless<ui.app.Main, vellum.Msg>()
-    let m = vellum.Model.new("para")
+    let r = ui.app.Runner.open_headless<ui.app.Main, vellum.view.Msg>()
+    let m = vellum.document.Model.new("para")
 
     r.sh.clear()
     r.sh.window_with(ui.app.MAIN, "probe", ui.app.WindowSpec.standard(800.0, 600.0))

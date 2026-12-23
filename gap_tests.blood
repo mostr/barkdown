@@ -2,11 +2,11 @@
 // waits in a gap editor; clicking below the text opens one at the end.
 namespace vellum.gap_tests
 
-fn enter(mut m: vellum.Model) {
+fn enter(mut m: vellum.document.Model) {
     let _ = m.key(.Enter, ui.Mods {})
 }
 
-fn is_gap(m: vellum.Model) -> bool {
+fn is_gap(m: vellum.document.Model) -> bool {
     match m.ed {
         .Some(e) => e.gap
         .None => false
@@ -14,7 +14,7 @@ fn is_gap(m: vellum.Model) -> bool {
 }
 
 test "Enter at the end of a paragraph opens a gap after it" {
-    let m = vellum.Model.new("Hello")
+    let m = vellum.document.Model.new("Hello")
     assert m.focus_block(0u64, 5u64)
     enter(mut m)
     assert m.text == "Hello\n\n"
@@ -27,7 +27,7 @@ test "Enter at the end of a paragraph opens a gap after it" {
 }
 
 test "typing in the gap starts a new paragraph" {
-    let m = vellum.Model.new("Hello")
+    let m = vellum.document.Model.new("Hello")
     assert m.focus_block(0u64, 5u64)
     enter(mut m)
     assert m.type_text("x")
@@ -41,7 +41,7 @@ test "typing in the gap starts a new paragraph" {
 }
 
 test "Enter at the end of a heading opens a gap" {
-    let m = vellum.Model.new("# Title")
+    let m = vellum.document.Model.new("# Title")
     assert m.focus_block(0u64, 7u64)
     enter(mut m)
     assert is_gap(m)
@@ -50,7 +50,7 @@ test "Enter at the end of a heading opens a gap" {
 }
 
 test "Enter between two blocks makes room for a new paragraph" {
-    let m = vellum.Model.new("one\n\ntwo")
+    let m = vellum.document.Model.new("one\n\ntwo")
     assert m.focus_block(0u64, 3u64)
     enter(mut m)
     assert is_gap(m)
@@ -60,7 +60,7 @@ test "Enter between two blocks makes room for a new paragraph" {
 }
 
 test "Enter mid-paragraph splits it and edits the second half" {
-    let m = vellum.Model.new("abcd")
+    let m = vellum.document.Model.new("abcd")
     assert m.focus_block(0u64, 2u64)
     enter(mut m)
     assert m.text == "ab\n\ncd"
@@ -76,7 +76,7 @@ test "Enter mid-paragraph splits it and edits the second half" {
 }
 
 test "Enter in the gap is a no-op and stays in the gap" {
-    let m = vellum.Model.new("Hello")
+    let m = vellum.document.Model.new("Hello")
     assert m.focus_block(0u64, 5u64)
     enter(mut m)
     enter(mut m)
@@ -87,7 +87,7 @@ test "Enter in the gap is a no-op and stays in the gap" {
 }
 
 test "Backspace in a fresh gap returns to the paragraph end" {
-    let m = vellum.Model.new("Hello")
+    let m = vellum.document.Model.new("Hello")
     assert m.focus_block(0u64, 5u64)
     enter(mut m)
     let _ = m.key(.Backspace, ui.Mods {})
@@ -99,7 +99,7 @@ test "Backspace in a fresh gap returns to the paragraph end" {
 }
 
 test "Enter in a list item still continues the list" {
-    let m = vellum.Model.new("- a")
+    let m = vellum.document.Model.new("- a")
     assert m.focus_block(0u64, 3u64)
     enter(mut m)
     assert m.text == "- a\n- "
@@ -107,7 +107,7 @@ test "Enter in a list item still continues the list" {
 }
 
 test "Enter in a code block inserts a plain newline" {
-    let m = vellum.Model.new("```\nx\n```")
+    let m = vellum.document.Model.new("```\nx\n```")
     assert m.focus_block(0u64, 5u64)
     enter(mut m)
     assert m.text == "```\nx\n\n```"
@@ -115,7 +115,7 @@ test "Enter in a code block inserts a plain newline" {
 }
 
 test "Shift+Enter keeps a soft line break inside the paragraph" {
-    let m = vellum.Model.new("ab")
+    let m = vellum.document.Model.new("ab")
     assert m.focus_block(0u64, 1u64)
     let _ = m.key(.Enter, ui.Mods { shift: true })
     assert m.text == "a\nb"
@@ -123,7 +123,7 @@ test "Shift+Enter keeps a soft line break inside the paragraph" {
 }
 
 test "focus_end opens a gap after the last block without editing" {
-    let m = vellum.Model.new("one\n\ntwo")
+    let m = vellum.document.Model.new("one\n\ntwo")
     m.focus_end()
     assert is_gap(m)
     assert m.text == "one\n\ntwo"
@@ -133,40 +133,40 @@ test "focus_end opens a gap after the last block without editing" {
 }
 
 test "focus_end on an empty document focuses the virtual block" {
-    let m = vellum.Model.new("")
+    let m = vellum.document.Model.new("")
     m.focus_end()
     assert m.type_text("a")
     assert m.text == "a"
 }
 
 test "clicking the same block while in its gap refocuses the block" {
-    let m = vellum.Model.new("Hello")
+    let m = vellum.document.Model.new("Hello")
     assert m.focus_block(0u64, 5u64)
     enter(mut m)
-    let w = ui.Cmds.new<vellum.Msg>()
-    vellum.on(mut m, vellum.Msg.Focus { block: 0u64, at: 2u64 }, mut w)
+    let w = ui.Cmds.new<vellum.view.Msg>()
+    vellum.app.on(mut m, vellum.view.Msg.Focus { block: 0u64, at: 2u64 }, mut w)
     assert !is_gap(m)
     assert m.type_text("!")
     assert m.text == "He!llo\n\n"
 }
 
-fn on_cmd(mut s: vellum.Model, move msg: vellum.Msg, move cmds: ui.Cmds<vellum.Msg>) -> ui.Cmds<vellum.Msg> {
-    vellum.on(mut s, move msg, mut cmds)
+fn on_cmd(mut s: vellum.document.Model, move msg: vellum.view.Msg, move cmds: ui.Cmds<vellum.view.Msg>) -> ui.Cmds<vellum.view.Msg> {
+    vellum.app.on(mut s, move msg, mut cmds)
     move cmds
 }
 
 test "clicking the empty space below the text opens a line at the end" {
-    let m = vellum.Model.new("one\n\ntwo")
-    let w = ui.Scene.open<vellum.Msg>(64, 800.0, 600.0)
+    let m = vellum.document.Model.new("one\n\ntwo")
+    let w = ui.Scene.open<vellum.view.Msg>(64, 800.0, 600.0)
     let sh = ui.FakeShell {}
-    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.view.draw)
     let .Some(rect) = w.rect_of(ui.key("root").child("scroll").child("tail")) else {
         assert false
         return
     }
-    w.input_with(mut m, ui.Input.Down { x: rect.x + 50.0, y: rect.y + 20.0 }, vellum.draw, on_cmd)
-    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
+    w.input_with(mut m, ui.Input.Down { x: rect.x + 50.0, y: rect.y + 20.0 }, vellum.view.draw, on_cmd)
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.view.draw)
     assert is_gap(m)
-    w.input_with(mut m, ui.Input.Key { key: .Char { ch: '3' } }, vellum.draw, on_cmd)
+    w.input_with(mut m, ui.Input.Key { key: .Char { ch: '3' } }, vellum.view.draw, on_cmd)
     assert m.text == "one\n\ntwo\n\n3"
 }

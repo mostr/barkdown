@@ -1,0 +1,159 @@
+/// Enter and Tab in lists, quotes and code.
+namespace vellum.editor
+
+/// Enter: continue list markers (keeping indent and task state), exit an empty
+/// item, or insert a plain newline.
+fn enter_key(mut ed: Ed) -> bool {
+    let text = ed.text
+    let caret = ed.sel.caret
+    let ls = vellum.source.line_start_of(text, caret)
+    let le = vellum.source.line_end_of(text, caret)
+    let line = text[ls..le]
+    if ed.code {
+        // Code has no Markdown markers; the new line keeps the indentation.
+        let k = ls
+        while k < caret && (text.byte(k) == ' ' || text.byte(k) == '\t') { k += 1u64 }
+        return Ed.type_text(mut ed, "\n${text[ls..k]}")
+    }
+    let quote = vellum.source.quote_prefix(line)
+    if vellum.source.line_is_empty_item(line) || (quote.len > 0u64 && line.trim() == quote.trim()) {
+        // An empty nested item steps out one level first.
+        if quote.len == 0u64 && line.starts_with(" ") { return shift_lines(mut ed, false) }
+        // An empty item or quote line ends the list or quote: drop it (and
+        // the bare `>` paragraph break above it) and leave a blank line, so
+        // what follows is a separate paragraph.
+        let from = ls
+        if quote.len > 0u64 && ls > 0u64 {
+            let ps = vellum.source.line_start_of(text, ls - 1u64)
+            if text[ps..ls - 1u64].trim() == quote.trim() { from = ps }
+        }
+        if !del_range(mut ed, from, le) { return false }
+        // The caret stays where the item was; items after it become their own list.
+        let _ = Ed.type_text(mut ed, if from < ed.text.len { "\n\n" } else { "\n" })
+        Ed.set_caret(mut ed, from + 1u64, false)
+        return true
+    }
+    if quote.len > 0u64 && vellum.source.list_marker(vellum.source.unquoted(line)) is .None {
+        // A new quoted paragraph: a bare `>` line, then the marker again.
+        return Ed.type_text(mut ed, "\n${quote.trim()}\n${quote}")
+    }
+    match vellum.source.list_marker(line) {
+        .None => Ed.type_text(mut ed, "\n"),
+        .Some(marker) => {
+            let (lo, hi) = Ed.sel_span(ed)
+            let own = vellum.source.marker_len(text, ls, le)
+            if lo == hi && caret <= ls + own {
+                // Enter before an item's text opens an empty item above it.
+                ed.sel = ui.doc.Selection { anchor: ls, caret: ls }
+                let _ = Ed.type_text(mut ed, "${text[ls..ls + own]}\n")
+                renumber_after(mut ed, ls)
+                Ed.set_caret(mut ed, caret + own + 1u64, false)
+                return true
+            }
+            let done = Ed.type_text(mut ed, "\n${marker}")
+            renumber_after(mut ed, ed.sel.caret)
+            done
+        }
+    }
+}
+
+/// Bumps the numbers that follow the ordered item on `at`'s line, while they
+/// clash with it: a new "2." turns the old "2. 3." into "3. 4.". Lists that
+/// do not count up (all "1.") are left alone.
+fn renumber_after(mut ed: Ed, at: u64) {
+    let text = ed.text
+    let ls = vellum.source.line_start_of(text, at)
+    let .Some((indent, num, _)) = vellum.source.ordered_at(text, ls) else { return }
+    let out = text[0..vellum.source.line_end_of(text, ls)].clone()
+    let expect = num
+    let i = out.len
+    let changed: bool = false
+    while i < text.len {
+        let a = i + 1u64
+        let b = vellum.source.line_end_of(text, a)
+        let kept = text[a..b].clone()
+        match vellum.source.ordered_at(text, a) {
+            .Some((ind, k, digits)) => {
+                if ind == indent {
+                    if k != expect { break }
+                    kept = "${text[a..a + ind]}${k + 1u64}${text[a + ind + digits..b]}"
+                    expect += 1u64
+                    changed = true
+                } else if ind < indent { break }
+            }
+            .None => {
+                let lead: u64 = 0
+                while a + lead < b && text.byte(a + lead) == ' ' { lead += 1u64 }
+                // Deeper lines and blank lines belong to the list; others end it.
+                if a + lead < b && lead <= indent { break }
+            }
+        }
+        out.push("\n")
+        out.push(kept)
+        i = b
+    }
+    if !changed { return }
+    out.push(text[i..])
+    ed.text = out
+}
+
+/// Indents or outdents every line the selection touches (or the caret's line),
+/// keeping the selection on the same text. A last line it only reaches the
+/// start of does not count. One undoable edit.
+fn shift_lines(mut ed: Ed, right: bool) -> bool {
+    let text = ed.text
+    let (lo, hi) = Ed.sel_span(ed)
+    let last = if hi > lo && text.byte(hi - 1u64) == '\n' { hi - 1u64 } else { hi }
+    let at = vellum.source.line_start_of(text, lo)
+    let out = text[0..at].clone()
+    let anchor = ed.sel.anchor
+    let caret = ed.sel.caret
+    while at <= last {
+        let end = vellum.source.line_end_of(text, at)
+        // Where this line starts now: earlier lines already moved it.
+        let ls = out.len
+        let k: u64 = 0
+        if right {
+            if end > at {
+                out.push("    ")
+                if anchor > ls { anchor += 4u64 }
+                if caret > ls { caret += 4u64 }
+            }
+        } else {
+            while k < 4u64 && at + k < end && text.byte(at + k) == ' ' { k += 1u64 }
+            anchor = shift_left(anchor, ls, k)
+            caret = shift_left(caret, ls, k)
+        }
+        out.push(text[at + k..end])
+        at = end + 1u64
+        if at > text.len { break }
+        out.push("\n")
+    }
+    if at <= text.len { out.push(text[at..]) }
+    if out == ed.text { return false }
+    snap(mut ed)
+    ed.text = out
+    ed.sel = ui.doc.Selection { anchor, caret }
+    true
+}
+
+fn tab_key(mut ed: Ed) -> bool {
+    let (lo, hi) = Ed.sel_span(ed)
+    if ed.text[lo..hi].contains("\n") { return shift_lines(mut ed, true) }
+    let ls = vellum.source.line_start_of(ed.text, ed.sel.caret)
+    let le = vellum.source.line_end_of(ed.text, ed.sel.caret)
+    let line = ed.text[ls..le]
+    // A list item nests as a whole, wherever the caret is on it.
+    let item = vellum.source.list_marker(line) is .Some(_) || vellum.source.line_is_empty_item(line)
+    if ed.sel.caret == ls || item { return indent_line(mut ed, ls) }
+    Ed.type_text(mut ed, "    ")
+}
+
+/// Where offset `at` lands after `n` bytes are removed at `from`.
+fn shift_left(at: u64, from: u64, n: u64) -> u64 {
+    if at >= from + n { at - n } else if at > from { from } else { at }
+}
+
+fn indent_line(mut ed: Ed, ls: u64) -> bool {
+    insert_at(mut ed, ls, "    ")
+}

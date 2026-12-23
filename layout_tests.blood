@@ -2,90 +2,90 @@
 // switches, and kept clear of the window's title-bar buttons.
 namespace vellum.layout_tests
 
-fn blocks_rect(m: vellum.Model, w: f32) -> ui.Rect {
-    let scene = ui.Scene.open<vellum.Msg>(64, w, 700.0)
+fn blocks_rect(m: vellum.document.Model, w: f32) -> ui.Rect {
+    let scene = ui.Scene.open<vellum.view.Msg>(64, w, 700.0)
     let sh = ui.FakeShell {}
-    let _ = scene.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
+    let _ = scene.step_with(m, mut sh, ui.OutlineText {}, vellum.view.draw)
     scene.rect_of(ui.key("root").child("scroll").child("blocks")) ?? ui.Rect.new(0.0, 0.0, 0.0, 0.0)
 }
 
 test "the narrow column is centered in a wide window" {
-    let m = vellum.Model.new("hello")
-    m.measure = vellum.Measure.Narrow
+    let m = vellum.document.Model.new("hello")
+    m.measure = vellum.view.Measure.Narrow
     let r = blocks_rect(m, 1400.0)
-    assert r.w == vellum.measure_w(vellum.Measure.Narrow, 1400.0)
+    assert r.w == vellum.view.measure_w(vellum.view.Measure.Narrow, 1400.0)
     let left = r.x
     let right = 1400.0 - (r.x + r.w)
     assert left - right < 2.0 && right - left < 2.0
 }
 
 test "wide is wider than narrow and full fills the window" {
-    let narrow = vellum.measure_w(vellum.Measure.Narrow, 1400.0)
-    let wide = vellum.measure_w(vellum.Measure.Wide, 1400.0)
-    let full = vellum.measure_w(vellum.Measure.Full, 1400.0)
+    let narrow = vellum.view.measure_w(vellum.view.Measure.Narrow, 1400.0)
+    let wide = vellum.view.measure_w(vellum.view.Measure.Wide, 1400.0)
+    let full = vellum.view.measure_w(vellum.view.Measure.Full, 1400.0)
     assert wide > narrow
     assert full > wide
     assert full <= 1400.0
 }
 
 test "a small window never exceeds its own width" {
-    assert vellum.measure_w(vellum.Measure.Wide, 500.0) < 500.0
+    assert vellum.view.measure_w(vellum.view.Measure.Wide, 500.0) < 500.0
 }
 
 test "the footer toggle cycles auto, narrow, wide, full" {
-    let m = vellum.Model.new("x")
-    assert m.measure == vellum.Measure.Auto
-    let c = ui.Cmds.new<vellum.Msg>()
-    vellum.on(mut m, vellum.Msg.CycleMeasure, mut c)
-    assert m.measure == vellum.Measure.Narrow
-    vellum.on(mut m, vellum.Msg.CycleMeasure, mut c)
-    assert m.measure == vellum.Measure.Wide
-    vellum.on(mut m, vellum.Msg.CycleMeasure, mut c)
-    assert m.measure == vellum.Measure.Full
-    vellum.on(mut m, vellum.Msg.CycleMeasure, mut c)
-    assert m.measure == vellum.Measure.Auto
+    let m = vellum.document.Model.new("x")
+    assert m.measure == vellum.view.Measure.Auto
+    let c = ui.Cmds.new<vellum.view.Msg>()
+    vellum.app.on(mut m, vellum.view.Msg.CycleMeasure, mut c)
+    assert m.measure == vellum.view.Measure.Narrow
+    vellum.app.on(mut m, vellum.view.Msg.CycleMeasure, mut c)
+    assert m.measure == vellum.view.Measure.Wide
+    vellum.app.on(mut m, vellum.view.Msg.CycleMeasure, mut c)
+    assert m.measure == vellum.view.Measure.Full
+    vellum.app.on(mut m, vellum.view.Msg.CycleMeasure, mut c)
+    assert m.measure == vellum.view.Measure.Auto
 }
 
 test "the full measure lays the column out wider" {
-    let m = vellum.Model.new("hello")
-    m.measure = vellum.Measure.Full
+    let m = vellum.document.Model.new("hello")
+    m.measure = vellum.view.Measure.Full
     let r = blocks_rect(m, 1400.0)
-    assert r.w == vellum.measure_w(vellum.Measure.Full, 1400.0)
+    assert r.w == vellum.view.measure_w(vellum.view.Measure.Full, 1400.0)
 }
 
 test "scrolled text stays below the title-bar buttons" {
-    let m = vellum.Model.new("hello")
-    let scene = ui.Scene.open<vellum.Msg>(64, 800.0, 600.0)
+    let m = vellum.document.Model.new("hello")
+    let scene = ui.Scene.open<vellum.view.Msg>(64, 800.0, 600.0)
     let sh = ui.FakeShell {}
-    let _ = scene.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
+    let _ = scene.step_with(m, mut sh, ui.OutlineText {}, vellum.view.draw)
     let .Some(r) = scene.rect_of(ui.key("root").child("scroll")) else { assert false; return }
     assert r.y >= 28.0
 }
 
 test "the footer has zoom out, the zoom level, and zoom in" {
-    let m = vellum.Model.new("x")
+    let m = vellum.document.Model.new("x")
     m.scale = 1.15
-    let scene = ui.Scene.open<vellum.Msg>(64, 800.0, 600.0)
+    let scene = ui.Scene.open<vellum.view.Msg>(64, 800.0, 600.0)
     let sh = ui.FakeShell {}
-    let _ = scene.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
+    let _ = scene.step_with(m, mut sh, ui.OutlineText {}, vellum.view.draw)
     let foot = ui.key("root").child("footer")
     assert scene.rect_of(foot.child("zoom_out")) is .Some(_)
     assert scene.rect_of(foot.child("zoom")) is .Some(_)
     assert scene.rect_of(foot.child("zoom_in")) is .Some(_)
-    assert vellum.zoom_label(m.scale) == "115%"
+    assert vellum.view.zoom_label(m.scale) == "115%"
 }
 
 test "auto picks the reading width in a laptop-sized window" {
-    assert vellum.measure_w(vellum.Measure.Auto, 820.0) == vellum.measure_w(vellum.Measure.Narrow, 820.0)
+    assert vellum.view.measure_w(vellum.view.Measure.Auto, 820.0) == vellum.view.measure_w(vellum.view.Measure.Narrow, 820.0)
 }
 
 test "auto grows the column in a wide window but keeps margins" {
-    let w = vellum.measure_w(vellum.Measure.Auto, 1600.0)
-    assert w > vellum.measure_w(vellum.Measure.Narrow, 1600.0)
-    assert w < vellum.measure_w(vellum.Measure.Full, 1600.0)
+    let w = vellum.view.measure_w(vellum.view.Measure.Auto, 1600.0)
+    assert w > vellum.view.measure_w(vellum.view.Measure.Narrow, 1600.0)
+    assert w < vellum.view.measure_w(vellum.view.Measure.Full, 1600.0)
 }
 
 test "auto on a panoramic window is at least the wide measure" {
-    assert vellum.measure_w(vellum.Measure.Auto, 3440.0) >= vellum.measure_w(vellum.Measure.Wide, 3440.0)
-    assert vellum.measure_w(vellum.Measure.Auto, 3440.0) < 3000.0
+    assert vellum.view.measure_w(vellum.view.Measure.Auto, 3440.0) >= vellum.view.measure_w(vellum.view.Measure.Wide, 3440.0)
+    assert vellum.view.measure_w(vellum.view.Measure.Auto, 3440.0) < 3000.0
 }

@@ -7,22 +7,22 @@ fn write(path: str, text: str) needs { std.sys.Fs } {
 }
 fn read(path: str) -> str needs { std.sys.Fs } { std.sys.Fs.read_text(path) ?? "unreadable" }
 
-fn opened(path: str, text: str) -> vellum.Model needs { std.sys.Fs } {
+fn opened(path: str, text: str) -> vellum.document.Model needs { std.sys.Fs } {
     write(path, text)
-    let m = vellum.Model.new("")
+    let m = vellum.document.Model.new("")
     try {
-        let loaded = vellum.load_file(path)?
+        let loaded = vellum.document.load_file(path)?
         m.adopt(loaded)
     } catch { std.sys.IoError { .. } => (), std.Malformed { .. } => () }
     m
 }
-fn edit(mut m: vellum.Model, text: str) {
+fn edit(mut m: vellum.document.Model, text: str) {
     let _ = m.focus_block(0u64, 0u64)
     let _ = m.type_text(text)
 }
-fn drain(mut m: vellum.Model, req: vellum.FileReq) needs { std.sys.Fs, ui.desktop.Host } {
+fn drain(mut m: vellum.document.Model, req: vellum.document.FileReq) needs { std.sys.Fs, ui.desktop.Host } {
     m.file_request = .Some(req)
-    let _ = vellum.drain_files(mut m)
+    let _ = vellum.app.drain_files(mut m)
 }
 
 test "a save never overwrites what another program wrote" {
@@ -78,11 +78,11 @@ test "an unedited document follows the file" {
         let m = opened("/a.md", "one\n\ntwo")
         let _ = m.focus_block(1u64, 1u64)
         write("/a.md", "one\n\ntwo\n\nthree")
-        assert vellum.check_disk(mut m)
+        assert vellum.document.check_disk(mut m)
         assert m.text == "one\n\ntwo\n\nthree"
         assert !m.dirty && !m.conflict
         assert m.focus == .Some(1u64)
-        assert !vellum.check_disk(mut m)
+        assert !vellum.document.check_disk(mut m)
     }
 }
 test "an edited document is told about the change before it saves" {
@@ -90,12 +90,12 @@ test "an edited document is told about the change before it saves" {
         let m = opened("/a.md", "one")
         edit(mut m, "my ")
         write("/a.md", "two")
-        assert vellum.check_disk(mut m)
+        assert vellum.document.check_disk(mut m)
         assert m.conflict
         assert m.text == "my one"
         // The other program took its change back: nothing to decide any more.
         write("/a.md", "one")
-        assert vellum.check_disk(mut m)
+        assert vellum.document.check_disk(mut m)
         assert !m.conflict
     }
 }
@@ -113,7 +113,7 @@ test "a deleted file is written again" {
         let m = opened("/a.md", "one")
         edit(mut m, "my ")
         try { std.sys.Fs.remove("/a.md")? } catch { std.sys.IoError { .. } => () }
-        assert !vellum.check_disk(mut m)
+        assert !vellum.document.check_disk(mut m)
         drain(mut m, .Save)
         assert read("/a.md") == "my one"
     }
@@ -150,25 +150,25 @@ test "quitting in a conflict offers another file and leaves theirs alone" {
         let m = opened("/a.md", "one")
         edit(mut m, "my ")
         write("/a.md", "theirs")
-        vellum.save_on_exit(mut m)
+        vellum.app.save_on_exit(mut m)
         assert read("/a.md") == "theirs"
         assert read("/mine.md") == "my one"
     }
 }
 test "the conflict bar offers both versions and its buttons work" {
-    let m = vellum.Model.new("text")
+    let m = vellum.document.Model.new("text")
     m.conflict = true
-    let w = ui.Scene.open<vellum.Msg>(64, 800.0, 600.0)
+    let w = ui.Scene.open<vellum.view.Msg>(64, 800.0, 600.0)
     let sh = ui.FakeShell {}
-    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.view.draw)
     let bar = ui.key("root").child("conflict")
     let .Some(r) = w.rect_of(bar.child("theirs")) else { assert false; return }
-    w.input_with(mut m, ui.Input.Down { x: r.x + 3.0, y: r.y + r.h / 2.0 }, vellum.draw, vellum.on_cmd)
-    w.input_with(mut m, ui.Input.Up { x: r.x + 3.0, y: r.y + r.h / 2.0 }, vellum.draw, vellum.on_cmd)
-    assert m.file_request == .Some(vellum.FileReq.LoadTheirs)
+    w.input_with(mut m, ui.Input.Down { x: r.x + 3.0, y: r.y + r.h / 2.0 }, vellum.view.draw, vellum.app.on_cmd)
+    w.input_with(mut m, ui.Input.Up { x: r.x + 3.0, y: r.y + r.h / 2.0 }, vellum.view.draw, vellum.app.on_cmd)
+    assert m.file_request == .Some(vellum.document.FileReq.LoadTheirs)
     assert w.rect_of(bar.child("mine")) is .Some(_)
 }
-fn undo(mut m: vellum.Model, back: bool) { let _ = m.key(.Char { ch: 'z' }, ui.Mods { cmd: true, shift: !back }) }
+fn undo(mut m: vellum.document.Model, back: bool) { let _ = m.key(.Char { ch: 'z' }, ui.Mods { cmd: true, shift: !back }) }
 
 test "undoing a reload never overwrites the other program's text by itself" {
     provide { std.sys.MemFs, ui.desktop.Host.Memory } {
@@ -176,11 +176,11 @@ test "undoing a reload never overwrites the other program's text by itself" {
         edit(mut m, "x")
         drain(mut m, .Save)
         write("/a.md", "theirs")
-        assert vellum.check_disk(mut m)
+        assert vellum.document.check_disk(mut m)
         undo(mut m, true)
         assert m.text == "xone"
         assert m.conflict
-        let _ = vellum.check_disk(mut m)
+        let _ = vellum.document.check_disk(mut m)
         assert m.conflict
         drain(mut m, .Save)
         assert read("/a.md") == "theirs"
@@ -201,12 +201,12 @@ test "redoing a reload settles it" {
     provide { std.sys.MemFs, ui.desktop.Host.Memory } {
         let m = opened("/a.md", "one")
         write("/a.md", "theirs")
-        assert vellum.check_disk(mut m)
+        assert vellum.document.check_disk(mut m)
         undo(mut m, true)
         assert m.text == "one" && m.conflict
         undo(mut m, false)
         assert m.text == "theirs"
-        let _ = vellum.check_disk(mut m)
+        let _ = vellum.document.check_disk(mut m)
         assert !m.conflict
     }
 }
@@ -214,13 +214,13 @@ test "undo across a reload brings the line ends back too" {
     provide { std.sys.MemFs, ui.desktop.Host.Memory } {
         let m = opened("/a.md", "a\r\nb")
         write("/a.md", "a\nb\nc")
-        assert vellum.check_disk(mut m)
+        assert vellum.document.check_disk(mut m)
         undo(mut m, true)
         drain(mut m, .KeepMine)
         assert read("/a.md") == "a\r\nb"
         let n = opened("/b.md", "a\r\nb\nc")
         write("/b.md", "a\r\nb\r\nc")
-        assert vellum.check_disk(mut n)
+        assert vellum.document.check_disk(mut n)
         undo(mut n, true)
         drain(mut n, .KeepMine)
         assert read("/b.md") == "a\r\nb\nc"

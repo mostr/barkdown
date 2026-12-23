@@ -1,0 +1,206 @@
+/// Moving the caret and the selection across blocks.
+namespace vellum.document
+
+pub fn Model.set_caret(mut m: Model, at: u64, extend: bool) {
+    let .Some(ed) = std.mem.replace(mut m.ed, .None) else { return }
+    vellum.editor.Ed.set_caret(mut ed, at, extend)
+    m.ed = .Some(move ed)
+}
+
+/// Left at an editor's start and Right at its end go on into the neighbour
+/// block, like in any text editor. True when the caret moved that way.
+fn cross_edge(mut m: Model, key: ui.KeyIn, mods: ui.Mods) -> bool {
+    let ui.EditKey.Move { unit, right, extend } = ui.edit_key(key, mods) else { return false }
+    if extend || unit is .Line { return false }
+    let .Some(e) = m.ed else { return false }
+    if e.sel.anchor != e.sel.caret || m.blocks.len() == 0u64 { return false }
+    if right {
+        if !e.gap && e.sel.caret < e.text.len { return false }
+        let next = e.block + e.span + 1u64
+        next < m.blocks.len() && m.focus_block(next, 0u64)
+    } else {
+        if !e.gap && e.sel.caret > 0u64 { return false }
+        if !e.gap && e.block == 0u64 { return false }
+        let prev = if e.gap { e.block } else { e.block - 1u64 }
+        m.focus_block(prev, entry_end(m, prev))
+    }
+}
+
+/// Cmd+Up / Cmd+Down: the start or end of the document, selecting on the way
+/// with `extend`.
+fn go_edge(mut m: Model, down: bool, extend: bool) {
+    if m.blocks.len() == 0u64 { return }
+    let last = m.blocks.len() - 1u64
+    if extend {
+        let (anchor, _) = global_sel(m) ?? (0u64, 0u64)
+        let (_, end) = edit_range(m, last)
+        select_global(mut m, anchor, if down { end } else { 0u64 })
+    } else if down {
+        let _ = m.focus_block(last, entry_end(m, last))
+    } else {
+        let _ = m.focus_block(0u64, 0u64)
+    }
+}
+
+/// Selects the document range between `anchor` and `caret`, in one editor
+/// over every block it touches.
+fn select_global(mut m: Model, anchor: u64, caret: u64) {
+    if m.blocks.len() == 0u64 { return }
+    let (lo, hi) = if anchor < caret { (anchor, caret) } else { (caret, anchor) }
+    let first = block_at(m.blocks, lo)
+    let last = block_at(m.blocks, hi)
+    // Ending exactly where a block starts does not reach into it.
+    if last > first && m.blocks[last].start == hi { last -= 1u64 }
+    let (a, b) = if first == last { edit_range(m, first) } else { (m.blocks[first].start, content_end(m, last)) }
+    let e = vellum.editor.Ed.new(first, a, m.text[a..b].clone(), 0u64)
+    let ed = vellum.editor.Ed { span: last - first, code: first == last && closed_fence(m, first), ..e }
+    vellum.editor.Ed.set_caret(mut ed, std.num.clamp(anchor, a, b) - a, false)
+    vellum.editor.Ed.set_caret(mut ed, std.num.clamp(caret, a, b) - a, true)
+    m.ed = .Some(move ed)
+    m.focus = .Some(first)
+    m.typing = false
+}
+
+/// The selection as document offsets (anchor, caret).
+fn global_sel(m: Model) -> Option<(u64, u64)> {
+    match m.ed {
+        .Some(e) => .Some((e.start + e.sel.anchor, e.start + e.sel.caret))
+        .None => .None
+    }
+}
+
+/// Selects the word around editor offset `at` (letters, digits, `_`, and
+/// any non-ASCII byte). On whitespace or punctuation the caret just moves.
+pub fn Model.select_word(mut m: Model, at: u64) {
+    let .Some(ed) = std.mem.replace(mut m.ed, .None) else { return }
+    let n = ed.text.len
+    let a = if at > n { n } else { at }
+    let lo = a
+    while lo > 0u64 && vellum.source.word_byte(ed.text.byte(lo - 1u64)) { lo -= 1u64 }
+    let hi = a
+    while hi < n && vellum.source.word_byte(ed.text.byte(hi)) { hi += 1u64 }
+    ed.sel = ui.doc.Selection { anchor: lo, caret: hi }
+    m.ed = .Some(move ed)
+    m.typing = false
+}
+
+/// Selects the focused editor's whole text.
+pub fn Model.select_block(mut m: Model) {
+    let .Some(ed) = std.mem.replace(mut m.ed, .None) else { return }
+    vellum.editor.Ed.select_all(mut ed)
+    m.ed = .Some(move ed)
+    m.typing = false
+}
+
+/// Cmd+A: one editor over the whole document, all of it selected.
+fn select_doc(mut m: Model) {
+    let n = m.blocks.len()
+    if n == 0u64 { return }
+    let e = vellum.editor.Ed.new(0u64, 0u64, m.text, 0u64)
+    let all = vellum.editor.Ed { span: n - 1u64, ..e }
+    vellum.editor.Ed.select_all(mut all)
+    m.ed = .Some(all)
+    m.focus = .Some(0u64)
+    m.typing = false
+}
+
+/// Grows the editor over one more block below (`down`) or above, keeping the
+/// selection anchor and moving the caret to the new far edge.
+pub fn Model.extend_span(mut m: Model, down: bool) {
+    let .Some(ed) = std.mem.replace(mut m.ed, .None) else { return }
+    let n = m.blocks.len()
+    let a = ed.block
+    let b = a + ed.span
+    let anchor = ed.start + ed.sel.anchor
+    if ed.gap || n == 0u64 || (down && b + 1u64 >= n) || (!down && a == 0u64) {
+        // Nothing further that way: select to this editor's far edge.
+        let to = if down { ed.text.len } else { 0u64 }
+        vellum.editor.Ed.set_caret(mut ed, to, true)
+        m.ed = .Some(move ed)
+        return
+    }
+    let na = if down { a } else { a - 1u64 }
+    let nb = if down { b + 1u64 } else { b }
+    let start = m.blocks[na].start
+    let end = content_end(m, nb)
+    let e = vellum.editor.Ed.new(na, start, m.text[start..end].clone(), 0u64)
+    let caret = if down { end - start } else { 0u64 }
+    let local_anchor = if anchor < start { 0u64 } else if anchor > end { end - start } else { anchor - start }
+    m.ed = .Some(vellum.editor.Ed { span: nb - na, sel: ui.doc.Selection { anchor: local_anchor, caret }, ..e })
+    m.focus = .Some(na)
+    m.typing = false
+}
+
+/// Moves focus one block down or up; the caret goes to the far edge of the
+/// target block, matching typing flow.
+pub fn Model.step_block(mut m: Model, down: bool) {
+    let total = m.blocks.len()
+    let first: u64 = match m.focus { .Some(i) => i, .None => return }
+    let span = match m.ed {
+        .Some(e) => e.span
+        .None => 0u64
+    }
+    let cur = if down { first + span } else { first }
+    let target = if down {
+        if cur + 1u64 >= total {
+            // Past the last block: a fresh line after it, so the keyboard
+            // can always leave a code block or list.
+            m.focus_end()
+            return
+        }
+        cur + 1u64
+    } else {
+        if cur == 0u64 {
+            match std.mem.replace(mut m.ed, .None) {
+                .Some(ed) => {
+                    vellum.editor.Ed.set_caret(mut ed, 0u64, false)
+                    m.ed = .Some(move ed)
+                }
+                .None => ()
+            }
+            return
+        }
+        cur - 1u64
+    }
+    let caret = if down { entry_start(m, target) } else { entry_end(m, target) }
+    let _ = m.focus_block(target, caret)
+}
+
+/// Local caret offset for entering block `ix` from below: the end of its
+/// editable text (the last code line for a fenced block).
+fn entry_end(m: Model, ix: u64) -> u64 {
+    let (a, b) = edit_range(m, ix)
+    b - a
+}
+
+/// Local caret offset for entering block `ix` from above.
+fn entry_start(m: Model, ix: u64) -> u64 { 0u64 }
+
+/// First and last hard line the caret may sit on before Up/Down leave the
+/// editor (code editors hold only code lines, so no fence to skip).
+fn edit_lines(m: Model, e: vellum.editor.Ed) -> (u64, u64) {
+    let lines = vellum.source.hard_line_count(e.text)
+    (0u64, if lines == 0u64 { 0u64 } else { lines - 1u64 })
+}
+
+/// Puts the caret at the heading a `#fragment` names.
+fn jump_heading(mut m: Model, fragment: str) {
+    let want = std.text.lower(vellum.paths.unescaped(fragment))
+    let seen: Vec<str> = []
+    for i in 0..m.blocks.len() {
+        let slug = match m.blocks[i].node {
+            .Heading { runs, .. } => vellum.blocks.slug_of(runs)
+            _ => { continue }
+        }
+        let again: u64 = 0
+        for s in seen { if s == slug { again += 1u64 } }
+        seen.push(slug.clone())
+        if (if again == 0u64 { slug } else { "${slug}-${again}" }) == want {
+            let _ = m.focus_block(i, 0u64)
+            m.follow = true
+            m.refocus = REFOCUS_TURNS
+            return
+        }
+    }
+    m.status = "No heading called ${fragment}"
+}

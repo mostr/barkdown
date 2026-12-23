@@ -1,0 +1,160 @@
+/// Pointer and key events turned into messages.
+namespace vellum.view
+
+/// Key/text events shared by the editor and the rendered blocks: the model
+/// routes every edit to its focused block, so a key landing on a rendered
+/// block still types. Printable characters also arrive as plain `Key` events.
+fn key_reply(mods: ui.Mods, key: ui.KeyIn) -> ui.Reply<Msg> {
+    if mods == (ui.Mods {}) {
+        match key {
+            .Char { ch } => return .Send(Msg.Typed { text: std.text.from_scalar(ch) })
+            .Space => return .Send(Msg.Typed { text: " " })
+            _ => ()
+        }
+    }
+    if mods == (ui.Mods { cmd: true }) && (key == (ui.KeyIn.Char { ch: 'b' }) || key == (ui.KeyIn.Char { ch: 'i' })) {
+        return .Send(Msg.Key { key, mods })
+    }
+    let ek = ui.edit_key(key, mods)
+    if !(ek is .Pass) { return .Send(Msg.Key { key, mods }) }
+    match key {
+        .Enter | .Tab | .Up | .Down | .Home | .End => .Send(Msg.Key { key, mods })
+        _ => .Pass
+    }
+}
+
+/// Raw key/text routing for the editor. Geometry-resolved carets (clicks,
+/// vertical arrows, Home/End) are computed here from the same frame's layout;
+/// everything else is decoded by the model through the shared `ui.edit_key`
+/// table.
+priv fn editor_reply(block: u64, geo: Geo, s: vellum.document.Model, gap: bool, move ev: ui.InputEvent) -> ui.Reply<Msg> {
+    let hl = geo.lines
+    let dragging = s.dragging
+    match ev.kind {
+        .Down { clicks, .. } => {
+            let at = hit_offset(hl, ev.x, ev.y)
+            if ev.mods.cmd {
+                match edited_link(s, at) { .Some(dest) => return .Send(Msg.FollowLink { dest }), .None => () }
+            }
+            if clicks == 2u32 { return .Send(Msg.SelectWord { at }) }
+            if clicks >= 3u32 { return .Send(Msg.SelectBlock) }
+            if gap { .Send(Msg.Caret { at, extend: false }) } else { .Send(Msg.Focus { block, at }) }
+        }
+        // Only a held-button drag extends the selection; plain hover must not.
+        .Move => {
+            if dragging {
+                let n = hl.len()
+                let bottom = if n == 0u64 { 0.0 } else { hl[n - 1u64].y + hl[n - 1u64].h }
+                if !gap && ev.y > bottom + 6.0 { return .Send(Msg.ExtendSpan { down: true }) }
+                if !gap && ev.y < -6.0 { return .Send(Msg.ExtendSpan { down: false }) }
+                .Send(Msg.Caret { at: hit_offset(hl, ev.x, ev.y), extend: true })
+            } else {
+                hover_reply(s.hover, edited_link(s, hit_offset(hl, ev.x, ev.y)))
+            }
+        }
+        .Leave => hover_reply(s.hover, .None)
+        .Up { .. } | .Cancel => .Send(Msg.DragEnd)
+        .Text { text } => .Send(Msg.Typed { text: text.clone() })
+        .Composing { text, caret } => .Send(Msg.Compose { text: text.clone(), caret })
+        .Key { key, .. } => {
+            let mods = ev.mods
+            match key {
+                // Wrapped lines of one source line move on screen here; crossing
+                // into another source line goes to the model, which knows about
+                // fences, block edges and selections across blocks.
+                .Up | .Down if mods.cmd => .Send(Msg.Key { key, mods })
+                .Up if mods.opt => .Send(Msg.PrevBlock)
+                .Down if mods.opt => .Send(Msg.NextBlock)
+                .Up => {
+                    let k = geo.caret_line
+                    if k > 0u64 && hl[k - 1u64].end == hl[k].start {
+                        .Send(Msg.Caret { at: x_offset(hl, k - 1u64, geo.caret_x), extend: mods.shift })
+                    } else {
+                        .Send(Msg.Key { key, mods })
+                    }
+                }
+                .Down => {
+                    let k = geo.caret_line
+                    if k + 1u64 < hl.len() && hl[k].end == hl[k + 1u64].start {
+                        .Send(Msg.Caret { at: x_offset(hl, k + 1u64, geo.caret_x), extend: mods.shift })
+                    } else {
+                        .Send(Msg.Key { key, mods })
+                    }
+                }
+                .Home => .Send(Msg.Caret { at: hl[geo.caret_line].start, extend: mods.shift })
+                .End => .Send(Msg.Caret { at: hl[geo.caret_line].end, extend: mods.shift })
+                _ => key_reply(mods, key)
+            }
+        }
+        _ => .Pass
+    }
+}
+
+/// Reports the link under the pointer when it is not the one already known.
+fn hover_reply(known: str, dest: Option<str>) -> ui.Reply<Msg> {
+    let now = match dest { .Some(d) => d.clone(), .None => "" }
+    if now == known { .Pass } else { .Send(Msg.Hover { dest: now }) }
+}
+
+/// The link at offset `at` of the focused editor.
+fn edited_link(s: vellum.document.Model, at: u64) -> Option<str> {
+    let .Some(e) = s.ed else { return .None }
+    if e.code { .None } else { vellum.source.link_at(e.text, at) }
+}
+
+/// Rendered blocks forward clicks as focus and every key/text event as an
+/// edit, so typing keeps working when keyboard focus sits on a block the
+/// caret has already left.
+fn rendered_reply(block: u64, src: str, rows: Vec<vellum.layout.HitRow>, hover: str, move ev: ui.InputEvent) -> ui.Reply<Msg> {
+    match ev.kind {
+        .Down { .. } => {
+            if ev.mods.cmd {
+                match vellum.layout.link_in_rows(rows, ev.x, ev.y) { .Some(dest) => return .Send(Msg.FollowLink { dest }), .None => () }
+            }
+            .Send(Msg.Focus { block, at: vellum.layout.source_offset(src, rows, ev.x, ev.y) })
+        }
+        .Move => hover_reply(hover, vellum.layout.link_in_rows(rows, ev.x, ev.y))
+        .Leave => hover_reply(hover, .None)
+        .Text { text } => .Send(Msg.Typed { text: text.clone() })
+        .Composing { text, caret } => .Send(Msg.Compose { text: text.clone(), caret })
+        .Key { key, .. } => key_reply(ev.mods, key)
+        _ => .Pass
+    }
+}
+
+/// Maps a pointer position to a byte offset in the editor text.
+fn hit_offset(hl: Vec<vellum.layout.HitLine>, x: f32, y: f32) -> u64 {
+    let n = hl.len()
+    if n == 0u64 { return 0u64 }
+    let k: u64 = n - 1u64
+    for i in 0..n {
+        if y < hl[i].y + hl[i].h {
+            k = i
+            break
+        }
+    }
+    x_offset(hl, k, x)
+}
+
+/// Maps an x position on line `k` to a byte offset, snapped to a grapheme.
+/// Within a piece the estimate is proportional, which is exact for a mono face.
+fn x_offset(hl: Vec<vellum.layout.HitLine>, k: u64, x_in: f32) -> u64 {
+    let line = hl[k]
+    let x = x_in - line.x0
+    if x <= 0.0 { return line.start }
+    if !(x < line.w) || line.w <= 0.0 { return line.end }
+    let acc: f32 = 0.0
+    let off: u64 = 0
+    for p in line.pieces {
+        let len = p.text.len
+        if x < acc + p.w && p.w > 0.0 {
+            let est = ((x - acc) / p.w * len.to_f32() + 0.5).to_u64()
+            let est = if est > len { len } else { est }
+            let bytes: [u8] = line.text
+            return ui.edit_snap(bytes, 0, line.text.len, off + est) + line.start
+        }
+        acc += p.w
+        off += len
+    }
+    line.end
+}

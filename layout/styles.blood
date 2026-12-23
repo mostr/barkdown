@@ -1,0 +1,114 @@
+/// Live styling of source: each line's heading level and inline styles.
+namespace vellum.layout
+
+/// One styled stretch `start..end` of the editor text. `mark` is Markdown
+/// syntax itself (`##`, `**`, `](url)`), drawn faint.
+@derive(Copy)
+pub struct Seg {
+    pub start: u64
+    pub end: u64
+    pub style: vellum.blocks.RunStyle = vellum.blocks.RunStyle {}
+    pub mark: bool = false
+    /// A list bullet (`-`, `*`, `+`), drawn as a dot.
+    pub bullet: bool = false
+}
+
+/// One hard line `start..end` (newline excluded) and its styling.
+pub struct LiveLine {
+    pub start: u64
+    pub end: u64
+    /// ATX heading level, 0 for body text.
+    pub level: u64 = 0
+    pub segs: Vec<Seg> = []
+}
+
+/// Styles every hard line of `text`. Segments cover each line's bytes in order.
+pub fn live_lines(text: str) -> Vec<LiveLine> {
+    let out: Vec<LiveLine> = []
+    let n = text.len
+    let at: u64 = 0
+    let in_fence: bool = false
+    while at <= n {
+        let nl = text.find_from("\n", at) ?? n
+        let segs: Vec<Seg> = []
+        let level: u64 = 0
+        let fence = vellum.source.is_fence(text, at, nl)
+        if fence {
+            push_seg(mut segs, at, nl, vellum.blocks.RunStyle {}, true)
+            in_fence = !in_fence
+        } else if in_fence {
+            push_seg(mut segs, at, nl, vellum.blocks.RunStyle { code: true }, false)
+        } else {
+            let hashes = vellum.source.heading_hashes(text, at, nl)
+            let body = at
+            if hashes > 0u64 {
+                level = hashes
+                body = at + hashes + 1u64
+                push_seg(mut segs, at, body, vellum.blocks.RunStyle {}, true)
+            } else {
+                body = at + vellum.source.marker_len(text, at, nl)
+                match vellum.source.bullet_at(text, at, body) {
+                    .Some(b) => {
+                        push_seg(mut segs, at, b, vellum.blocks.RunStyle {}, true)
+                        segs.push(Seg { start: b, end: b + 1u64, mark: true, bullet: true })
+                        push_seg(mut segs, b + 1u64, body, vellum.blocks.RunStyle {}, true)
+                    }
+                    .None => push_seg(mut segs, at, body, vellum.blocks.RunStyle {}, true)
+                }
+            }
+            inline_segs(text, body, nl, vellum.blocks.RunStyle {}, mut segs)
+        }
+        out.push(LiveLine { start: at, end: nl, level, segs })
+        at = nl + 1u64
+    }
+    out
+}
+
+/// Every hard line of `text` as plain code: no Markdown inside a code block.
+pub fn live_lines_code(text: str) -> Vec<LiveLine> {
+    let out: Vec<LiveLine> = []
+    let n = text.len
+    let at: u64 = 0
+    while at <= n {
+        let nl = text.find_from("\n", at) ?? n
+        let segs: Vec<Seg> = []
+        push_seg(mut segs, at, nl, vellum.blocks.RunStyle { code: true }, false)
+        out.push(LiveLine { start: at, end: nl, segs })
+        at = nl + 1u64
+    }
+    out
+}
+
+fn push_seg(mut segs: Vec<Seg>, start: u64, end: u64, style: vellum.blocks.RunStyle, mark: bool) {
+    if end > start { segs.push(Seg { start, end, style, mark }) }
+}
+
+/// Splits `from..to` into plain stretches and matched pairs, recursing into
+/// pair insides with the pair's style added.
+fn inline_segs(text: str, from: u64, to: u64, base: vellum.blocks.RunStyle, mut segs: Vec<Seg>) {
+    let i = from
+    let seg = from
+    while i < to {
+        if text.byte(i) == '\\' {
+            i += 2u64
+            continue
+        }
+        match vellum.source.try_pair(text, from, i, to, base) {
+            .Some(p) => {
+                push_seg(mut segs, seg, i, base, false)
+                push_seg(mut segs, i, i + p.open, base, true)
+                if p.literal {
+                    push_seg(mut segs, i + p.open, p.inner_end, p.style, false)
+                } else {
+                    inline_segs(text, i + p.open, p.inner_end, p.style, mut segs)
+                }
+                push_seg(mut segs, p.inner_end, p.close_end, base, true)
+                i = p.close_end
+                seg = i
+            }
+            .None => { i += 1u64 }
+        }
+    }
+    let end = if seg > to { to } else { seg }
+    push_seg(mut segs, end, to, base, false)
+}

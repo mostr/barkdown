@@ -1,14 +1,14 @@
 // Pictures and colour emoji.
 namespace vellum.picture_tests
 
-fn load_all(mut m: vellum.Model) needs { std.sys.Fs } {
+fn load_all(mut m: vellum.document.Model) needs { std.sys.Fs } {
     // Stands in for the window: hands out ids instead of uploading pixels.
     let id: u32 = 0
-    for path in vellum.missing_pics(m) {
+    for path in vellum.pictures.missing_pics(m) {
         id += 1u32
-        match vellum.read_pic(path) {
-            .Some(p) => m.pics.push(vellum.Pic { path: path.clone(), id: ui.ImageId { raw: id }, w: p.w, h: p.h, stamp: vellum.stamp_of(path) })
-            .None => m.pics.push(vellum.Pic { path: path.clone(), id: ui.ImageId.none(), w: 0u32, h: 0u32, stamp: vellum.stamp_of(path) })
+        match vellum.pictures.read_pic(path) {
+            .Some(p) => m.pics.push(vellum.pictures.Pic { path: path.clone(), id: ui.ImageId { raw: id }, w: p.w, h: p.h, stamp: vellum.pictures.stamp_of(path) })
+            .None => m.pics.push(vellum.pictures.Pic { path: path.clone(), id: ui.ImageId.none(), w: 0u32, h: 0u32, stamp: vellum.pictures.stamp_of(path) })
         }
     }
 }
@@ -18,20 +18,20 @@ fn png(path: str, w: u32, h: u32) needs { std.sys.Fs } {
     let bytes = image.png_encode(image.Image { w, h, pixels: px }) ?? []
     try { std.sys.Fs.make_dir_all("/d/img")?; std.sys.Fs.write(path, bytes)? } catch { std.sys.IoError { .. } => () }
 }
-fn scene(m: vellum.Model) -> ui.Scene<vellum.Msg> {
-    let w = ui.Scene.open<vellum.Msg>(256, 800.0, 1200.0)
+fn scene(m: vellum.document.Model) -> ui.Scene<vellum.view.Msg> {
+    let w = ui.Scene.open<vellum.view.Msg>(256, 800.0, 1200.0)
     let sh = ui.FakeShell {}
-    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
-    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.draw)
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.view.draw)
+    let _ = w.step_with(m, mut sh, ui.OutlineText {}, vellum.view.draw)
     w
 }
-fn doc(text: str) -> vellum.Model {
-    let m = vellum.Model.new(text)
+fn doc(text: str) -> vellum.document.Model {
+    let m = vellum.document.Model.new(text)
     m.path = .Some("/d/a.md")
     m
 }
 /// Sizes of the pictures drawn, as "WxH ".
-fn drawn(w: ui.Scene<vellum.Msg>) -> str {
+fn drawn(w: ui.Scene<vellum.view.Msg>) -> str {
     let out: str = ""
     let decl = w.slab.v.decl
     for im in decl.images {
@@ -44,9 +44,9 @@ test "a picture beside the document is drawn at its size" {
     provide { std.sys.MemFs } {
         png("/d/img/a b.png", 40u32, 30u32)
         let m = doc("![alt](img/a%20b.png)\n\ntext")
-        assert vellum.missing_pics(m) == ["/d/img/a b.png"]
+        assert vellum.pictures.missing_pics(m) == ["/d/img/a b.png"]
         load_all(mut m)
-        assert vellum.missing_pics(m).len() == 0u64
+        assert vellum.pictures.missing_pics(m).len() == 0u64
         assert drawn(scene(m)) == "40x30 "
     }
 }
@@ -60,22 +60,22 @@ test "a wide picture shrinks to the column and keeps its shape" {
 }
 test "pictures in lists, quotes, tables and links are found" {
     let m = doc("- ![a](1.png)\n\n> [![b](2.png)](https://e.com)\n\n| ![c](3.png) |\n|---|\n| ![a](1.png) |\n\n![web](https://e.com/4.png)")
-    assert vellum.missing_pics(m) == ["/d/1.png", "/d/2.png", "/d/3.png"]
+    assert vellum.pictures.missing_pics(m) == ["/d/1.png", "/d/2.png", "/d/3.png"]
 }
 test "a missing or broken picture shows its alt text and is not retried" {
     provide { std.sys.MemFs } {
         try { std.sys.Fs.write("/d/bad.png", [1u8, 2u8, 3u8])? } catch { std.sys.IoError { .. } => () }
         let m = doc("![first](none.png) ![second](bad.png)")
         load_all(mut m)
-        assert vellum.missing_pics(m).len() == 0u64
+        assert vellum.pictures.missing_pics(m).len() == 0u64
         assert drawn(scene(m)) == ""
         let runs = match m.blocks[0].node { .Para { runs, .. } => runs.len(), _ => 0u64 }
         assert runs == 3u64
     }
 }
 test "an untitled document only loads absolute pictures" {
-    let m = vellum.Model.new("![a](x.png) ![b](/y.png)")
-    assert vellum.missing_pics(m) == ["/y.png"]
+    let m = vellum.document.Model.new("![a](x.png) ![b](/y.png)")
+    assert vellum.pictures.missing_pics(m) == ["/y.png"]
 }
 test "the picture stays visible while its line is edited" {
     provide { std.sys.MemFs } {
@@ -87,28 +87,28 @@ test "the picture stays visible while its line is edited" {
     }
 }
 test "a click beside a picture still finds the text" {
-    let img = vellum.Piece { text: "alt", w: 40.0, image: .Some("a.png") }
-    let row = vellum.HitRow { x: 0.0, y: 0.0, w: 200.0, h: 30.0, pieces: [img, vellum.Piece { text: " ", w: 8.0, is_space: true }, vellum.Piece { text: "word", w: 32.0 }] }
-    assert vellum.source_offset("![alt](a.png) word", [row], 49.0, 10.0) == 14u64
+    let img = vellum.layout.Piece { text: "alt", w: 40.0, image: .Some("a.png") }
+    let row = vellum.layout.HitRow { x: 0.0, y: 0.0, w: 200.0, h: 30.0, pieces: [img, vellum.layout.Piece { text: " ", w: 8.0, is_space: true }, vellum.layout.Piece { text: "word", w: 32.0 }] }
+    assert vellum.layout.source_offset("![alt](a.png) word", [row], 49.0, 10.0) == 14u64
 }
 test "a phone photo is turned the right way up" {
     // 2x1 pixels, red then blue, orientation 6 (turn right): red on top.
     let im = image.Image { w: 2u32, h: 1u32, pixels: [255u8, 0u8, 0u8, 255u8, 0u8, 0u8, 255u8, 255u8] }
-    let up = vellum.upright(im, 6u32)
+    let up = vellum.pictures.upright(im, 6u32)
     assert up.w == 1u32 && up.h == 2u32
     assert up.pixels[0] == 255u8 && up.pixels[6] == 255u8
-    let half = vellum.upright(im, 3u32)
+    let half = vellum.pictures.upright(im, 3u32)
     assert half.w == 2u32 && half.pixels[2] == 255u8
     let app1: Vec<u8> = [255u8, 216u8, 255u8, 225u8, 0u8, 34u8, 69u8, 120u8, 105u8, 102u8, 0u8, 0u8,
         77u8, 77u8, 0u8, 42u8, 0u8, 0u8, 0u8, 8u8, 0u8, 1u8, 1u8, 18u8, 0u8, 3u8, 0u8, 0u8, 0u8, 1u8, 0u8, 6u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8]
-    assert vellum.exif_turn(app1.view_of()) == 6u32
-    assert vellum.exif_turn(app1.view_of()[0..20]) == 1u32
-    assert vellum.exif_turn([137u8, 80u8]) == 1u32
+    assert vellum.pictures.exif_turn(app1.view_of()) == 6u32
+    assert vellum.pictures.exif_turn(app1.view_of()[0..20]) == 1u32
+    assert vellum.pictures.exif_turn([137u8, 80u8]) == 1u32
 }
 
 /// Colour emoji drawn, space separated.
 fn emoji(text: str, focus: bool) -> str {
-    let m = vellum.Model.new(text)
+    let m = vellum.document.Model.new(text)
     if focus { let _ = m.focus_block(0u64, 0u64) }
     let w = scene(m)
     let decl = w.slab.v.decl
@@ -137,15 +137,15 @@ test "pictures the text no longer shows make room, changed files load again" {
         png("/d/a.png", 4u32, 3u32)
         let m = doc("![a](a.png) ![b](late.png)")
         load_all(mut m)
-        assert vellum.drop_pics(mut m).len() == 0u64
+        assert vellum.pictures.drop_pics(mut m).len() == 0u64
         assert m.pics.len() == 2u64
         // The missing file appears.
         png("/d/late.png", 5u32, 5u32)
-        let _ = vellum.drop_pics(mut m)
-        assert vellum.missing_pics(m) == ["/d/late.png"]
+        let _ = vellum.pictures.drop_pics(mut m)
+        assert vellum.pictures.missing_pics(m) == ["/d/late.png"]
         load_all(mut m)
         m.set_text("![b](late.png)")
-        assert vellum.drop_pics(mut m).len() == 1u64
+        assert vellum.pictures.drop_pics(mut m).len() == 1u64
         assert m.pics.len() == 1u64
     }
 }
