@@ -35,6 +35,8 @@ struct Turn {
 priv fn run() -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, ui.desktop.Host } {
     let r = ui.app.Runner.open<ui.app.Main, vellum.view.Msg>()
     defer r.close()
+    // Notice what other programs do while nobody touches the window.
+    r.set_idle_wait_ms(LOOK_EVERY_NS / 1_000_000)
     let app = vellum.state.App.new(vellum.document.Document.new(WELCOME))
     app.home = std.sys.Env.var("HOME") ?? ""
     app.configure(vellum.config.load(vellum.config.location(app.home, std.sys.Env.var("XDG_CONFIG_HOME") ?? "")))
@@ -135,8 +137,6 @@ priv fn finish_turn(mut r: ui.app.Runner<ui.app.Main, vellum.view.Msg>, mut app:
         redraw(mut r)
     }
     let now = ui.WindowHost.now_ns()
-    // Coming back to the window wakes the loop, so another program's change
-    // shows up then.
     let look = now - t.looked_at > LOOK_EVERY_NS
     if look { t.looked_at = now }
     let changed = look && check_files(mut app)

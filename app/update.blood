@@ -28,7 +28,11 @@ pub fn on(mut app: vellum.state.App, move msg: vellum.view.Msg, mut cmds: ui.Cmd
         .KeepMine => app.queue(.KeepMine)
         .LoadTheirs => app.queue(.LoadTheirs)
         .Open => app.queue(.Open)
-        .NewDoc => app.add(vellum.document.Document.new(""))
+        .NewDoc => {
+            let page = vellum.document.Document.new("")
+            let _ = page.enter(0, 0)
+            app.add(move page)
+        }
         .Quit => app.queue(.Quit)
         .SaveFirst => app.queue(.SaveFirst)
         .DropText => app.queue(.DropText)

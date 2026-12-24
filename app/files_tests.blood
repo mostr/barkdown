@@ -191,6 +191,18 @@ test "Cmd+N adds an untitled file and leaves unsaved text alone" {
     next(mut d)
     assert shown_text(d) == "draft x"
 }
+test "a new page can be typed on right away" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let d = with_files(["a.md"])?
+        hit(mut d, .Char { ch: 'n' }, CMD)
+        say(mut d, "new")
+        assert shown_text(d) == "new"
+        hit(mut d, .Char { ch: 'n' }, CMD)
+        press_and_work(mut d, .Char { ch: 'w' }, CMD)
+        say(mut d, "er")
+        assert shown_text(d) == "newer"
+    }
+}
 test "a file opened from the untouched start page takes its place" {
     provide { std.sys.MemFs } {
         write("/d/a.md", "a")?
