@@ -89,6 +89,9 @@ test "with many files the active one is in sight, in the sidebar and in the tabs
         let row = rect(d, vellum.view.row_id(id))
         assert row.h > 0.0 && row.y >= side.y - 0.5 && row.y + row.h <= side.y + side.h + 0.5
         let tab = rect(d, tab_id(id))
+        // The name got all the room it was shortened for: it is not cut again.
+        let name = text_of(d, tab_id(id).child("name"))
+        assert rect(d, tab_id(id).child("name")).w >= std.text.char_count(name).to_f32() * 6.5
         assert tab.w >= 60.0 && tab.x >= 0.0 && tab.x + tab.w <= 820.0
     }
 }

@@ -75,17 +75,18 @@ priv fn draw_tab(app: vellum.state.App, ix: u64, width: f32, mut v: ui.View<Msg>
     let shown = ix == app.active
     let id = app.files[ix].id
     let font = bar_font(app.look, LIST_PT)
-    let cells = cells_in(width - 12.0 - MARK_W - CLOSE_W, font, mut v)
+    let room = width - 12.0 - MARK_W - CLOSE_W
+    let cells = cells_in(room, font, mut v)
     let folder = app.folder_hint(ix)
     // The folder takes less than half of the tab, in small letters.
     let small = bar_font(app.look, 11.0)
     let hint = ui.tokens.fit(folder, cells * 2 / 5, .Middle)
-    if !hint.is_empty() { cells = cells_in(width - 12.0 - MARK_W - CLOSE_W - 6.0 - v.measure_text(hint, small), font, mut v) }
-    v.row_ix(id, ui.Box { w: .Fixed(width), h: .Hug, gap: 6.0, align: .Center, pad: ui.Insets.xy(6.0, 3.0), style: entry_style(shown, light, mut v) }) { mut v =>
+    if !hint.is_empty() { cells = cells_in(room - 6.0 - v.measure_text(hint, small), font, mut v) }
+    v.row_ix(id, ui.Box { w: .Fixed(width), h: .Hug, align: .Center, pad: ui.Insets.xy(6.0, 3.0), style: entry_style(shown, light, mut v) }) { mut v =>
         v.on_click(Msg.SwitchTo { file: id })
         draw_mark(app.files[ix], app.look, mut v)
         v.text("name", ui.tokens.fit(app.files[ix].name(), cells, .Middle), v.style(ui.Style { color: .Some(if shown { paper(light) } else { muted(light) }), font }))
-        if !hint.is_empty() { v.text("folder", hint, v.style(ui.Style { color: .Some(faint(light)), font: small })) }
+        if !hint.is_empty() { v.text("folder", hint, v.style(ui.Style { color: .Some(faint(light)), font: small, pad: ui.Insets { left: 6.0, top: 0.0, right: 0.0, bottom: 0.0, specified: true } })) }
         v.space()
         draw_close(id, shown, app.look, mut v)
     }
