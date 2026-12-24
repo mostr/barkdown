@@ -1,0 +1,74 @@
+// Following links.
+namespace vellum.tests
+
+fn follow(mut app: vellum.state.App, target: str) needs { std.sys.Fs, ui.desktop.Host } {
+    vellum.app.perform(mut app, .FollowLink(target.clone()))
+}
+
+test "Cmd+click follows a link, a plain click edits" {
+    let rows: Vec<vellum.layout.RenderedRow> = [vellum.layout.RenderedRow { x: 0.0, y: 0.0, w: 100.0, h: 20.0, pieces: [
+        vellum.layout.Piece { text: "see ", w: 40.0 }
+        vellum.layout.Piece { text: "docs", w: 40.0, link: .Some("https://e.com") }
+    ] }]
+    for (x, mods, follows) in [(50.0f32, CMD, true), (50.0, PLAIN, false), (10.0, CMD, false), (90.0, CMD, false)] {
+        let press = ui.InputEvent { kind: .Down { button: .Left, clicks: 1 }, x, y: 5.0, rect: ui.Rect.new(0.0, 0.0, 100.0, 20.0), mods, time_ns: 0 }
+        let sent = match vellum.view.rendered_reply(0, "see [docs](https://e.com)", rows, "", press) { .Send(msg) => msg, _ => vellum.view.Msg.Blur }
+        assert (sent == (vellum.view.Msg.FollowLink { target: "https://e.com" })) == follows
+        assert (sent is .Focus { .. }) != follows
+    }
+}
+test "the link under the pointer is named in the footer" {
+    let d = open("[docs](https://e.com) x")
+    let r = word_rect(d, "docs")
+    send(mut d, ui.Input.Move { x: r.x + 2.0, y: r.y + 5.0 })
+    assert text_of(d, ui.key("root").child("footer").child("status")) == "Cmd+click: https://e.com"
+    send(mut d, ui.Input.Move { x: r.x + 300.0, y: r.y + 5.0 })
+    assert d.app.hover == ""
+}
+test "web and mail links open outside, other schemes never" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let app = vellum.state.App {}
+        for link in ["https://e.com", "mailto:a@b.c", "javascript:alert(1)", "x-apple.systempreferences:"] { follow(mut app, link) }
+        assert ui.desktop.MemoryDesktopCtrl.opened_urls() == ["https://e.com", "mailto:a@b.c"]
+        assert app.status.contains("not opened")
+    }
+}
+test "a # link goes to its heading and hands the keyboard over" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let d = open("[go](#far)\n\n${lines(80)}# Far")
+        follow(mut d.app, "#far")
+        settle(mut d)
+        assert is_visible(d, 81) && d.w.focused() == vellum.view.block_id(81)
+        follow(mut d.app, "#none")
+        assert d.app.status.contains("none")
+    }
+}
+test "a link to another Markdown file opens it at the heading, saving this one first" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        write("/d/other file.md", "# Hi\n\ntext\n\n# There")?
+        let app = opened("/d/a.md", "one")?
+        edit(mut app, "my ")
+        follow(mut app, "other%20file.md#there")
+        assert app.doc.file.path == .Some("/d/other file.md") && app.doc.focus() == .Some(2)
+        assert read("/d/a.md") == "my one"
+        follow(mut app, "missing.md")
+        assert app.doc.file.path == .Some("/d/other file.md") && app.status.contains("missing.md")
+    }
+}
+test "a file link never throws away unsaved text" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        write("/d/b.md", "b")?
+        let app = unsaved("draft", .None)
+        follow(mut app, "/d/b.md")
+        assert app.doc.text == "draft"
+    }
+}
+test "other files are shown in Finder, not run" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        write("/d/tool.command", "x")?
+        let app = opened("/d/a.md", "one")?
+        follow(mut app, "./tool.command")
+        assert ui.desktop.MemoryDesktopCtrl.revealed_files() == ["/d/tool.command"]
+        assert ui.desktop.MemoryDesktopCtrl.opened_urls().is_empty()
+    }
+}

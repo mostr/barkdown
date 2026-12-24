@@ -1,0 +1,58 @@
+// How the tests write an edited document: `‸` is the caret, `«…»` a selection.
+namespace vellum.tests
+
+/// The document drawn as `case`, being edited there.
+fn doc(case: str) -> vellum.document.Document {
+    let text = case.replace("‸", "").replace("«", "").replace("»", "")
+    let d = vellum.document.Document.new(text)
+    if d.blocks.is_empty() {
+        let _ = d.enter(0, 0)
+        return d
+    }
+    let caret = case.find("‸") ?? case.len()
+    if caret < case.len() {
+        d.select(caret, caret)
+        // Behind the text of a block: the blank line after it.
+        while d.selection() != .Some((caret, caret)) && d.editor is .Some(e) && !e.is_gap() {
+            d.enter_end()
+        }
+        return d
+    }
+    let from = case.find("«") ?? case.len()
+    if from < case.len() { d.select(from, (case.find("»") ?? from) - "«".len()) }
+    d
+}
+
+/// `d` in the same notation.
+fn drawn(d: vellum.document.Document) -> str {
+    let .Some((anchor, caret)) = d.selection() else { return d.text.clone() }
+    let lo = std.num.min(std.num.min(anchor, caret), d.text.len())
+    let hi = std.num.min(std.num.max(anchor, caret), d.text.len())
+    if lo == hi { return "${d.text[0..lo]}‸${d.text[lo..]}" }
+    "${d.text[0..lo]}«${d.text[lo..hi]}»${d.text[hi..]}"
+}
+
+fn press(mut d: vellum.document.Document, key: ui.KeyIn) { let _ = d.key(key, ui.Mods {}) }
+
+/// `case` after one key press.
+fn after(case: str, key: ui.KeyIn) -> str { after_with(case, key, ui.Mods {}) }
+
+fn after_with(case: str, key: ui.KeyIn, mods: ui.Mods) -> str {
+    let d = doc(case)
+    let _ = d.key(key, mods)
+    drawn(d)
+}
+
+fn after_typing(case: str, text: str) -> str {
+    let d = doc(case)
+    let _ = d.type_text(text)
+    drawn(d)
+}
+
+fn undo(mut d: vellum.document.Document) { let _ = d.key(.Char { ch: 'z' }, CMD) }
+fn redo(mut d: vellum.document.Document) { let _ = d.key(.Char { ch: 'z' }, CMD_SHIFT) }
+
+const CMD: ui.Mods = ui.Mods { cmd: true }
+const SHIFT: ui.Mods = ui.Mods { shift: true }
+const CMD_SHIFT: ui.Mods = ui.Mods { cmd: true, shift: true }
+const OPT: ui.Mods = ui.Mods { opt: true }

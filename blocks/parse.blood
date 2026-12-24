@@ -4,17 +4,17 @@ namespace vellum.blocks
 /// Parses `src` (GFM) into top-level blocks in source order. Front matter and
 /// source that renders to nothing (link definitions) come out as raw blocks,
 /// so every bit of the file can be seen and edited.
-pub fn parse_blocks(src: str) -> Vec<Blk> {
-    let out: Vec<Blk> = []
+pub fn parse_blocks(src: str) -> Vec<Block> {
+    let out: Vec<Block> = []
     let head = front_matter_end(src)
-    if head > 0u64 { out.push(Blk { start: 0u64, end: head, node: .Raw { text: src[0..head].clone() } }) }
+    if head > 0u64 { out.push(Block { start: 0u64, end: head, node: .Raw { text: src[0..head].clone() } }) }
     let at = head
     md.parse_events(src[head..], .Gfm, |batch, mut inlines| {
         let part = blocks_from_batch(batch, mut inlines)
         for b in move part {
             push_hidden(mut out, src, at, head + b.start)
             at = head + b.end
-            out.push(Blk { start: head + b.start, end: head + b.end, ..b })
+            out.push(Block { start: head + b.start, end: head + b.end, ..b })
         }
     })
     push_hidden(mut out, src, at, src.len)
@@ -22,16 +22,16 @@ pub fn parse_blocks(src: str) -> Vec<Blk> {
 }
 
 /// Adds a raw block for the source in `from..to` unless it is all blank.
-fn push_hidden(mut out: Vec<Blk>, src: str, from: u64, to: u64) {
+fn push_hidden(mut out: Vec<Block>, src: str, from: u64, to: u64) {
     if from >= to { return }
     let a = from
     let b = to
     while a < b && std.text.is_ascii_space(src.byte(a)) { a += 1u64 }
     while b > a && std.text.is_ascii_space(src.byte(b - 1u64)) { b -= 1u64 }
     if a == b { return }
-    a = vellum.source.line_start_of(src, a)
+    a = vellum.source.line_start(src, a)
     if a < from { a = from }
-    out.push(Blk { start: a, end: b, node: .Raw { text: src[a..b].clone() } })
+    out.push(Block { start: a, end: b, node: .Raw { text: src[a..b].clone() } })
 }
 
 /// End of a YAML front matter block at the top of `src`, 0 without one. The
@@ -40,7 +40,7 @@ fn front_matter_end(src: str) -> u64 {
     if !src.starts_with("---\n") { return 0u64 }
     let at: u64 = 4
     while at < src.len {
-        let end = vellum.source.line_end_of(src, at)
+        let end = vellum.source.line_end(src, at)
         let line = src[at..end]
         if line == "---" { return if at == 4u64 { 0u64 } else { end } }
         if line.trim().len == 0u64 || (at == 4u64 && !line.contains(":")) { return 0u64 }
@@ -116,8 +116,8 @@ fn task_of(task: md.TaskState) -> Task {
     }
 }
 
-fn blocks_from_batch(batch: md.Batch, mut inlines: md.Inlines) -> Vec<Blk> {
-    let out: Vec<Blk> = []
+fn blocks_from_batch(batch: md.Batch, mut inlines: md.Inlines) -> Vec<Block> {
+    let out: Vec<Block> = []
     let stack: Vec<Frame> = []
     let top_start: u64 = 0
     let last_end: u64 = 0
@@ -140,7 +140,7 @@ fn blocks_from_batch(batch: md.Batch, mut inlines: md.Inlines) -> Vec<Blk> {
                     }
                 }
                 match move closed {
-                    .Some(node) => out.push(Blk { start: top_start, end: batch.sources[i].end, node })
+                    .Some(node) => out.push(Block { start: top_start, end: batch.sources[i].end, node })
                     .None => ()
                 }
             }
@@ -166,7 +166,7 @@ fn blocks_from_batch(batch: md.Batch, mut inlines: md.Inlines) -> Vec<Blk> {
                     }
                 }
                 match move closed {
-                    .Some(node) => out.push(Blk { start: top_start, end: batch.sources[i].end, node })
+                    .Some(node) => out.push(Block { start: top_start, end: batch.sources[i].end, node })
                     .None => ()
                 }
             }
@@ -199,18 +199,18 @@ fn blocks_from_batch(batch: md.Batch, mut inlines: md.Inlines) -> Vec<Blk> {
     // Containers left open at EOF close at the last event's source end.
     while stack.len() > 0u64 {
         match close_frame(mut stack) {
-            .Some(node) => out.push(Blk { start: top_start, end: last_end, node })
+            .Some(node) => out.push(Block { start: top_start, end: last_end, node })
             .None => ()
         }
     }
     out
 }
 
-fn push_leaf(mut stack: Vec<Frame>, mut out: Vec<Blk>, move node: Node, span: md.Span) {
+fn push_leaf(mut stack: Vec<Frame>, mut out: Vec<Block>, move node: Node, span: md.Span) {
     if stack.len() > 0u64 {
         let n = stack.len() - 1u64
         stack[n].children.push(node)
     } else {
-        out.push(Blk { start: span.start, end: span.end, node })
+        out.push(Block { start: span.start, end: span.end, node })
     }
 }

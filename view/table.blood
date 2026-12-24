@@ -1,0 +1,66 @@
+/// Rendered tables.
+namespace vellum.view
+
+priv const CELL_PAD_X: f32 = 6.0
+priv const CELL_PAD_Y: f32 = 4.0
+
+fn Pen.render_table(mut p: Pen, rows: Vec<Vec<Vec<vellum.blocks.Run>>>, aligns: Vec<md.Align>, at: Spot, mut v: ui.View<Msg>) -> f32 {
+    let look = p.app.look
+    let line_h = vellum.layout.line_height(vellum.layout.BODY_PT * look.scale, look.scale)
+    let widths = p.column_widths(rows, at.width, mut v)
+    let y = at.y
+    v.col("tbl", ui.Box { w: .Fixed(at.width), style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+        for ri in 0..rows.len() {
+            let tallest = line_h
+            v.row_ix(ri, ui.Box { w: .Fill, align: .Start }) { mut v =>
+                let x = at.x
+                for ci in 0..widths.len() {
+                    v.col_ix(ci, ui.Box { w: .Fixed(widths[ci]), pad: ui.Insets.xy(CELL_PAD_X, CELL_PAD_Y) }) { mut v =>
+                        if ci < rows[ri].len() && !rows[ri][ci].is_empty() {
+                            let spot = Spot { x: x + CELL_PAD_X, y: y + CELL_PAD_Y, width: widths[ci] - 2.0 * CELL_PAD_X, align: aligns.get(ci) ?? .None, ..at }
+                            // The header row is bold.
+                            let runs = if ri == 0 { in_bold(rows[ri][ci]) } else { rows[ri][ci].clone() }
+                            tallest = std.num.max(tallest, p.render_runs(runs, vellum.layout.BODY_PT * look.scale, spot, mut v))
+                        } else {
+                            v.spacer("e", .Fill, .Fixed(line_h))
+                        }
+                    }
+                    x += widths[ci]
+                }
+            }
+            y += tallest + 2.0 * CELL_PAD_Y
+            if ri == 0 {
+                v.rect("hd", ui.Box { w: .Fill, h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(hairline(look.light)) }) })
+                y += 1.0
+            }
+        }
+    }
+    y - at.y
+}
+
+/// One width per column for every row, so the columns line up. Measured in
+/// bold, the widest a cell can be.
+priv fn Pen.column_widths(p: Pen, rows: Vec<Vec<Vec<vellum.blocks.Run>>>, avail: f32, mut v: ui.View<Msg>) -> Vec<f32> {
+    let look = p.app.look
+    let widths: Vec<f32> = []
+    for row in rows {
+        for ci in 0..row.len() {
+            let w = 2.0 * CELL_PAD_X + 1.0
+            for run in in_bold(row[ci]) {
+                w += if run.image is .Some(target) && p.picture(target) is .Some(pic) {
+                    pic.fit(avail, look.scale).w
+                } else {
+                    v.measure_text(run.text, font_for(run.style, look.plex, vellum.layout.BODY_PT * look.scale))
+                }
+            }
+            if ci == widths.len() { widths.push(w) } else { widths[ci] = std.num.max(widths[ci], w) }
+        }
+    }
+    vellum.layout.fit_columns(widths, avail)
+}
+
+priv fn in_bold(runs: Vec<vellum.blocks.Run>) -> Vec<vellum.blocks.Run> {
+    let out = runs.clone()
+    for r in mut out { r.style.bold = true }
+    out
+}

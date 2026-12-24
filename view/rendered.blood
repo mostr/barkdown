@@ -1,296 +1,211 @@
-/// Rendered blocks.
+/// Rendered blocks. Every row of text drawn is also noted in block coordinates,
+/// so a click finds the same text again.
 namespace vellum.view
 
-/// Where a node draws inside its block: top-left corner and width, plus how
-/// its text sits (dimmed in quotes, aligned in table cells).
+const CODE_PAD_X: f32 = 10.0
+const CODE_PAD_Y: f32 = 8.0
+priv const QUOTE_PAD_X: f32 = 14.0
+priv const QUOTE_PAD_Y: f32 = 2.0
+/// Space between a list marker and its text.
+priv const LIST_GAP: f32 = 8.0
+priv const TASK_W: f32 = 17.0
+priv const RULE_GAP: f32 = 6.0
+
+/// Draws one block, keeping count of its tasks and rows on the way.
+struct Pen {
+    app: view vellum.state.App
+    block: u64
+    tasks: u64 = 0
+    rows: Vec<vellum.layout.RenderedRow> = []
+}
+
+/// Where a node draws inside its block, and how its text sits.
 @derive(Copy)
 struct Spot {
-    x: f32
-    y: f32
+    x: f32 = 0.0
+    y: f32 = 0.0
     width: f32
-    dim: bool = false
+    /// Dimmed, inside quotes.
+    quiet: bool = false
     align: md.Align = .None
 }
 
-/// Draws `node` at `at` and returns its height. Every text row it draws is
-/// recorded in `rows` (block coordinates), so a click finds the same text.
-priv fn render_node(s: vellum.document.Model, block: u64, node: vellum.blocks.Node, at: Spot, mut tasks: u64, mut rows: Vec<vellum.layout.HitRow>, mut v: ui.View<Msg>) -> f32 {
+/// Draws `node` and returns its height.
+fn Pen.render(mut p: Pen, node: vellum.blocks.Node, at: Spot, mut v: ui.View<Msg>) -> f32 {
+    let scale = p.app.look.scale
     match node {
-        .Heading { level, runs } => render_runs(s, runs, heading_pt(level) * s.scale, false, at, mut rows, mut v)
-        .Para { runs, tight } => render_runs(s, runs, BODY_PT * s.scale, !tight, at, mut rows, mut v)
-        .Code { text } | .Raw { text } => render_code(s, text, at, mut rows, mut v)
-        .Rule => render_rule(s.light, mut v)
-        .Quote { children } => {
-            let bar = v.style(ui.Style {
-                pad: ui.Insets.xy(QUOTE_PAD_X, QUOTE_PAD_Y)
-                border_w: 1.5
-                border: .Some(hairline(s.light))
-            })
-            let y = at.y + QUOTE_PAD_Y
-            v.col("q", ui.Box { w: .Fixed(at.width), style: bar }) { mut v =>
-                for ci in 0..children.len() {
-                    let spot = Spot { x: at.x + QUOTE_PAD_X, y, width: at.width - 2.0 * QUOTE_PAD_X, dim: true }
-                    // Its own group: two paragraphs side by side must not share ids.
-                    v.col_ix(ci, ui.Box { w: .Fill }) { mut v =>
-                        y += render_node(s, block, children[ci], spot, mut tasks, mut rows, mut v)
-                    }
-                }
-            }
-            y + QUOTE_PAD_Y - at.y
+        .Heading { level, runs } => p.render_runs(runs, vellum.layout.text_size(level, scale), at, mut v)
+        .Para { runs, tight } => {
+            let h = p.render_runs(runs, vellum.layout.text_size(0, scale), at, mut v)
+            if tight { return h }
+            v.spacer("sp", .Fill, .Fixed(PARA_GAP))
+            h + PARA_GAP
         }
-        .List { ordered, start, items, tight } => render_list(s, block, ordered, start, items, tight, at, mut tasks, mut rows, mut v)
-        .Table { rows: cells, aligns } => render_table(s, cells, aligns, at, mut rows, mut v)
+        .Code { text } | .Raw { text } => p.render_code(text, at, mut v)
+        .Rule => {
+            v.spacer("g1", .Fill, .Fixed(RULE_GAP))
+            v.rect("rule", ui.Box { w: .Fill, h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(hairline(p.app.look.light)) }) })
+            v.spacer("g2", .Fill, .Fixed(RULE_GAP))
+            2.0 * RULE_GAP + 1.0
+        }
+        .Quote { children } => {
+            let bar = v.style(ui.Style { pad: ui.Insets.xy(QUOTE_PAD_X, QUOTE_PAD_Y), border_w: 1.5, border: .Some(hairline(p.app.look.light)) })
+            let inner = Spot { x: at.x + QUOTE_PAD_X, y: at.y + QUOTE_PAD_Y, width: at.width - 2.0 * QUOTE_PAD_X, quiet: true }
+            let h: f32 = 0.0
+            v.col("q", ui.Box { w: .Fixed(at.width), style: bar }) { mut v => h = p.render_all(children, inner, mut v) }
+            h + 2.0 * QUOTE_PAD_Y
+        }
+        .List { ordered, start, items, tight } => {
+            let marks = [if ordered { "${start + i}." } else { "•" } for i in 0..items.len()]
+            p.render_list(items, marks, if tight { 1.0 } else { 3.0 }, at, mut v)
+        }
+        .Table { rows, aligns } => p.render_table(rows, aligns, at, mut v)
     }
 }
 
-fn render_list(s: vellum.document.Model, block: u64, ordered: bool, start: u64, items: Vec<vellum.blocks.Item>, tight: bool, at: Spot, mut tasks: u64, mut rows: Vec<vellum.layout.HitRow>, mut v: ui.View<Msg>) -> f32 {
-    let line_h = vellum.layout.line_height(BODY_PT * s.scale, s.scale)
-    let font = font_for(vellum.blocks.RunStyle {}, s.faces, BODY_PT * s.scale)
-    let pad = if tight { 1.0 } else { 3.0 }
-    // The widest marker sets the indent, so item texts line up.
-    let last = start + items.len()
-    let marker_w = v.measure_text(if ordered { "${last - 1u64}." } else { "•" }, font)
-    for item in items {
-        if !(item.task is .None) && marker_w < TASK_W { marker_w = TASK_W }
-    }
-    let indent = marker_w + LIST_GAP
+/// Draws `nodes` below each other and returns their height.
+priv fn Pen.render_all(mut p: Pen, nodes: Vec<vellum.blocks.Node>, at: Spot, mut v: ui.View<Msg>) -> f32 {
     let y = at.y
-    let ix: u64 = 0
-    for item in items {
-        let inner = y + pad
-        v.row_ix(ix, ui.Box { w: .Fixed(at.width), align: .Start, style: v.style(ui.Style { pad: ui.Insets.xy(0.0, pad) }) }) { mut v =>
-            v.row("k", ui.Box { w: .Fixed(indent), h: .Fixed(line_h), align: if item.task is .None { .Start } else { .Center } }) { mut v =>
-                let marker = if ordered { "${start + ix}." } else { "•" }
-                render_marker(item.task, marker, font, mut tasks, block, s.light, mut v)
+    for i in 0..nodes.len() {
+        // Its own group: two paragraphs side by side must not share ids.
+        v.col_ix(i, ui.Box { w: .Fill }) { mut v => y += p.render(nodes[i], Spot { y, ..at }, mut v) }
+    }
+    y - at.y
+}
+
+/// `marks` are the items' numbers or bullets, `pad` the space around each item.
+priv fn Pen.render_list(mut p: Pen, items: Vec<vellum.blocks.Item>, marks: Vec<str>, pad: f32, at: Spot, mut v: ui.View<Msg>) -> f32 {
+    let look = p.app.look
+    let line_h = vellum.layout.line_height(vellum.layout.BODY_PT * look.scale, look.scale)
+    let font = bar_font(look, vellum.layout.BODY_PT * look.scale)
+    // The widest marker sets the indent, so item texts line up.
+    let indent = LIST_GAP + v.measure_text(marks[marks.len() - 1], font)
+    if items.any({ item => !(item.task is .None) }) { indent = std.num.max(indent, LIST_GAP + TASK_W) }
+    let y = at.y
+    for i in 0..items.len() {
+        let h = line_h
+        v.row_ix(i, ui.Box { w: .Fixed(at.width), align: .Start, pad: ui.Insets.xy(0.0, pad) }) { mut v =>
+            v.row("k", ui.Box { w: .Fixed(indent), h: .Fixed(line_h), align: if items[i].task is .None { .Start } else { .Center } }) { mut v =>
+                if items[i].task is .None {
+                    v.text("m", marks[i], v.style(ui.Style { color: .Some(muted(look.light)), font }))
+                } else {
+                    p.render_task_box(items[i].task is .Checked, mut v)
+                }
             }
             v.col("c", ui.Box { w: .Fixed(at.width - indent), min_h: line_h }) { mut v =>
-                for ci in 0..item.children.len() {
-                    let spot = Spot { x: at.x + indent, y: inner, width: at.width - indent, dim: at.dim }
-                    v.col_ix(ci, ui.Box { w: .Fill }) { mut v =>
-                        inner += render_node(s, block, item.children[ci], spot, mut tasks, mut rows, mut v)
-                    }
-                }
+                h = std.num.max(h, p.render_all(items[i].children, Spot { x: at.x + indent, y: y + pad, width: at.width - indent, ..at }, mut v))
             }
         }
-        let used = inner - y - pad
-        y += (if used > line_h { used } else { line_h }) + 2.0 * pad
-        ix += 1u64
+        y += h + 2.0 * pad
     }
     y - at.y
 }
 
-fn render_marker(task: vellum.blocks.Task, marker: str, font: ui.Font, mut task_ix: u64, block: u64, light: bool, mut v: ui.View<Msg>) {
-    match task {
-        .None => v.text("m", marker, v.style(ui.Style { color: .Some(muted(light)), font }))
-        .Unchecked | .Checked => {
-            let n = task_ix
-            task_ix += 1u64
-            let checked = task is .Checked
-            let tint = if checked { paper(light) } else { faint(light) }
-            v.system_symbol("t${n}", if checked { "checkmark.circle.fill" } else { "circle" }, TASK_W, 15.0, 2u8, ui.IconTint.Color { color: tint })
-            v.on_click(Msg.ToggleTask { block, task: n })
-        }
-    }
+priv fn Pen.render_task_box(mut p: Pen, checked: bool, mut v: ui.View<Msg>) {
+    let color = if checked { paper(p.app.look.light) } else { faint(p.app.look.light) }
+    v.system_symbol("t${p.tasks}", if checked { "checkmark.circle.fill" } else { "circle" }, TASK_W, 15.0, 2, .Color { color })
+    v.on_click(Msg.ToggleTask { block: p.block, task: p.tasks })
+    p.tasks += 1
 }
 
-priv fn render_runs(s: vellum.document.Model, runs: Vec<vellum.blocks.Run>, size_pt: f32, spaced: bool, at: Spot, mut rows: Vec<vellum.layout.HitRow>, mut v: ui.View<Msg>) -> f32 {
-    let light = s.light
-    let text_h = vellum.layout.line_height(size_pt, s.scale)
-    if runs.len() == 0u64 {
-        let h = if spaced { 14.0 } else { text_h }
-        v.rect("p", ui.Box { w: .Fill, h: .Fixed(h) })
-        return h
+/// Wrapped text, `size` points tall.
+fn Pen.render_runs(mut p: Pen, runs: Vec<vellum.blocks.Run>, size: f32, at: Spot, mut v: ui.View<Msg>) -> f32 {
+    let look = p.app.look
+    let text_h = vellum.layout.line_height(size, look.scale)
+    let pieces = vellum.layout.run_pieces(p.without_missing_pictures(runs))
+    for piece in mut pieces {
+        piece.w = v.measure_text(piece.text, font_for(piece.style, look.plex, size))
+        if piece.image is .Some(target) && p.picture(target) is .Some(pic) {
+            let fit = pic.fit(at.width, look.scale)
+            piece.picture = pic.id
+            piece.w = fit.w
+            piece.h = fit.h
+        }
     }
-    let pieces = if runs.any({ r => r.image is .Some(_) }) { vellum.layout.split_words(pictured(s, runs)) } else { vellum.layout.split_words(runs) }
-    for p in mut pieces {
-        p.w = v.measure_text(p.text, font_for(p.style, s.faces, size_pt))
-        let .Some(dest) = p.image else { continue }
-        let .Some(pic) = vellum.pictures.pic_for(s, dest) else { continue }
-        let (w, h) = pic_size(pic, at.width, s.scale)
-        p.w = w
-        p.h = h
-        p.pic = pic.id
-    }
-    let fitted = vellum.layout.split_wide(move pieces, at.width) { t, st => v.measure_text(t, font_for(st, s.faces, size_pt)) }
-    let lines = vellum.layout.layout_lines(move fitted, at.width, false)
+    let fitted = vellum.layout.split_wide(move pieces, at.width) { t, style => v.measure_text(t, font_for(style, look.plex, size)) }
+    let lines = vellum.layout.wrap(move fitted, at.width, .Trim)
     let y = at.y
-    let li: u64 = 0
-    for line in move lines {
-        let line_w: f32 = 0.0
+    for i in 0..lines.len() {
+        let spare = std.num.max(at.width - vellum.layout.width_of(lines[i]), 0.0)
+        let inset: f32 = match at.align { .Right => spare, .Center => spare / 2.0, _ => 0.0 }
         // A line with a picture is as tall as the picture.
-        let line_h = text_h
-        for p in line {
-            line_w += p.w
-            if p.h > line_h { line_h = p.h }
+        let h = lines[i].fold(text_h) { h, piece => std.num.max(h, piece.h) }
+        v.row_ix(i, ui.Box { h: .Fixed(h), align: if h > text_h { .End } else { .Start } }) { mut v =>
+            render_line(lines[i], ui.Rect.new(inset, h - text_h, at.width, text_h), size, at.quiet, look, mut v)
         }
-        let drop = line_h - text_h
-        let spare = if at.width > line_w { at.width - line_w } else { 0.0 }
-        let shift = match at.align { .Right => spare, .Center => spare / 2.0, _ => 0.0 }
-        v.row_ix(li, ui.Box { h: .Fixed(line_h), gap: 0.0, align: if drop > 0.0 { .End } else { .Start } }) { mut v =>
-            // Code boxes and strike lines go behind the words, spaces included.
-            let x = shift
-            for p in line {
-                if p.style.code {
-                    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, drop + 2.0, p.w, text_h - 4.0), fill: code_bg(light) })
-                }
-                if p.style.strike {
-                    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, drop + text_h / 2.0, p.w, 1.0), fill: ink_for(p.style, at.dim, light) })
-                }
-                x += p.w
-            }
-            if shift > 0.0 { v.spacer("sh", .Fixed(shift), .Fixed(line_h)) }
-            let pi: u64 = 0
-            for p in line {
-                let style = v.style(ui.Style {
-                    color: .Some(ink_for(p.style, at.dim, light))
-                    font: font_for(p.style, s.faces, size_pt)
-                })
-                // Exactly the measured width: what a click is mapped with.
-                v.row_ix(pi, ui.Box { w: .Fixed(p.w), h: .Hug }) { mut v => draw_piece(p, text_h, style, mut v) }
-                pi += 1u64
-            }
-        }
-        rows.push(vellum.layout.HitRow { x: at.x, y, w: at.width, h: line_h, inset: shift, pieces: line })
-        y += line_h
-        li += 1u64
-    }
-    if spaced {
-        v.spacer("sp", .Fill, .Fixed(PARA_GAP))
-        y += PARA_GAP
+        p.rows.push(vellum.layout.RenderedRow { x: at.x, y, w: at.width, h, inset, pieces: lines[i].clone() })
+        y += h
     }
     y - at.y
 }
 
-/// One word, emoji or picture of a line.
-fn draw_piece(p: vellum.layout.Piece, line_h: f32, style: ui.StyleId, mut v: ui.View<Msg>) {
-    if !p.pic.is_none() {
-        v.image("r", ui.Size { w: p.w, h: p.h }, p.pic)
-        return
+/// The pieces of one line; `box` is where its text sits in the row.
+priv fn render_line(line: Vec<vellum.layout.Piece>, box: ui.Rect, size: f32, quiet: bool, look: vellum.state.Look, mut v: ui.View<Msg>) {
+    // Code boxes and strike lines go behind the words, spaces included.
+    let x = box.x
+    for piece in line {
+        if piece.style.code { fill(ui.Rect.new(x, box.y + 2.0, piece.w, box.h - 4.0), code_bg(look.light), mut v) }
+        if piece.style.strike { fill(ui.Rect.new(x, box.y + box.h / 2.0, piece.w, 1.0), ink_for(piece.style, quiet, look.light), mut v) }
+        x += piece.w
     }
-    if p.emoji { draw_emoji(p.text, if p.w < line_h { p.w } else { line_h }, mut v) } else { v.text("r", p.text, style) }
+    if box.x > 0.0 { v.spacer("sh", .Fixed(box.x), .Fixed(box.h)) }
+    for i in 0..line.len() {
+        let style = v.style(ui.Style { color: .Some(ink_for(line[i].style, quiet, look.light)), font: font_for(line[i].style, look.plex, size) })
+        // Exactly the measured width: what a click is mapped with.
+        v.row_ix(i, ui.Box { w: .Fixed(line[i].w), h: .Hug }) { mut v => render_piece(line[i], box.h, style, mut v) }
+    }
 }
 
-fn draw_emoji(text: str, side: f32, mut v: ui.View<Msg>) {
-    v.icon_styled("r", text, ui.Size { w: side, h: side }, ui.IconSpec { kind: .Emoji, tint: .Native { alpha: 1.0 } }, ui.StyleId.none())
+priv fn render_piece(piece: vellum.layout.Piece, line_h: f32, style: ui.StyleId, mut v: ui.View<Msg>) {
+    if !piece.picture.is_none() {
+        v.image("r", ui.Size { w: piece.w, h: piece.h }, piece.picture)
+    } else if piece.ink is .Emoji {
+        draw_emoji(piece.text, std.num.min(piece.w, line_h), mut v)
+    } else {
+        v.text("r", piece.text, style)
+    }
 }
 
-/// A picture's size on the page: its own, shrunk to the column.
-fn pic_size(p: vellum.pictures.Pic, max_w: f32, scale: f32) -> (f32, f32) {
-    let w = p.w.to_f32() * scale
-    let h = p.h.to_f32() * scale
-    if w <= max_w || !(max_w > 0.0) { (w, h) } else { (max_w, h * max_w / w) }
+/// A code block: the same rows the code editor lays out, so entering and
+/// leaving it moves nothing.
+priv fn Pen.render_code(mut p: Pen, text: str, at: Spot, mut v: ui.View<Msg>) -> f32 {
+    let look = p.app.look
+    let width = at.width - 2.0 * CODE_PAD_X
+    let body = if text.ends_with("\n") { text[0..text.len() - 1] } else { text }
+    let rows = vellum.layout.source_rows(body, width, look.scale, true) { t, style, size => v.measure_text(t, font_for(style, look.plex, size)) }
+    let shell = v.style(ui.Style { bg: .Some(code_bg(look.light)), radius: 4.0, pad: ui.Insets.xy(CODE_PAD_X, CODE_PAD_Y), clip_children: true })
+    let mono = v.style(ui.Style { color: .Some(paper(look.light)), font: bar_font(look, vellum.layout.BODY_PT * look.scale) })
+    let top = at.y + CODE_PAD_Y
+    v.col("code", ui.Box { w: .Fixed(at.width), style: shell }) { mut v =>
+        for i in 0..rows.len() {
+            let r = rows[i]
+            v.row_ix(i, ui.Box { h: .Fixed(r.h), align: .Center }) { mut v =>
+                if r.pieces.any({ piece => piece.ink is .Emoji }) {
+                    for k in 0..r.pieces.len() {
+                        v.row_ix(k, ui.Box { w: .Fixed(r.pieces[k].w), h: .Hug }) { mut v => render_piece(r.pieces[k], r.h, mono, mut v) }
+                    }
+                } else {
+                    v.text("t", if r.pieces.is_empty() { " " } else { vellum.layout.text_of(r.pieces) }, mono)
+                }
+            }
+            p.rows.push(vellum.layout.RenderedRow { x: at.x + CODE_PAD_X, y: top + r.y, w: width, h: r.h, pieces: r.pieces.clone(), breaks: !vellum.layout.is_soft_wrap(rows, i) })
+        }
+    }
+    let last = rows[rows.len() - 1]
+    last.y + last.h + 2.0 * CODE_PAD_Y
+}
+
+/// The loaded picture for `target`, if there is one.
+fn Pen.picture(p: Pen, target: str) -> Option<view vellum.pictures.Picture> from { p } {
+    vellum.pictures.find_loaded(p.app.pictures, p.app.doc.file.path, target)
 }
 
 /// `runs` with pictures that are not loaded turned into plain words, so their
 /// alt text wraps like any other.
-fn pictured(s: vellum.document.Model, runs: Vec<vellum.blocks.Run>) -> Vec<vellum.blocks.Run> {
-    let out: Vec<vellum.blocks.Run> = []
-    for r in runs {
-        let shown = match r.image { .Some(dest) => vellum.pictures.pic_for(s, dest) is .Some(_), .None => false }
-        out.push(vellum.blocks.Run { text: r.text.clone(), dest: r.dest.clone(), image: if shown { r.image.clone() } else { .None }, ..r })
+priv fn Pen.without_missing_pictures(p: Pen, runs: Vec<vellum.blocks.Run>) -> Vec<vellum.blocks.Run> {
+    let out = runs.clone()
+    for r in mut out {
+        if r.image is .Some(target) && p.picture(target) is .None { r.image = .None }
     }
     out
-}
-
-/// A code block: the same rows the code editor lays out, so entering and
-/// leaving it moves nothing and long lines wrap in both.
-fn render_code(s: vellum.document.Model, text: str, at: Spot, mut rows: Vec<vellum.layout.HitRow>, mut v: ui.View<Msg>) -> f32 {
-    let body = if text.ends_with("\n") { text[0..text.len - 1u64] } else { text }
-    let lines = vellum.layout.hit_lines_mode(body, at.width - 2.0 * CODE_PAD_X, s.scale, true) { t, st, pt => v.measure_text(t, font_for(st, s.faces, pt)) }
-    let shell = v.style(ui.Style { bg: .Some(code_bg(s.light)), radius: 4.0, pad: ui.Insets.xy(CODE_PAD_X, CODE_PAD_Y), clip_children: true })
-    let mono = v.style(ui.Style { color: .Some(paper(s.light)), font: font_for(vellum.blocks.RunStyle {}, s.faces, BODY_PT * s.scale) })
-    let y = at.y + CODE_PAD_Y
-    v.col("code", ui.Box { w: .Fixed(at.width), style: shell }) { mut v =>
-        for li in 0..lines.len() {
-            let line = lines[li]
-            v.row_ix(li, ui.Box { h: .Fixed(line.h), align: .Center }) { mut v =>
-                let colour: bool = false
-                for p in line.pieces { if p.emoji { colour = true } }
-                if colour {
-                    for pi in 0..line.pieces.len() {
-                        v.row_ix(pi, ui.Box { w: .Fixed(line.pieces[pi].w), h: .Hug }) { mut v => draw_piece(line.pieces[pi], line.h, mono, mut v) }
-                    }
-                } else {
-                    v.text("t", if line.text.len == 0u64 { " " } else { line.text }, mono)
-                }
-            }
-            rows.push(vellum.layout.HitRow { x: at.x + CODE_PAD_X, y, w: at.width - 2.0 * CODE_PAD_X, h: line.h, pieces: line.pieces, breaks: li == 0u64 || lines[li - 1u64].end < line.start })
-            y += line.h
-        }
-    }
-    y + CODE_PAD_Y - at.y
-}
-
-fn render_rule(light: bool, mut v: ui.View<Msg>) -> f32 {
-    let line = v.style(ui.Style { bg: .Some(hairline(light)) })
-    v.spacer("g1", .Fill, .Fixed(RULE_GAP))
-    v.rect("rule", ui.Box { w: .Fill, h: .Fixed(1.0), style: line })
-    v.spacer("g2", .Fill, .Fixed(RULE_GAP))
-    2.0 * RULE_GAP + 1.0
-}
-
-fn render_table(s: vellum.document.Model, cells: Vec<Vec<Vec<vellum.blocks.Run>>>, aligns: Vec<md.Align>, at: Spot, mut rows: Vec<vellum.layout.HitRow>, mut v: ui.View<Msg>) -> f32 {
-    if cells.len() == 0u64 { return 0.0 }
-    let ncols: u64 = aligns.len()
-    for row in cells { if row.len() > ncols { ncols = row.len() } }
-    // One width per column for every row, so the columns line up.
-    let size = BODY_PT * s.scale
-    let line_h = vellum.layout.line_height(size, s.scale)
-    let natural: Vec<f32> = []
-    for ci in 0..ncols {
-        let widest: f32 = 0.0
-        for row in cells {
-            if ci < row.len() {
-                let w: f32 = 0.0
-                for run in row[ci] {
-                    let st = vellum.blocks.RunStyle { bold: true, ..run.style }
-                    let pic = match run.image { .Some(dest) => vellum.pictures.pic_for(s, dest), .None => Option<vellum.pictures.Pic>.None }
-                    w += match pic {
-                        .Some(p) => {
-                            let (pw, _) = pic_size(p, at.width, s.scale)
-                            pw
-                        }
-                        .None => v.measure_text(run.text, font_for(st, s.faces, size))
-                    }
-                }
-                if w > widest { widest = w }
-            }
-        }
-        natural.push(widest + 2.0 * CELL_PAD_X + 1.0)
-    }
-    let ws = vellum.layout.column_widths(natural, at.width)
-    let y = at.y
-    v.col("tbl", ui.Box { w: .Fixed(at.width), style: v.style(ui.Style { clip_children: true }) }) { mut v =>
-        for ri in 0..cells.len() {
-            let tallest = line_h
-            v.row_ix(ri, ui.Box { w: .Fill, align: .Start }) { mut v =>
-                let x = at.x
-                for ci in 0..ncols {
-                    v.col_ix(ci, ui.Box { w: .Fixed(ws[ci]), style: v.style(ui.Style { pad: ui.Insets.xy(CELL_PAD_X, CELL_PAD_Y) }) }) { mut v =>
-                        if ci < cells[ri].len() && cells[ri][ci].len() > 0u64 {
-                            // The header row is bold; body cells keep their own styles.
-                            let runs: Vec<vellum.blocks.Run> = []
-                            for run in cells[ri][ci] {
-                                runs.push(vellum.blocks.Run { text: run.text.clone(), style: vellum.blocks.RunStyle { bold: run.style.bold || ri == 0u64, ..run.style }, dest: run.dest.clone(), image: run.image.clone() })
-                            }
-                            let align = if ci < aligns.len() { aligns[ci] } else { md.Align.None }
-                            let spot = Spot { x: x + CELL_PAD_X, y: y + CELL_PAD_Y, width: ws[ci] - 2.0 * CELL_PAD_X, dim: at.dim, align }
-                            let h = render_runs(s, runs, size, false, spot, mut rows, mut v)
-                            if h > tallest { tallest = h }
-                        } else {
-                            v.spacer("e", .Fill, .Fixed(line_h))
-                        }
-                    }
-                    x += ws[ci]
-                }
-            }
-            y += tallest + 2.0 * CELL_PAD_Y
-            if ri == 0u64 {
-                // A hairline under the header.
-                v.rect("hd", ui.Box { w: .Fill, h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(hairline(s.light)) }) })
-                y += 1.0
-            }
-        }
-    }
-    y - at.y
 }

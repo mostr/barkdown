@@ -1,372 +1,243 @@
-/// The document: its text, blocks, and the editor on the focused one.
+/// The open document: its text, the blocks parsed from it, and the editor on
+/// the focused one. Nothing here knows about windows, colours or scrolling.
 namespace vellum.document
 
-pub struct Model {
+pub struct Document {
     pub text: str = ""
-    pub blocks: Vec<vellum.blocks.Blk> = []
-    pub path: Option<str> = .None
-    pub dirty: bool = false
-    /// The file uses Windows line ends; `text` never does (see `load_file`).
-    pub crlf: bool = false
-    /// The file's content as last read or written here: anything else found
-    /// there came from another program.
-    disk: Option<str> = .None
-    /// Which version of the file the text, and the file itself, descend from.
-    /// They differ after undoing a reload: saving then would silently drop
-    /// the other program's text.
-    epoch: u64 = 0
-    disk_epoch: u64 = 0
-    /// Reloads so far, to number the versions.
-    reloads: u64 = 0
-    /// The file changed elsewhere while this document has unsaved edits; the
-    /// user picks a version in the conflict bar.
-    pub conflict: bool = false
-    /// The open find bar.
-    pub find: Option<Find> = .None
-    /// The link under the pointer, named in the footer.
-    pub hover: str = ""
-    /// The user's home folder, shown as `~`.
-    pub home: str = ""
-    /// A clicked link, for the loop to follow.
-    pub link_request: Option<str> = .None
-    /// Pictures the window holds for this document.
-    pub pics: Vec<vellum.pictures.Pic> = []
-    /// A page scroll for the loop to do: true is down.
-    pub page: Option<bool> = .None
-    /// Another document was opened: the loop scrolls to its top.
-    pub to_top: bool = false
-    /// The text may have become shorter than the scroll position.
-    pub to_fit: bool = false
-    /// Turns left to hand the keyboard to the focused block.
-    pub refocus: u64 = 0
-    /// Counts parses, so the loop knows when to look for new pictures.
-    pub parsed: u64 = 1
-    pub focus: Option<u64> = .None
-    pub ed: Option<vellum.editor.Ed> = .None
-    pub status: str = ""
-    /// The live window's host handle, for clipboard access in the loop.
-    pub host: u64 = 0
-    pub faces: vellum.view.Faces = vellum.view.Faces {}
-    /// Clipboard work queued from `on` (the loop owns the window host).
-    pub clip_request: Option<ClipReq> = .None
-    /// File work queued from `on` (dialogs and I/O need the loop's provides).
-    pub file_request: Option<FileReq> = .None
-    /// The palette mode: false is dark, true is light.
-    pub light: bool = false
-    /// Text size multiplier (Cmd+= / Cmd+- / Cmd+0).
-    pub scale: f32 = 1.0
-    /// Column width: narrow, wide or full (footer toggle).
-    pub measure: vellum.view.Measure = .Auto
-    /// True while a press is held: moves extend the selection, hover does not.
-    pub dragging: bool = false
-    /// Document-wide undo: whole-text snapshots, so undo survives blocks
-    /// splitting, merging and focus moving.
-    undo: Vec<DocSnap> = []
-    redo: Vec<DocSnap> = []
-    /// Set by edits and caret moves: the loop scrolls the caret into view.
-    pub follow: bool = false
-    /// The last edit was typing inside a word; the next letter joins its step.
-    typing: bool = false
-    /// The last edit was a Backspace/Delete; the next one joins its step.
-    deleting: bool = false
+    pub blocks: Vec<vellum.blocks.Block> = []
+    /// Where the caret is; `.None` while just reading.
+    pub editor: Option<vellum.editor.Editor> = .None
+    pub file: File = File {}
+    /// Counts parses, so others can tell when the text changed.
+    pub version: u64 = 1
+    history: History = History {}
 }
 
-struct DocSnap {
-    text: str
-    /// Global caret offset before the edit.
-    caret: u64
-    crlf: bool = false
-    epoch: u64 = 0
+pub fn Document.new(text: str) -> Document {
+    Document { text: text.clone(), blocks: vellum.blocks.parse_blocks(text) }
 }
 
-const DOC_HISTORY: u64 = 200
-/// How long to wait for a block to be drawn before the keyboard goes there.
-const REFOCUS_TURNS: u64 = 8
-
-@derive(Copy, Eq, Show)
-pub enum FileReq { Save, SaveAs, Open, KeepMine, LoadTheirs }
-
-@derive(Eq, Show)
-pub enum ClipReq { Read, Write(str) }
-
-pub fn Model.new(text: str) -> Model {
-    Model { text: text.clone(), blocks: vellum.blocks.parse_blocks(text) }
+/// The block being edited.
+pub fn Document.focus(d: Document) -> Option<u64> {
+    match d.editor { .Some(e) => .Some(e.block), .None => .None }
 }
 
-pub fn Model.set_text(mut m: Model, text: str) {
-    m.text = text.clone()
-    refresh(mut m)
-    m.focus = .None
-    m.ed = .None
+/// Number of whitespace-separated words.
+pub fn Document.words(d: Document) -> u64 {
+    let n: u64 = 0
+    let in_word = false
+    for i in 0..d.text.len() {
+        let blank = std.text.is_ascii_space(d.text.byte(i))
+        if !blank && !in_word { n += 1 }
+        in_word = !blank
+    }
+    n
 }
 
-fn refresh(mut m: Model) {
-    m.parsed += 1u64
-    m.blocks = vellum.blocks.parse_blocks(m.text)
-}
-
-/// Focuses block `i` with the caret at `caret` (clamped). A zero-block document
-/// accepts `i == 0` as a virtual empty block at the end.
-pub fn Model.focus_block(mut m: Model, block: u64, caret: u64) -> bool {
-    if m.blocks.len() == 0u64 {
-        if block != 0u64 { return false }
-        m.ed = .Some(vellum.editor.Ed.new(0u64, m.text.len, "", caret))
-        m.focus = .Some(0u64)
+/// Puts the caret into block `block`. An empty document takes block 0 as a
+/// virtual one.
+pub fn Document.enter(mut d: Document, block: u64, caret: u64) -> bool {
+    if d.blocks.is_empty() {
+        if block != 0 { return false }
+        d.editor = .Some(vellum.editor.Editor.new(0, d.text.len(), "", caret))
         return true
     }
-    if block >= m.blocks.len() { return false }
-    ensure_code_line(mut m, block)
-    let (a, b) = edit_range(m, block)
-    let e = vellum.editor.Ed.new(block, a, m.text[a..b].clone(), caret)
-    m.ed = .Some(vellum.editor.Ed { code: closed_fence(m, block), ..e })
-    m.focus = .Some(block)
+    if block >= d.blocks.len() { return false }
+    add_code_line(mut d, block)
+    d.editor = .Some(editor_on(d, block, caret))
     true
 }
 
-/// Editable span of block `ix` as global offsets: the code lines of a
-/// closed fenced block (its fences are syntax), else the block's source.
-fn edit_range(m: Model, ix: u64) -> (u64, u64) {
-    let s = m.blocks[ix].start
-    let ce = content_end(m, ix)
-    if !closed_fence(m, ix) { return (s, ce) }
-    let src = m.text[s..ce]
-    let inner_start = s + (src.find("\n") ?? 0u64) + 1u64
-    let close_start = s + vellum.source.line_start_of(src, src.len)
-    if close_start <= inner_start { return (inner_start, inner_start) }
-    (inner_start, close_start - 1u64)
+/// Back to just reading.
+pub fn Document.leave(mut d: Document) { d.editor = .None }
+
+/// Opens a fresh line after the last block. The text only changes once
+/// something is typed.
+pub fn Document.enter_end(mut d: Document) {
+    if d.blocks.is_empty() {
+        let _ = d.enter(0, 0)
+        return
+    }
+    let last = d.blocks.len() - 1
+    let start = content_end(d, last)
+    let tail = d.text[start..].clone()
+    // One blank line apart, whatever the file ends with.
+    while vellum.source.line_count(tail) < 3 { tail.push("\n") }
+    let e = vellum.editor.Editor.new(last, start, tail, tail.len())
+    d.editor = .Some(vellum.editor.Editor { area: .Gap, end: d.text.len(), ..e })
 }
 
-/// A fence pair with no line between ("```\n```") gets an empty code line,
-/// so the code editor has somewhere to type.
-fn ensure_code_line(mut m: Model, ix: u64) {
-    if !closed_fence(m, ix) { return }
-    let s = m.blocks[ix].start
-    let ce = content_end(m, ix)
-    let src = m.text[s..ce]
-    let inner_start = s + (src.find("\n") ?? 0u64) + 1u64
-    let close_start = s + vellum.source.line_start_of(src, src.len)
-    if close_start > inner_start { return }
-    m.text = "${m.text[0..inner_start]}\n${m.text[inner_start..]}"
-    refresh(mut m)
+pub fn Document.set_caret(mut d: Document, at: u64, extend: bool) {
+    on_editor(mut d) { mut e => e.set_caret(at, extend) }
+}
+
+/// Shows IME text at the caret; an empty one ends the composition.
+pub fn Document.compose(mut d: Document, text: str, caret: u64) {
+    on_editor(mut d) { mut e =>
+        e.ime = if text.is_empty() { .None } else { .Some(vellum.editor.Preedit { text: text.clone(), caret }) }
+    }
+}
+
+/// Ticks or unticks the `task`-th task box of `block`.
+pub fn Document.toggle_task(mut d: Document, block: u64, task: u64) {
+    if block >= d.blocks.len() { return }
+    let before = snapshot(d)
+    let (start, end) = (d.blocks[block].start, d.blocks[block].end)
+    let new = vellum.blocks.toggle_task(d.text[start..end].clone(), task)
+    if new == d.text[start..end] { return }
+    splice(mut d, start, end, new)
+    // A box keeps its length, so every offset still holds.
+    if d.editor is .Some(e) { d.editor = .Some(editor_again(d, e)) }
+    record(mut d, move before, .None)
+}
+
+/// Editor `e` over the same stretch of the text as it is now.
+priv fn editor_again(d: Document, e: vellum.editor.Editor) -> vellum.editor.Editor {
+    vellum.editor.Editor { text: if e.is_gap() { e.text.clone() } else { d.text[e.start..e.end].clone() }, ime: .None, ..e.clone() }
+}
+
+// --- The text and its blocks -------------------------------------------------
+
+priv fn reparse(mut d: Document) {
+    d.version += 1
+    d.blocks = vellum.blocks.parse_blocks(d.text)
+}
+
+/// Puts `new` in place of `start..end` and re-parses.
+priv fn splice(mut d: Document, start: u64, end: u64, new: str) {
+    d.text = "${d.text[0..start]}${new}${d.text[end..]}"
+    d.file.dirty = true
+    reparse(mut d)
+}
+
+/// The editable stretch of block `ix`: the code lines of a closed fenced block
+/// (its fences are syntax), else the block's source.
+priv fn edit_range(d: Document, ix: u64) -> (u64, u64) {
+    let start = d.blocks[ix].start
+    let end = content_end(d, ix)
+    if !is_closed_fence(d, ix) { return (start, end) }
+    let inner = vellum.source.line_end(d.text, start) + 1
+    let close = vellum.source.line_start(d.text, end)
+    (inner, if close > inner { close - 1 } else { inner })
+}
+
+/// The source of block `ix` that clicks and links resolve against.
+pub fn Document.block_source(d: Document, ix: u64) -> view str from { d } {
+    let (a, b) = edit_range(d, ix)
+    d.text[a..b]
+}
+
+priv fn editor_on(d: Document, ix: u64, caret: u64) -> vellum.editor.Editor {
+    let (a, b) = edit_range(d, ix)
+    let e = vellum.editor.Editor.new(ix, a, d.text[a..b].clone(), caret)
+    if is_closed_fence(d, ix) { vellum.editor.Editor { area: .Code, ..e } } else { e }
+}
+
+/// A fence pair with nothing between gets an empty code line to type on.
+priv fn add_code_line(mut d: Document, ix: u64) {
+    if !is_closed_fence(d, ix) { return }
+    let inner = vellum.source.line_end(d.text, d.blocks[ix].start) + 1
+    if vellum.source.line_start(d.text, content_end(d, ix)) > inner { return }
+    d.text = "${d.text[0..inner]}\n${d.text[inner..]}"
+    reparse(mut d)
 }
 
 /// Whether block `ix` is a fenced code block with its closing fence.
-fn closed_fence(m: Model, ix: u64) -> bool {
-    if !(m.blocks[ix].node is .Code { .. }) { return false }
-    let src = m.text[m.blocks[ix].start..content_end(m, ix)]
-    let t = src.trim()
-    (t.starts_with("```") && t.ends_with("```") && src.contains("\n")) || (t.starts_with("~~~") && t.ends_with("~~~") && src.contains("\n"))
+priv fn is_closed_fence(d: Document, ix: u64) -> bool {
+    if !(d.blocks[ix].node is .Code { .. }) { return false }
+    let src = d.text[d.blocks[ix].start..content_end(d, ix)].trim()
+    src.contains("\n") && (src.starts_with("```") && src.ends_with("```") || src.starts_with("~~~") && src.ends_with("~~~"))
 }
 
-/// True for blocks whose source must not be merged into (fences, tables, rules).
-fn is_solid(m: Model, ix: u64) -> bool {
-    match m.blocks[ix].node {
-        .Code { .. } | .Table { .. } | .Rule | .Raw { .. } => true
-        _ => false
-    }
+/// Blocks whose source must not be merged into.
+priv fn is_solid(d: Document, ix: u64) -> bool {
+    d.blocks[ix].node is .Code { .. } | .Table { .. } | .Rule | .Raw { .. }
 }
 
-/// Where block `ix`'s editable text ends: its span without trailing newlines,
-/// extended over trailing spaces on its last line (the parser may drop them).
-fn content_end(m: Model, ix: u64) -> u64 {
-    let b_start = m.blocks[ix].start
-    let zone_end = edit_end(m.blocks, m.text.len, ix)
-    let ce = if m.blocks[ix].end > zone_end { zone_end } else { m.blocks[ix].end }
-    while ce > b_start && m.text.byte(ce - 1u64) == '\n' { ce -= 1u64 }
-    while ce < zone_end && m.text.byte(ce) != '\n' { ce += 1u64 }
-    ce
+/// Where block `ix`'s editable text ends: without trailing newlines, but with
+/// the spaces at the end of its last line, which the parser may drop.
+priv fn content_end(d: Document, ix: u64) -> u64 {
+    let zone = zone_end(d, ix)
+    let at = std.num.min(d.blocks[ix].end, zone)
+    while at > d.blocks[ix].start && d.text.byte(at - 1) == '\n' { at -= 1 }
+    std.num.min(vellum.source.line_end(d.text, at), zone)
 }
 
-/// Splices the focused editor's text back into the document, re-parses, and
-/// puts the editor where the caret landed: on a block's source, or in the gap
-/// after a block once a newline separates the caret from it. Keeps undo
-/// history when the editor's span did not change shape.
-fn sync_ed(mut m: Model) {
-    let .Some(ed) = std.mem.replace(mut m.ed, .None) else { return }
-    let lo = if ed.start > m.text.len { m.text.len } else { ed.start }
-    let hi = if ed.end > m.text.len { m.text.len } else { ed.end }
-    let hi = if hi < lo { lo } else { hi }
-    let text = "${m.text[0..lo]}${ed.text}${m.text[hi..]}"
-    // Caret moves come through here too: only real edits are unsaved work.
-    let edited = text != m.text
-    let caret = if ed.sel.caret > ed.text.len { ed.text.len } else { ed.sel.caret }
-    let global = lo + caret
-    if edited {
-        m.text = text
-        m.dirty = true
-        refresh(mut m)
-    }
-
-    if m.blocks.len() > 0u64 {
-        let target = block_at(m.blocks, global)
-        let ce = content_end(m, target)
-        let zone_end = edit_end(m.blocks, m.text.len, target)
-        let keep_gap = global > ce && ed.gap && ed.start == ce && ce + ed.text.len == zone_end
-        let (ra, rb) = edit_range(m, target)
-        let keep_src = global <= ce && !ed.gap && ed.code == closed_fence(m, target) && ed.start == ra && ra + ed.text.len == rb
-        if ed.block == target && (keep_gap || keep_src) {
-            // Same span as before: keep selection and the editor's state.
-            ed.end = ed.start + ed.text.len
-            // It covers one block now, even if a selection spanned several.
-            ed.span = 0u64
-            m.ed = .Some(move ed)
-            return
-        }
-    }
-    place(mut m, global)
+/// The end of block `ix` with the blank space after it: the next block, or the
+/// end of the document.
+priv fn zone_end(d: Document, ix: u64) -> u64 {
+    if ix + 1 < d.blocks.len() { d.blocks[ix + 1].start } else { d.text.len() }
 }
 
-/// Builds a fresh editor for the caret at global offset `global`: on a
-/// block's source, or in the gap after a block once a newline separates
-/// the caret from it.
-fn place(mut m: Model, global: u64) {
-    if m.blocks.len() == 0u64 {
-        let e = vellum.editor.Ed.new(0u64, m.text.len, "", 0u64)
-        m.ed = .Some(e)
-        m.focus = .Some(0u64)
-        return
-    }
-    let target = block_at(m.blocks, global)
-    let ce = content_end(m, target)
-    let zone_end = edit_end(m.blocks, m.text.len, target)
-    if global > ce {
-        let base = vellum.editor.Ed.new(target, ce, m.text[ce..zone_end].clone(), global - ce)
-        m.ed = .Some(vellum.editor.Ed { gap: true, ..base })
-    } else {
-        ensure_code_line(mut m, target)
-        let (a, b) = edit_range(m, target)
-        let at = if global < a { a } else if global > b { b } else { global }
-        let e = vellum.editor.Ed.new(target, a, m.text[a..b].clone(), at - a)
-        m.ed = .Some(vellum.editor.Ed { code: closed_fence(m, target), ..e })
-    }
-    m.focus = .Some(target)
-}
-
-/// Puts the caret on a fresh line after the last block, ready for a new
-/// paragraph. The document only changes once something is typed.
-pub fn Model.focus_end(mut m: Model) {
-    let n = m.blocks.len()
-    if n == 0u64 {
-        let _ = m.focus_block(0u64, 0u64)
-        return
-    }
-    let last = n - 1u64
-    let ce = content_end(m, last)
-    let sep = m.text[ce..].clone()
-    let nl: u64 = 0
-    for i in 0..sep.len {
-        if sep.byte(i) == '\n' { nl += 1u64 }
-    }
-    let pad = if nl >= 2u64 { "" } else if nl == 1u64 { "\n" } else { "\n\n" }
-    let text = "${sep}${pad}"
-    let base = vellum.editor.Ed.new(last, ce, text, text.len)
-    m.ed = .Some(vellum.editor.Ed { gap: true, end: m.text.len, ..base })
-    m.focus = .Some(last)
-}
-
-/// The end of block `ix`'s editing zone: its content plus the separator
-/// after it, up to the next block (or the end of the document). A caret
-/// typing trailing newlines stays in this zone instead of snapping back.
-fn edit_end(blocks: Vec<vellum.blocks.Blk>, text_len: u64, ix: u64) -> u64 {
-    let next = ix + 1u64
-    if next < blocks.len() { blocks[next].start } else { text_len }
-}
-
-/// The block whose span contains `at`, snapping gaps to the next block's start
-/// when `at` lands exactly on it, else to the previous block's end.
-fn block_at(blocks: Vec<vellum.blocks.Blk>, at: u64) -> u64 {
-    if blocks.len() == 0u64 { return 0u64 }
+/// The last block starting at or before `at` (the first one if none does).
+priv fn block_at(d: Document, at: u64) -> u64 {
     let ix: u64 = 0
-    for i in 0..blocks.len() {
-        if blocks[i].start <= at { ix = i } else { break }
+    for i in 0..d.blocks.len() {
+        if d.blocks[i].start > at { break }
+        ix = i
     }
-    if at < blocks[ix].end { return ix }
-    let next = ix + 1u64
-    if next < blocks.len() && blocks[next].start == at { return next }
     ix
 }
 
-pub fn Model.blur(mut m: Model) {
-    m.focus = .None
-    m.ed = .None
+// --- The editor in the document ----------------------------------------------
+
+/// Changes the editor in place, if there is one.
+priv fn on_editor(mut d: Document, change: |mut vellum.editor.Editor| -> ()) {
+    let .Some(e) = std.mem.replace(mut d.editor, .None) else { return }
+    change(mut e)
+    d.editor = .Some(move e)
 }
 
-/// Sets the in-progress IME composition shown at the caret.
-pub fn Model.set_ime(mut m: Model, text: str, caret: u64) {
-    if text.len == 0u64 {
-        Model.clear_ime(mut m)
+/// Splices the editor's text back into the document and puts the editor where
+/// the caret landed: on a block, or in the gap after one.
+priv fn sync(mut d: Document) {
+    let .Some(e) = std.mem.replace(mut d.editor, .None) else { return }
+    let start = std.num.min(e.start, d.text.len())
+    let end = std.num.clamp(e.end, start, d.text.len())
+    let caret = start + e.sel.caret
+    // Caret moves come through here too: only real edits are unsaved work.
+    if d.text[start..end] != e.text {
+        splice(mut d, start, end, e.text)
+    } else if e.has_selection() {
+        d.editor = .Some(move e)
         return
     }
-    let .Some(ed) = std.mem.replace(mut m.ed, .None) else { return }
-    let ime = vellum.editor.Preedit { text: text.clone(), caret }
-    let e = vellum.editor.Ed { ime: .Some(ime), ..ed }
-    m.ed = .Some(e)
+    if still_fits(d, e, caret) {
+        // It covers one block now, even if a selection spanned several.
+        let area = if e.area is .Blocks { .. } { vellum.editor.Area.Blocks { more: 0 } } else { e.area }
+        d.editor = .Some(vellum.editor.Editor { end: start + e.text.len(), area, ..e })
+    } else {
+        place(mut d, caret)
+    }
 }
 
-pub fn Model.clear_ime(mut m: Model) {
-    let .Some(ed) = std.mem.replace(mut m.ed, .None) else { return }
-    let e = vellum.editor.Ed { ime: .None, ..ed }
-    m.ed = .Some(e)
+/// Whether `e` still holds exactly the stretch a caret at `caret` edits, so it
+/// can keep its selection.
+priv fn still_fits(d: Document, e: vellum.editor.Editor, caret: u64) -> bool {
+    if d.blocks.is_empty() { return false }
+    let ix = block_at(d, caret)
+    if e.block != ix { return false }
+    let content = content_end(d, ix)
+    if e.is_gap() { return caret > content && e.start == content && content + e.text.len() == zone_end(d, ix) }
+    let (a, b) = edit_range(d, ix)
+    caret <= content && e.is_code() == is_closed_fence(d, ix) && e.start == a && a + e.text.len() == b
 }
 
-/// Steps the text size by `delta` (0 resets). Clamped to 0.7..2.0.
-pub fn Model.zoom(mut m: Model, delta: f32) {
-    if delta == 0.0 {
-        m.scale = 1.0
+/// Builds a fresh editor for a caret at offset `at`: on a block's source, or in
+/// the gap after a block once a newline separates the caret from it.
+priv fn place(mut d: Document, at: u64) {
+    if d.blocks.is_empty() {
+        let _ = d.enter(0, 0)
         return
     }
-    let next = m.scale + delta
-    m.scale = if next < 0.7 { 0.7 } else if next > 2.0 { 2.0 } else { next }
-}
-
-/// Number of whitespace-separated words in the document.
-pub fn Model.words(m: Model) -> u64 {
-    let n: u64 = 0
-    let in_word: bool = false
-    for i in 0..m.text.len {
-        let b = m.text.byte(i)
-        let sep = b == ' ' || b == '\n' || b == '\t' || b == '\r'
-        if in_word && sep {
-            n += 1u64
-            in_word = false
-        } else if !in_word && !sep {
-            in_word = true
-        }
+    let ix = block_at(d, at)
+    let content = content_end(d, ix)
+    if at > content {
+        let gap = vellum.editor.Editor.new(ix, content, d.text[content..zone_end(d, ix)].clone(), at - content)
+        d.editor = .Some(vellum.editor.Editor { area: .Gap, ..gap })
+        return
     }
-    if in_word { n + 1u64 } else { n }
-}
-
-/// Toggles the `task`-th task marker of `block` in the raw source.
-pub fn Model.toggle_task(mut m: Model, block: u64, task: u64) {
-    let before = doc_snap(m)
-    toggle_raw(mut m, block, task)
-    record(mut m, move before, "")
-}
-
-fn toggle_raw(mut m: Model, block: u64, task: u64) {
-    if m.blocks.len() == 0u64 || block >= m.blocks.len() { return }
-    let b_start = m.blocks[block].start
-    let b_end = m.blocks[block].end
-    let old = m.text[b_start..b_end].clone()
-    let new = vellum.blocks.toggle_task(old, task)
-    if new == old { return }
-    m.dirty = true
-    m.text = "${m.text[0..b_start]}${new}${m.text[b_end..]}"
-    refresh(mut m)
-    match std.mem.replace(mut m.ed, .None) {
-        .Some(ed) => {
-            if ed.block == block {
-                // The focused block's source changed under it: adopt the new text.
-                let caret = if ed.sel.caret > new.len { new.len } else { ed.sel.caret }
-                let e = vellum.editor.Ed.new(block, b_start, new, caret)
-                m.ed = .Some(e)
-            } else {
-                // The toggled block shifted this one's span; re-anchor it.
-                ed.start = m.blocks[ed.block].start
-                ed.end = m.blocks[ed.block].end
-                m.ed = .Some(move ed)
-            }
-        }
-        .None => ()
-    }
+    add_code_line(mut d, ix)
+    let (a, b) = edit_range(d, ix)
+    d.editor = .Some(editor_on(d, ix, std.num.clamp(at, a, b) - a))
 }

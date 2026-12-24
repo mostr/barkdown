@@ -1,114 +1,180 @@
-/// Inline Markdown pairs: emphasis, code, strike and links.
+/// Inline Markdown pairs in raw source: emphasis, strike, code and links. The
+/// live styling, the formatting keys and Cmd+click all read them here.
 namespace vellum.source
 
-/// A matched inline pair at some position: opener length, where the inner
-/// text ends, where the closer ends, and the inner style.
-@derive(Copy)
-struct Pair {
-    open: u64
-    inner_end: u64
-    close_end: u64
-    style: vellum.blocks.RunStyle
-    /// Code spans and nothing else take their inside literally.
-    literal: bool
+@derive(Copy, Eq, Show)
+pub enum PairKind {
+    Bold
+    Italic
+    Strike
+    Code
+    Link
+    /// A tag, entity, address or reference label: taken whole, not styled.
+    Unit
 }
 
-/// The closed pair opening at `i`, if any. Unclosed openers stay plain.
-fn try_pair(text: str, from: u64, i: u64, to: u64, base: vellum.blocks.RunStyle) -> Option<Pair> {
-    let b = text.byte(i)
-    if b == '`' {
-        let r = run_len(text, i, to, '`')
-        let j = i + r
-        while j < to {
-            if text.byte(j) == '`' {
-                let k = run_len(text, j, to, '`')
-                if k == r && j > i + r {
-                    return .Some(Pair { open: r, inner_end: j, close_end: j + r, style: vellum.blocks.RunStyle { code: true, ..base }, literal: true })
-                }
-                j += k
-            } else {
-                j += 1u64
-            }
+/// A matched pair: `open..inner` and `inner_end..end` are its marks.
+@derive(Copy)
+pub struct Pair {
+    pub open: u64
+    pub inner: u64
+    pub inner_end: u64
+    pub end: u64
+    pub kind: PairKind
+}
+
+/// Nothing inside such a pair is Markdown.
+pub fn Pair.is_literal(p: Pair) -> bool { p.kind is .Code | .Unit }
+
+/// The closed pair opening at `at`, inside the stretch `from..to`. Unclosed
+/// openers stay plain text.
+pub fn pair_at(text: str, from: u64, at: u64, to: u64) -> Option<Pair> {
+    match text.byte(at) {
+        '`' => code_pair(text, at, to)
+        '~' => strike_pair(text, at, to)
+        '[' => link_pair(text, at, to)
+        '*' | '_' => emphasis_pair(text, from, at, to)
+        _ => .None
+    }
+}
+
+/// Every pair and unit in `from..to`, outer before inner.
+pub fn pairs_in(text: str, from: u64, to: u64) -> Vec<Pair> {
+    let out: Vec<Pair> = []
+    collect_pairs(text, from, to, mut out)
+    out
+}
+
+priv fn collect_pairs(text: str, from: u64, to: u64, mut out: Vec<Pair>) {
+    let i = from
+    while i < to {
+        if text.byte(i) == '\\' {
+            i += 2
+            continue
         }
-        return .None
-    }
-    if b == '~' {
-        if i + 1u64 >= to || text.byte(i + 1u64) != '~' { return .None }
-        if !hugs_right(text, i + 2u64, to) { return .None }
-        let close = i + 2u64
-        while close + 1u64 < to && !(text.byte(close) == '~' && text.byte(close + 1u64) == '~' && !is_blank(text.byte(close - 1u64))) {
-            close += if text.byte(close) == '\\' { 2u64 } else { 1u64 }
+        let unit = unit_end(text, from, i, to)
+        if unit > i {
+            out.push(Pair { open: i, inner: i, inner_end: unit, end: unit, kind: .Unit })
+            i = unit
+            continue
         }
-        if close + 2u64 > to || close == i + 2u64 { return .None }
-        return .Some(Pair { open: 2u64, inner_end: close, close_end: close + 2u64, style: vellum.blocks.RunStyle { strike: true, ..base }, literal: false })
-    }
-    if b == '[' {
-        let mid = closing(text, i, to, '[', ']')
-        if mid + 1u64 >= to || mid == i + 1u64 || text.byte(mid + 1u64) != '(' { return .None }
-        let close = closing(text, mid + 1u64, to, '(', ')')
-        if close >= to { return .None }
-        return .Some(Pair { open: 1u64, inner_end: mid, close_end: close + 1u64, style: vellum.blocks.RunStyle { link: true, ..base }, literal: false })
-    }
-    if b != '*' && b != '_' { return .None }
-    // `_` never opens inside a word (snake_case stays plain).
-    if b == '_' && i > from && is_word(text.byte(i - 1u64)) { return .None }
-    let r = run_len(text, i, to, b)
-    if !hugs_right(text, i + r, to) { return .None }
-    if r >= 2u64 {
-        // Bold: the closer is the last two of a run of 2+ (so `***` closes an
-        // inner italic first, then the bold).
-        let j = i + 2u64
-        while j < to {
-            if text.byte(j) == b {
-                let k = run_len(text, j, to, b)
-                if k >= 2u64 && j + k - 2u64 > i + 2u64 && !is_blank(text.byte(j - 1u64)) {
-                    let close = j + k - 2u64
-                    return .Some(Pair { open: 2u64, inner_end: close, close_end: close + 2u64, style: vellum.blocks.RunStyle { bold: true, ..base }, literal: false })
-                }
-                j += k
-            } else {
-                j += if text.byte(j) == '\\' { 2u64 } else { 1u64 }
-            }
+        let .Some(p) = pair_at(text, from, i, to) else {
+            i += 1
+            continue
         }
-        return .None
+        out.push(p)
+        if !p.is_literal() { collect_pairs(text, p.inner, p.inner_end, mut out) }
+        i = p.end
     }
-    // Italic: the first lone delimiter (runs of exactly two belong to bold).
-    let j = i + 1u64
+}
+
+priv fn code_pair(text: str, at: u64, to: u64) -> Option<Pair> {
+    let ticks = run_len(text, at, to, '`')
+    let inner = at + ticks
+    let j = inner
     while j < to {
-        if text.byte(j) == b {
-            let k = run_len(text, j, to, b)
-            if k != 2u64 && j > i + 1u64 && !is_blank(text.byte(j - 1u64)) {
-                return .Some(Pair { open: 1u64, inner_end: j, close_end: j + 1u64, style: vellum.blocks.RunStyle { italic: true, ..base }, literal: false })
-            }
-            j += k
-        } else {
-            j += if text.byte(j) == '\\' { 2u64 } else { 1u64 }
-        }
+        let run = run_len(text, j, to, '`')
+        if run == ticks && j > inner { return .Some(Pair { open: at, inner, inner_end: j, end: j + run, kind: .Code }) }
+        j += std.num.max(run, 1)
     }
     .None
 }
 
-fn run_len(text: str, at: u64, to: u64, b: u8) -> u64 {
-    let k: u64 = 0
-    while at + k < to && text.byte(at + k) == b { k += 1u64 }
-    k
+priv fn strike_pair(text: str, at: u64, to: u64) -> Option<Pair> {
+    let inner = at + 2
+    if run_len(text, at, to, '~') < 2 || !hugs_right(text, inner, to) { return .None }
+    let j = inner
+    while j + 1 < to {
+        if j > inner && run_len(text, j, to, '~') >= 2 && !is_blank(text.byte(j - 1)) {
+            return .Some(Pair { open: at, inner, inner_end: j, end: j + 2, kind: .Strike })
+        }
+        j += step_over(text, j)
+    }
+    .None
+}
+
+priv fn link_pair(text: str, at: u64, to: u64) -> Option<Pair> {
+    let label_end = closing_bracket(text, at, to, '[', ']')
+    if label_end + 1 >= to || label_end == at + 1 || text.byte(label_end + 1) != '(' { return .None }
+    let end = closing_bracket(text, label_end + 1, to, '(', ')')
+    if end >= to { return .None }
+    .Some(Pair { open: at, inner: at + 1, inner_end: label_end, end: end + 1, kind: .Link })
+}
+
+/// Bold for a run of two or more marks, else italic.
+priv fn emphasis_pair(text: str, from: u64, at: u64, to: u64) -> Option<Pair> {
+    let b = text.byte(at)
+    // `_` never opens inside a word (snake_case stays plain).
+    if b == '_' && at > from && std.text.is_ascii_alnum(text.byte(at - 1)) { return .None }
+    let opened = run_len(text, at, to, b)
+    if !hugs_right(text, at + opened, to) { return .None }
+    let size: u64 = if opened >= 2 { 2 } else { 1 }
+    let inner = at + size
+    let j = inner
+    while j < to {
+        let run = run_len(text, j, to, b)
+        if run == 0 {
+            j += step_over(text, j)
+            continue
+        }
+        // Bold closes with the last two marks of a run (so `***` ends an inner
+        // italic first); a run of exactly two never closes italic.
+        let end = if size == 2 { j + run } else { j + 1 }
+        let fits = if size == 2 { run >= 2 } else { run != 2 }
+        if fits && end - size > inner && !is_blank(text.byte(j - 1)) {
+            return .Some(Pair { open: at, inner, inner_end: end - size, end, kind: if size == 2 { .Bold } else { .Italic } })
+        }
+        j += run
+    }
+    .None
 }
 
 /// An opening mark has text right after it; "2 * 3" holds no mark.
-fn hugs_right(text: str, at: u64, to: u64) -> bool { at < to && !is_blank(text.byte(at)) }
+priv fn hugs_right(text: str, at: u64, to: u64) -> bool { at < to && !is_blank(text.byte(at)) }
+
+/// One byte, or two when a backslash escapes the next.
+priv fn step_over(text: str, at: u64) -> u64 { if text.byte(at) == '\\' { 2 } else { 1 } }
 
 /// Where the bracket opened at `at` closes, minding nesting and escapes, or
 /// `to` when it does not.
-fn closing(text: str, at: u64, to: u64, open: u8, close: u8) -> u64 {
+priv fn closing_bracket(text: str, at: u64, to: u64, open: u8, close: u8) -> u64 {
     let depth: u64 = 0
     let i = at
     while i < to {
         let b = text.byte(i)
-        if b == '\\' { i += 1u64 } else if b == open { depth += 1u64 } else if b == close {
-            depth -= 1u64
-            if depth == 0u64 { return i }
+        if b == open { depth += 1 }
+        if b == close {
+            depth -= 1
+            if depth == 0 { return i }
         }
-        i += 1u64
+        i += step_over(text, i)
     }
     to
+}
+
+/// Where the tag (`<b>`, `<https://…>`), entity (`&amp;`), reference label (the
+/// second half of `[text][label]`) or bare address at `at` ends, or `at`.
+priv fn unit_end(text: str, from: u64, at: u64, to: u64) -> u64 {
+    match text.byte(at) {
+        '<' => {
+            if at + 1 >= to || !(std.text.is_ascii_alnum(text.byte(at + 1)) || text.byte(at + 1) == '/') { return at }
+            let end = text.find_from(">", at) ?? to
+            if end < to { end + 1 } else { at }
+        }
+        '&' => {
+            let k = at + 1
+            while k < to && (std.text.is_ascii_alnum(text.byte(k)) || text.byte(k) == '#') { k += 1 }
+            if k > at + 1 && k < to && text.byte(k) == ';' { k + 1 } else { at }
+        }
+        '[' if at > from && text.byte(at - 1) == ']' => {
+            let end = closing_bracket(text, at, to, '[', ']')
+            if end < to { end + 1 } else { at }
+        }
+        'h' | 'w' if at == from || !std.text.is_ascii_alnum(text.byte(at - 1)) => {
+            let end = at
+            while end < to && !ends_address(text.byte(end)) { end += 1 }
+            if is_bare_address(text[at..end]) { trim_address(text, at, end) } else { at }
+        }
+        _ => at
+    }
 }

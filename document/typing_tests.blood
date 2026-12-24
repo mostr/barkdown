@@ -1,0 +1,151 @@
+// What typing, Enter, Tab, Backspace and paste do to the document.
+namespace vellum.tests
+
+test "typing goes in at the caret and replaces a selection" {
+    assert after_typing("he‸o", "ll") == "hell‸o"
+    assert after_typing("a «b» c", "xy") == "a xy‸ c"
+    assert after_typing("one «two\n\nthree» four", "x") == "one x‸ four"
+    assert after_typing("‸", "hi") == "hi‸"
+}
+test "Enter splits paragraphs and headings and opens lines around them" {
+    assert after("on‸e", .Enter) == "on\n\n‸e"
+    assert after("# on‸e", .Enter) == "# on\n\n‸e"
+    assert after("one\n\n‸two", .Enter) == "one\n\n‸\n\ntwo"
+    let d = doc("one‸\n\ntwo")
+    press(mut d, .Enter)
+    let _ = d.type_text("new")
+    assert drawn(d) == "one\n\nnew‸\n\ntwo"
+}
+test "Enter on a blank line between blocks changes nothing" {
+    let d = doc("one‸")
+    press(mut d, .Enter)
+    let text = d.text.clone()
+    press(mut d, .Enter)
+    assert d.text == text
+    press(mut d, .Backspace)
+    press(mut d, .Backspace)
+    assert drawn(d) == "one‸"
+}
+test "Shift+Enter breaks the line inside a paragraph" {
+    assert after_with("on‸e", .Enter, SHIFT) == "on\n‸e"
+}
+test "a table row goes on with another row" {
+    assert after("| a |\n|---|\n| b |‸", .Enter) == "| a |\n|---|\n| b |\n‸"
+}
+
+test "Enter in a list goes on with its marker" {
+    assert after("- a‸", .Enter) == "- a\n- ‸"
+    assert after("- x\n  * a‸", .Enter) == "- x\n  * a\n  * ‸"
+    assert after("9) a‸", .Enter) == "9) a\n10) ‸"
+    assert after("- [x] a‸", .Enter) == "- [x] a\n- [ ] ‸"
+    assert after("- a‸b", .Enter) == "- a\n- ‸b"
+}
+test "Enter before an item's text opens an empty item above" {
+    assert after("- a\n- ‸b", .Enter) == "- a\n- \n- ‸b"
+}
+test "a new numbered item renumbers the ones after it" {
+    assert after("1. a‸\n2. b\n3. c", .Enter) == "1. a\n2. ‸\n3. b\n4. c"
+    assert after("1. a‸\n   - x\n2. b", .Enter) == "1. a\n2. ‸\n   - x\n3. b"
+    // A list that only uses "1." does not count up.
+    assert after("1. a‸\n1. b", .Enter) == "1. a\n2. ‸\n1. b"
+}
+test "Enter on an empty item leaves the list" {
+    assert after("- a\n- ‸", .Enter) == "- a\n\n‸"
+    assert after("- a\n    - ‸", .Enter) == "- a\n- ‸"
+    let d = doc("- a\n- ‸")
+    press(mut d, .Enter)
+    let _ = d.type_text("p")
+    assert drawn(d) == "- a\n\np‸"
+    let middle = doc("- a\n- ‸\n- b")
+    press(mut middle, .Enter)
+    let _ = middle.type_text("p")
+    assert drawn(middle) == "- a\n\np‸\n\n- b"
+}
+test "Enter in a quote goes on with the quote, an empty line leaves it" {
+    assert after("> a‸", .Enter) == "> a\n>\n> ‸"
+    assert after("> a\n>\n> ‸", .Enter) == "> a\n\n‸"
+    assert after(">ż‸", .Enter) == ">ż\n>\n> ‸"
+}
+test "Tab nests list items and indents selected lines, Shift+Tab goes back" {
+    assert after("- a\n- b‸", .Tab) == "- a\n    - b‸"
+    assert after("- a\n- ‸", .Tab) == "- a\n    - ‸"
+    assert after_with("- a\n    - b‸", .Tab, SHIFT) == "- a\n- b‸"
+    assert after("a«a\nb»b", .Tab) == "    a«a\n    b»b"
+    assert after_with("    a«a\n    b»b", .Tab, SHIFT) == "a«a\nb»b"
+    assert after("a‸b", .Tab) == "a    ‸b"
+}
+
+test "three backticks make a code block to type in" {
+    let d = doc("a\n\n``‸")
+    let _ = d.type_text("`")
+    let _ = d.type_text("x")
+    assert drawn(d) == "a\n\n```\nx‸\n```"
+}
+test "Enter on an opening fence closes it, on a closing one it does not" {
+    let d = vellum.document.Document.new("")
+    let _ = d.enter(0, 0)
+    let _ = d.paste("```js")
+    press(mut d, .Enter)
+    let _ = d.type_text("x")
+    assert drawn(d) == "```js\nx‸\n```"
+}
+test "Enter in code keeps the indentation and adds no list marker" {
+    assert after("```\n  a‸\n```", .Enter) == "```\n  a\n  ‸\n```"
+    assert after("```\n- a‸\n```", .Enter) == "```\n- a\n‸\n```"
+    assert after("```\n‸a\n```", .Enter) == "```\n\n‸a\n```"
+}
+test "editing never eats into a fence" {
+    assert after("```\n‸a\n```", .Backspace) == "```\n‸a\n```"
+    assert after("```\na‸\n```", .Delete) == "```\na‸\n```"
+    // An empty code block goes away whole.
+    let d = doc("p\n\n```\na‸\n```")
+    press(mut d, .Backspace)
+    assert d.text == "p\n\n```\n\n```"
+    press(mut d, .Backspace)
+    assert d.text.trim() == "p"
+}
+test "a fence pair with nothing between can be typed into" {
+    let d = vellum.document.Document.new("```\n```")
+    let _ = d.enter(0, 0)
+    let _ = d.type_text("x")
+    assert d.text == "```\nx\n```"
+}
+
+test "Backspace and Delete take whole characters, words and selections" {
+    assert after("a👩‍👩‍👧‍👦‸b", .Backspace) == "a‸b"
+    assert after("a‸żb", .Delete) == "a‸b"
+    assert after("a «b» c", .Backspace) == "a ‸ c"
+    assert after_with("one two‸", .Backspace, OPT) == "one ‸"
+    assert after_with("one two‸x", .Backspace, CMD) == "‸x"
+}
+test "Backspace at a block's start and Delete at its end join blocks" {
+    assert after("one\n\n‸two", .Backspace) == "one‸two"
+    assert after("one‸\n\ntwo", .Delete) == "one‸two"
+    assert after("> q\n\n‸two", .Backspace) == "> q‸two"
+    assert after("‸one", .Backspace) == "‸one"
+    // Code, tables and rules are stepped into, not joined.
+    assert after("```\na\n```\n\n‸two", .Backspace) == "```\na‸\n```\n\ntwo"
+}
+test "cut and copy hand over the text, nothing selected hands over nothing" {
+    let d = doc("a «b\n\nc» d")
+    assert d.key(.Char { ch: 'c' }, CMD) == .Copied("b\n\nc")
+    assert d.key(.Char { ch: 'x' }, CMD) == .Copied("b\n\nc")
+    assert drawn(d) == "a ‸ d"
+    assert d.key(.Char { ch: 'c' }, CMD) is .None
+}
+test "a paste keeps the caret at its end and turns Windows line ends plain" {
+    let d = doc("a‸b")
+    let _ = d.paste("1\r\n\r\n2")
+    assert drawn(d) == "a1\n\n2‸b"
+}
+test "ticking a task box ticks that one" {
+    let d = doc("1. [x] a\n   - [ ] b\n   - [ ] c\n\n```\n- [ ] code\n```\n\n- [ ] ‸d")
+    d.toggle_task(0, 2)
+    assert drawn(d) == "1. [x] a\n   - [ ] b\n   - [x] c\n\n```\n- [ ] code\n```\n\n- [ ] ‸d"
+    undo(mut d)
+    assert d.text.contains("- [ ] c")
+    // Boxes in code before the task do not count.
+    let e = vellum.document.Document.new("- a\n\n  ~~~~\n  ```\n  - [ ] no\n  ~~~~\n- [ ] b")
+    e.toggle_task(0, 0)
+    assert e.text.ends_with("- [x] b")
+}

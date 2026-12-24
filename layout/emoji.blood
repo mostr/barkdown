@@ -1,5 +1,4 @@
-/// Colour emoji: text drawing paints them in one ink, so they are cut out of
-/// words and drawn as pictures of their own.
+/// Which characters are drawn in colour.
 namespace vellum.layout
 
 /// Scalars shown in colour on their own (Unicode Emoji_Presentation), as
@@ -23,54 +22,21 @@ const COLOR_RANGES: [u32; 130] = [
 ]
 
 /// Whether one character (grapheme cluster) is drawn as a colour emoji.
-pub fn is_emoji(cluster: str) -> bool {
-    let b: [u8] = cluster
-    let (first, n) = ui.utf8_scalar(b, 0u64, cluster.len)
-    if n == 0u64 { return false }
+priv fn is_emoji(cluster: str) -> bool {
+    let (first, n) = ui.utf8_scalar(cluster, 0, cluster.len())
+    if n == 0 { return false }
     // The variation marks decide by themselves: U+FE0E asks for plain text,
     // U+FE0F for colour, and so does the keycap ring.
     if cluster.contains("\u{FE0E}") { return false }
     if cluster.contains("\u{FE0F}") || cluster.contains("\u{20E3}") { return true }
     // Two regional letters make a flag; one alone is a letter.
-    if first >= 0x1F1E6u32 && first <= 0x1F1FFu32 { return cluster.len > n }
-    let i: u64 = 0
-    while i + 1u64 < COLOR_RANGES.len {
-        if first >= COLOR_RANGES[i] && first <= COLOR_RANGES[i + 1u64] { return true }
-        i += 2u64
+    if first >= 0x1F1E6u32 && first <= 0x1F1FFu32 { return cluster.len() > n }
+    for i in 0..COLOR_RANGES.len() / 2 {
+        if first >= COLOR_RANGES[2 * i] && first <= COLOR_RANGES[2 * i + 1] { return true }
     }
     false
 }
 
-/// Cuts the emoji out of `pieces`, each into a piece of its own.
-fn split_emoji(move pieces: Vec<Piece>) -> Vec<Piece> {
-    if !pieces.any({ p => may_hold_emoji(p.text) }) { return pieces }
-    let out: Vec<Piece> = []
-    for p in move pieces {
-        if p.hard || p.is_space || p.bullet || !(p.image is .None) || !may_hold_emoji(p.text) {
-            out.push(p)
-            continue
-        }
-        let text = p.text.clone()
-        let from: u64 = 0
-        let at: u64 = 0
-        while at < text.len {
-            let next = std.text.next_grapheme(text, at)
-            if is_emoji(text[at..next]) {
-                if at > from { out.push(Piece { text: text[from..at].clone(), dest: p.dest.clone(), image: .None, ..p }) }
-                out.push(Piece { text: text[at..next].clone(), dest: p.dest.clone(), image: .None, emoji: true, ..p })
-                from = next
-            }
-            at = next
-        }
-        if from < text.len { out.push(Piece { text: text[from..].clone(), dest: p.dest.clone(), image: .None, ..p }) }
-    }
-    out
-}
-
-/// A quick no for ordinary text: every emoji has a byte of 0xE2 or more.
-fn may_hold_emoji(text: str) -> bool {
-    let b: [u8] = text
-    for i in 0..b.len { if b[i] >= 0xE2u8 { return true } }
-    // The two colour symbols below that range, © and ®, need U+FE0F (0xEF).
-    false
-}
+/// A quick no for ordinary text: every emoji has a byte of 0xE2 or more. (The
+/// two below that range, © and ®, need U+FE0F, which starts with 0xEF.)
+priv fn may_hold_emoji(text: str) -> bool { std.text.skip_bytes(text, 0) { b => b < 0xE2 } < text.len() }

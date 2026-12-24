@@ -1,0 +1,90 @@
+// Moving the caret and selecting, inside a block and across blocks.
+namespace vellum.tests
+
+test "arrows, words, line ends" {
+    assert after("a‸żb", .Right) == "aż‸b"
+    assert after("aż‸b", .Left) == "a‸żb"
+    assert after_with("‸one two", .Right, OPT) == "one‸ two"
+    assert after_with("one ‸two", .Left, CMD) == "‸one two"
+    assert after_with("‸one two", .Right, SHIFT) == "«o»ne two"
+    assert after("a\nbb‸b", .Home) == "a\n‸bbb"
+    assert after("a\n‸bbb", .End) == "a\nbbb‸"
+    assert after("a «b» c", .Left) == "a ‸b c"
+    assert after("a «b» c", .Right) == "a b‸ c"
+}
+test "Up and Down keep the column in characters" {
+    assert after("żółw‸ x\nabcdef", .Down) == "żółw x\nabcd‸ef"
+    assert after("ab\nabcd‸", .Up) == "ab‸\nabcd"
+}
+test "arrows go on into the neighbour block" {
+    assert after("one\n\n‸two", .Left) == "one‸\n\ntwo"
+    assert after("one‸\n\ntwo", .Right) == "one\n\n‸two"
+    assert after("one\n\n‸two", .Up) == "one‸\n\ntwo"
+    assert after("on‸e\n\ntwo", .Down) == "one\n\n‸two"
+    assert after("‸one", .Up) == "‸one"
+}
+test "code blocks are entered and left at their code lines" {
+    assert after("```\na\nb‸\n```\n\nx", .Down) == "```\na\nb\n```\n\n‸x"
+    assert after("```\na\nb\n```\n\n‸x", .Up) == "```\na\nb‸\n```\n\nx"
+    assert after("```\na\nb‸\n```\n\nx", .Right) == "```\na\nb\n```\n\n‸x"
+}
+test "Down past the last block starts a new line, typed or not" {
+    let d = doc("```\na‸\n```")
+    press(mut d, .Down)
+    assert d.text == "```\na\n```"
+    let _ = d.type_text("z")
+    assert drawn(d) == "```\na\n```\n\nz‸"
+}
+test "the blank line after a block is one stop" {
+    let d = doc("one‸\n\ntwo")
+    press(mut d, .Enter)
+    press(mut d, .Up)
+    assert drawn(d).starts_with("one‸")
+    let e = doc("one‸\n\n```\n\n```")
+    press(mut e, .Enter)
+    press(mut e, .Down)
+    let _ = e.type_text("x")
+    assert e.text.contains("```\nx\n```")
+}
+test "Shift+Up and Shift+Down select across blocks" {
+    assert after_with("o‸ne\n\ntwo\n\nx", .Down, SHIFT) == "o«ne\n\ntwo»\n\nx"
+    assert after_with("one\n\nt‸wo", .Up, SHIFT) == "«one\n\nt»wo"
+}
+test "a selection across blocks survives a copy and keeps growing" {
+    let d = doc("a «b\n\nc» d")
+    let _ = d.key(.Char { ch: 'c' }, CMD)
+    assert drawn(d) == "a «b\n\nc» d"
+    let _ = d.key(.Right, SHIFT)
+    assert drawn(d) == "a «b\n\nc »d"
+    press(mut d, .Right)
+    assert drawn(d) == "a b\n\nc ‸d"
+}
+test "Cmd+Up and Cmd+Down reach the ends, with Shift they select" {
+    let text = "one\n\ntwo\nm‸ore\n\nthree"
+    assert after_with(text, .Up, CMD) == "‸one\n\ntwo\nmore\n\nthree"
+    assert after_with(text, .Down, CMD) == "one\n\ntwo\nmore\n\nthree‸"
+    assert after_with(text, .Up, CMD_SHIFT) == "«one\n\ntwo\nm»ore\n\nthree"
+    assert after_with(text, .Down, CMD_SHIFT) == "one\n\ntwo\nm«ore\n\nthree»"
+}
+test "Cmd+A takes the whole document" {
+    let d = doc("# a\n\n‸b\n\n```\nc\n```")
+    let _ = d.key(.Char { ch: 'a' }, CMD)
+    assert d.key(.Char { ch: 'c' }, CMD) == .Copied(d.text.clone())
+    let _ = d.type_text("x")
+    assert drawn(d) == "x‸"
+}
+test "double-click takes a word, triple-click the block" {
+    let d = doc("‸to są łódki, już")
+    d.select_word(9)
+    assert drawn(d) == "to są «łódki», już"
+    d.select_word(2)
+    assert drawn(d) == "to‸ są łódki, już" || drawn(d) == "«to» są łódki, już"
+    d.select_block()
+    assert drawn(d) == "«to są łódki, już»"
+}
+test "a heading is found by its link" {
+    let d = vellum.document.Document.new("top\n\n## Some *big* Heading, ok?\n\nx\n\n## Dup\n\n## Dup")
+    assert d.enter_heading("some-big-heading-ok") && d.focus() == .Some(1)
+    assert d.enter_heading("dup-1") && d.focus() == .Some(4)
+    assert !d.enter_heading("none") && d.focus() == .Some(4)
+}

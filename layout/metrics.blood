@@ -1,0 +1,21 @@
+/// Type sizes in points. One family, one size for the body; weight and a little
+/// scale carry all the structure.
+namespace vellum.layout
+
+pub const LINE_H: f32 = 22.0
+pub const BODY_PT: f32 = 14.0
+
+/// Line height for text at `size` points: the body line, or more for headings.
+pub fn line_height(size: f32, scale: f32) -> f32 { std.num.max(size * 1.45, LINE_H * scale) }
+
+/// Text size of a heading level, or of the body at level 0.
+pub fn text_size(level: u64, scale: f32) -> f32 {
+    let pt: f32 = match level {
+        0 => BODY_PT
+        1 => 19.0
+        2 => 16.5
+        3 => 14.5
+        _ => 13.0
+    }
+    pt * scale
+}

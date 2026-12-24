@@ -1,9 +1,9 @@
 /// Reading and decoding picture files.
 namespace vellum.pictures
 
-/// A decoded picture. `w` and `h` are its size in the document; the pixels
+/// A picture file's content. `w` and `h` are its size in the document; the pixels
 /// may be fewer, for very large files.
-pub struct PicData {
+pub struct Decoded {
     pub w: u32
     pub h: u32
     pub pixels: image.Image
@@ -16,7 +16,7 @@ const MAX_PICTURE_PIXELS: u64 = 64000000
 const MAX_SIDE: u32 = 2400
 
 /// Reads and decodes a picture (PNG, JPEG, GIF, WebP or BMP).
-pub fn read_pic(path: str) -> Option<PicData> needs { std.sys.Fs } {
+pub fn read(path: str) -> Option<Decoded> needs { std.sys.Fs } {
     // `stat` first: a huge file, or a device, must never be read whole. MemFs
     // and links answer it too; a link's own size says nothing, so it is read
     // through its target.
@@ -41,5 +41,5 @@ pub fn read_pic(path: str) -> Option<PicData> needs { std.sys.Fs } {
         image.resize(im, if sw == 0u32 { 1u32 } else { sw }, if sh == 0u32 { 1u32 } else { sh }) ?? im
     } else { im }
     let flat = turn >= 5u32
-    .Some(PicData { w: if flat { h } else { w }, h: if flat { w } else { h }, pixels: upright(small, turn) })
+    .Some(Decoded { w: if flat { h } else { w }, h: if flat { w } else { h }, pixels: upright(small, turn) })
 }

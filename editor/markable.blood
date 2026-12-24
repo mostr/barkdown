@@ -1,152 +1,91 @@
-/// Which source can take inline marks, and the pairs already in it.
+/// Which stretches of source can take inline marks.
 namespace vellum.editor
 
-@derive(Copy, Eq)
-enum MarkKind { Bold, Italic, Other }
-
-/// A matched inline pair: `open..inner` and `inner_end..end` are its marks.
-@derive(Copy)
-struct MarkPair {
-    open: u64
-    inner: u64
-    inner_end: u64
-    end: u64
-    kind: MarkKind
-    /// Code spans: nothing inside them can be formatted on its own.
-    literal: bool
-}
-
-/// Every pair in `from..to`, outer before inner.
-fn mark_pairs(text: str, from: u64, to: u64, mut out: Vec<MarkPair>) {
-    let i = from
-    while i < to {
-        if text.byte(i) == '\\' {
-            i += 2u64
-            continue
-        }
-        // Tags and addresses are taken whole, like code.
-        let whole = unit_end(text, from, i, to)
-        if whole > i {
-            out.push(MarkPair { open: i, inner: i, inner_end: whole, end: whole, kind: .Other, literal: true })
-            i = whole
-            continue
-        }
-        let .Some(p) = vellum.source.try_pair(text, from, i, to, vellum.blocks.RunStyle {}) else {
-            i += 1u64
-            continue
-        }
-        let star = text.byte(i) == '*' || text.byte(i) == '_'
-        let kind = if star && p.open == 2u64 { MarkKind.Bold } else if star { MarkKind.Italic } else { MarkKind.Other }
-        out.push(MarkPair { open: i, inner: i + p.open, inner_end: p.inner_end, end: p.close_end, kind, literal: p.literal })
-        if !p.literal { mark_pairs(text, i + p.open, p.inner_end, mut out) }
-        i = p.close_end
-    }
-}
-
-/// Where the tag (`<b>`, `<https://…>`) or bare address starting at `i` ends,
-/// or `i` when there is none.
-fn unit_end(text: str, from: u64, i: u64, to: u64) -> u64 {
-    if text.byte(i) == '<' {
-        if i + 1u64 >= to || !(vellum.source.is_word(text.byte(i + 1u64)) || text.byte(i + 1u64) == '/') { return i }
-        let end = text.find_from(">", i) ?? to
-        return if end < to { end + 1u64 } else { i }
-    }
-    // An entity ("&amp;"), or the label in "[text][label]".
-    if text.byte(i) == '&' {
-        let k = i + 1u64
-        while k < to && (vellum.source.is_word(text.byte(k)) || text.byte(k) == '#') { k += 1u64 }
-        return if k > i + 1u64 && k < to && text.byte(k) == ';' { k + 1u64 } else { i }
-    }
-    if text.byte(i) == '[' && i > from && text.byte(i - 1u64) == ']' {
-        let end = vellum.source.closing(text, i, to, '[', ']')
-        return if end < to { end + 1u64 } else { i }
-    }
-    if i > from && vellum.source.is_word(text.byte(i - 1u64)) { return i }
-    // Checked first: slicing is only safe at the start of a character.
-    if text.byte(i) != 'h' && text.byte(i) != 'w' { return i }
-    let rest = text[i..to]
-    if !(rest.starts_with("http://") || rest.starts_with("https://") || rest.starts_with("www.")) { return i }
-    let end = i
-    while end < to && !vellum.source.ends_address(text.byte(end)) { end += 1u64 }
-    vellum.source.address_end(text, i, end)
-}
-
-/// The stretches of `text` that can take inline marks: a paragraph with its
-/// soft line breaks, a list item's line, a table cell. No code, HTML, front
-/// matter, link definitions or rules.
-fn markable(text: str) -> Vec<(u64, u64)> {
+/// A paragraph with its soft line breaks, a list item's line, or a table cell.
+/// No code, HTML, front matter, link definitions or rules.
+priv fn markable(text: str) -> Vec<(u64, u64)> {
     let out: Vec<(u64, u64)> = []
     for b in vellum.blocks.parse_blocks(text) {
         match b.node {
             .Code { .. } | .Raw { .. } | .Rule => ()
-            .Table { .. } => cell_spans(text, b.start, b.end, mut out)
-            _ => prose_spans(text, b.start, b.end, mut out)
+            .Table { .. } => cell_stretches(text, b.start, b.end, mut out)
+            _ => prose_stretches(text, b.start, b.end, mut out)
         }
     }
     out
 }
 
-fn cell_spans(text: str, from: u64, to: u64, mut out: Vec<(u64, u64)>) {
+priv fn cell_stretches(text: str, from: u64, to: u64, mut out: Vec<(u64, u64)>) {
     let at = from
     while at < to {
-        let end = vellum.source.line_end_of(text, at)
-        if !vellum.source.only_of(text[at..end], "|-: ") {
+        let end = vellum.source.line_end(text, at)
+        if !vellum.source.is_only(text[at..end], "|-: ") {
             let cell = at
             for i in at..end {
-                if text.byte(i) == '|' && (i == at || text.byte(i - 1u64) != '\\') {
+                if text.byte(i) == '|' && (i == at || text.byte(i - 1) != '\\') {
                     out.push((cell, i))
-                    cell = i + 1u64
+                    cell = i + 1
                 }
             }
             out.push((cell, end))
         }
-        at = end + 1u64
+        at = end + 1
     }
 }
 
-fn prose_spans(text: str, from: u64, to: u64, mut out: Vec<(u64, u64)>) {
-    let at = from
-    // The open fence's character and length (0 without one).
-    let mark: u8 = 0
-    let size: u64 = 0
-    // Where a list item's text starts; four more columns after a blank line
-    // are indented code.
-    let indent: u64 = 0
-    let blank: bool = false
-    let in_code: bool = false
+priv fn prose_stretches(text: str, from: u64, to: u64, mut out: Vec<(u64, u64)>) {
+    let code = NestedCode {}
     // Whether the next line can go on with the last stretch.
-    let open: bool = false
+    let open = false
+    let at = from
     while at < to {
-        let end = vellum.source.line_end_of(text, at)
+        let end = vellum.source.line_end(text, at)
+        let body = vellum.source.text_start(text, at, end)
         let quote = vellum.source.quote_end(text, at, end)
-        let marker = vellum.source.marker_len(text, quote, end)
-        let item = quote + marker < end && !vellum.source.only_of(text[quote..quote + marker], " ")
-        let hashes = vellum.source.heading_hashes(text, at, end)
-        let body = if hashes > 0u64 { at + hashes + 1u64 } else { quote + marker }
-        let empty = body >= end || text[body..end].trim().len == 0u64
-        // A fence line, past its quote and list markers.
-        let c = if body < end { text.byte(body) } else { 0u8 }
-        let run = if c == '`' || c == '~' { vellum.source.run_len(text, body, end, c) } else { 0u64 }
-        let was_in = size > 0u64
-        if was_in {
-            if c == mark && run >= size && text[body + run..end].trim().len == 0u64 { size = 0u64 }
-        } else if run >= 3u64 {
-            mark = c
-            size = run
-        }
-        if item { indent = marker }
-        if !empty { in_code = !was_in && !item && indent > 0u64 && marker >= indent + 4u64 && (blank || in_code) }
-        if was_in || size > 0u64 || in_code || vellum.source.only_of(text[at..end], "-=*_ >") {
+        let item = vellum.source.list_mark(text, quote, end) is .Some(_)
+        let heading = vellum.source.heading_level(text, at, end) > 0
+        if code.takes(text, body, end, body - quote, item) || vellum.source.is_only(text[at..end], "-=*_ >") {
             open = false
-        } else if open && hashes == 0u64 && !item {
+        } else if open && !heading && !item {
             // A soft line break: marks may reach across it.
             let (start, _) = out.pop() ?? (body, end)
             out.push((start, end))
         } else {
             out.push((body, end))
-            open = hashes == 0u64
+            open = !heading
         }
-        blank = empty
-        at = end + 1u64
+        at = end + 1
     }
+}
+
+/// Follows code inside a list or quote, line by line: the parser gives such
+/// nested blocks no source positions.
+priv struct NestedCode {
+    /// The open fence's character and length (0 without one).
+    fence: u8 = 0
+    fence_len: u64 = 0
+    /// Where the list item's text starts, 0 outside lists.
+    indent: u64 = 0
+    after_blank: bool = false
+    indented: bool = false
+}
+
+/// Whether the line whose own text is `body..end`, `depth` columns in, is code.
+priv fn NestedCode.takes(mut c: NestedCode, text: str, body: u64, end: u64, depth: u64, item: bool) -> bool {
+    let blank = text[body..end].trim().is_empty()
+    let mark = if body < end { text.byte(body) } else { 0 }
+    let run = if mark == '`' || mark == '~' { vellum.source.run_len(text, body, end, mark) } else { 0 }
+    let was_open = c.fence_len > 0
+    if was_open {
+        let closes = mark == c.fence && run >= c.fence_len && text[body + run..end].trim().is_empty()
+        if closes { c.fence_len = 0 }
+    } else if run >= 3 {
+        c.fence = mark
+        c.fence_len = run
+    }
+    if item { c.indent = depth }
+    // Four more columns after a blank line are indented code.
+    if !blank { c.indented = !was_open && !item && c.indent > 0 && depth >= c.indent + 4 && (c.after_blank || c.indented) }
+    c.after_blank = blank
+    was_open || c.fence_len > 0 || c.indented
 }

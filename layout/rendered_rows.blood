@@ -1,128 +1,128 @@
-/// Rows of rendered text, and which source a point on them means.
+/// Rows of rendered text, and which source a point on them means. The parser
+/// gives no positions inside a block, so drawn words are looked up in the
+/// source in order.
 namespace vellum.layout
 
-/// One row of rendered text in block coordinates: its box, how far the text
-/// starts inside it, and the pieces drawn.
-pub struct HitRow {
+/// One row of rendered text in block coordinates.
+pub struct RenderedRow {
     pub x: f32
     pub y: f32
     pub w: f32
     pub h: f32
+    /// How far the text starts inside the box.
     pub inset: f32 = 0.0
     pub pieces: Vec<Piece> = []
-    /// Code rows: this row starts a new source line (not a soft wrap).
+    /// Code rows: this one starts a new source line (not a soft wrap).
     pub breaks: bool = false
 }
 
-/// The offset in `src` of the rendered character at `x`, `y`. Rendering drops
-/// markers, so the drawn words are looked up in the source in order.
-pub fn source_offset(src: str, rows: Vec<HitRow>, x: f32, y: f32) -> u64 {
+/// The link target drawn at a point.
+pub fn link_at_point(rows: Vec<RenderedRow>, x: f32, y: f32) -> Option<str> {
+    for r in rows {
+        if y < r.y || y >= r.y + r.h || x < r.x || x >= r.x + r.w { continue }
+        let left = r.x + r.inset
+        for p in r.pieces {
+            if x >= left && x < left + p.w { return p.link.clone() }
+            left += p.w
+        }
+    }
+    .None
+}
+
+/// The offset in `src` of the character drawn at a point.
+pub fn source_at_point(src: str, rows: Vec<RenderedRow>, x: f32, y: f32) -> u64 {
+    if rows.is_empty() { return src.len() }
+    let target = nearest(rows, x, y)
+    let at: u64 = 0
+    for i in 0..target + 1 {
+        let left = rows[i].x + rows[i].inset
+        if rows[i].breaks { at = find_code_line(src, at, text_of(rows[i].pieces)) }
+        for p in rows[i].pieces {
+            let (a, b) = locate(src, at, p)
+            if i == target && x < left + p.w {
+                if x <= left || a == b { return a }
+                let guess = a + ((x - left) / p.w * (b - a).to_f32() + 0.5).to_u64()
+                return ui.edit_snap(src, 0, src.len(), guess)
+            }
+            left += p.w
+            at = b
+        }
+    }
+    at
+}
+
+/// The row closest to a point: first by height, then by side (table cells).
+priv fn nearest(rows: Vec<RenderedRow>, x: f32, y: f32) -> u64 {
     let pick: u64 = 0
-    let best: f32 = -1.0
+    let best = std.f32.MAX
     for i in 0..rows.len() {
         let r = rows[i]
-        let dy = if y < r.y { r.y - y } else if y >= r.y + r.h { y - r.y - r.h + 0.5 } else { 0.0 }
-        let dx = if x < r.x { r.x - x } else if x > r.x + r.w { x - r.x - r.w } else { 0.0 }
-        // The nearest row wins, then the nearest cell within it.
-        let d = dy * 10000.0 + dx
-        if best < 0.0 || d < best {
-            best = d
+        let dy: f32 = if y < r.y { r.y - y } else if y >= r.y + r.h { y - r.y - r.h + 0.5 } else { 0.0 }
+        let dx: f32 = if x < r.x { r.x - x } else if x > r.x + r.w { x - r.x - r.w } else { 0.0 }
+        let far = dy * 10000.0 + dx
+        if far < best {
+            best = far
             pick = i
         }
     }
-    if best < 0.0 { return src.len }
-    let pos: u64 = 0
-    for i in 0..rows.len() {
-        let acc = rows[i].x + rows[i].inset
-        if rows[i].breaks { pos = code_line_start(src, pos, rows[i].pieces) }
-        for p in rows[i].pieces {
-            let (a, b) = locate(src, pos, p)
-            if i == pick && x < acc + p.w {
-                if x <= acc || b == a { return a }
-                let at = a + ((x - acc) / p.w * (b - a).to_f32() + 0.5).to_u64()
-                let bytes: [u8] = src
-                return ui.edit_snap(bytes, 0, src.len, at)
-            }
-            acc += p.w
-            pos = b
-        }
-        if i == pick { return pos }
-    }
-    pos
+    pick
 }
 
-/// Where a code row's source line begins, at or after `from`: the next line
-/// whose text starts (past any list or quote indent) with the row's text.
-fn code_line_start(src: str, from: u64, pieces: Vec<Piece>) -> u64 {
-    let text: str = ""
-    for p in pieces { text.push(p.text) }
-    let ls = if from == 0u64 { 0u64 } else { vellum.source.line_end_of(src, from) + 1u64 }
-    let at = ls
-    while at <= src.len {
-        let end = vellum.source.line_end_of(src, at)
-        let line = src[at..end]
-        if text.len == 0u64 && line.trim().len == 0u64 { return end }
-        if text.len > 0u64 {
-            let k = line.find(text) ?? line.len
-            if k < line.len { return at + k }
+/// Where the source line showing `drawn` begins, on a line after `from`, past
+/// any list or quote indent.
+priv fn find_code_line(src: str, from: u64, drawn: str) -> u64 {
+    let at = if from == 0 { 0 } else { vellum.source.line_end(src, from) + 1 }
+    while at <= src.len() {
+        let end = vellum.source.line_end(src, at)
+        if drawn.is_empty() {
+            if src[at..end].trim().is_empty() { return end }
+        } else if src[at..end].contains(drawn) {
+            return src.find_from(drawn, at) ?? at
         }
-        at = end + 1u64
+        at = end + 1
     }
-    if from > src.len { src.len } else { from }
-}
-
-/// The source span of piece `p`, searching from `from`. Only Markdown syntax
-/// may be skipped on the way; a piece the source spells differently (an
-/// entity) stays where the search began.
-fn locate(src: str, from: u64, p: Piece) -> (u64, u64) {
-    if p.is_space || p.hard || p.text.len == 0u64 { return (from, from) }
-    let at = from
-    // Step over the target of a link or image that just ended.
-    let k = from
-    while k < src.len && (src.byte(k) == '*' || src.byte(k) == '_' || src.byte(k) == '`' || src.byte(k) == '~') { k += 1u64 }
-    if src[k..].starts_with("](") { at = (src.find_from(")", k) ?? (k + 1u64)) + 1u64 }
-    if src[k..].starts_with("][") { at = (src.find_from("]", k + 2u64) ?? (k + 1u64)) + 1u64 }
-    let hit = src.find_from(p.text, at) ?? src.len
-    if hit == src.len { return locate_escaped(src, at, p.text) }
-    // A far match is more likely the same word further on than this one.
-    let line_end = vellum.source.line_end_of(src, at)
-    if hit > line_end && hit - at > p.text.len + FAR { return (at, at) }
-    if hit <= line_end && hit - at > FAR { return locate_escaped(src, at, p.text) }
-    (hit, hit + p.text.len)
+    std.num.min(from, src.len())
 }
 
 /// How much syntax may sit between two drawn words.
 const FAR: u64 = 48
 
+/// The source span of piece `p`, looking from `from`. A piece the source spells
+/// differently (an entity) stays where the search began.
+priv fn locate(src: str, from: u64, p: Piece) -> (u64, u64) {
+    if p.is_space || p.hard || p.text.is_empty() { return (from, from) }
+    let at = skip_link_target(src, from)
+    let end = vellum.source.line_end(src, at)
+    let hit = src.find_from(p.text, at) ?? src.len()
+    // Too far on it is more likely the same word again than this one.
+    if hit < src.len() && hit - at <= FAR + (if hit > end { p.text.len() } else { 0 }) { return (hit, hit + p.text.len()) }
+    if hit < src.len() && hit > end { return (at, at) }
+    locate_escaped(src, at, end, p.text)
+}
+
+/// Past the `](target)` of a link or picture that ends at `from`.
+priv fn skip_link_target(src: str, from: u64) -> u64 {
+    let at = std.text.skip_bytes(src, from) { b => vellum.source.is_one_of(b, "*_`~") }
+    if src[at..].starts_with("](") { return (src.find_from(")", at) ?? at + 1) + 1 }
+    if src[at..].starts_with("][") { return (src.find_from("]", at + 2) ?? at + 1) + 1 }
+    from
+}
+
 /// Finds a word written with backslash escapes ("\\*star\\*" draws "*star*").
-fn locate_escaped(src: str, from: u64, word: str) -> (u64, u64) {
-    let limit = vellum.source.line_end_of(src, from)
+priv fn locate_escaped(src: str, from: u64, limit: u64, word: str) -> (u64, u64) {
     let start = from
     while start < limit {
         let i = start
         let k: u64 = 0
-        while i < limit && k < word.len {
-            if src.byte(i) == '\\' && src.byte(i) != word.byte(k) { i += 1u64 }
+        while i < limit && k < word.len() {
+            if src.byte(i) == '\\' && word.byte(k) != '\\' { i += 1 }
             if i >= limit || src.byte(i) != word.byte(k) { break }
-            i += 1u64
-            k += 1u64
+            i += 1
+            k += 1
         }
-        if k == word.len { return (start, i) }
-        start += 1u64
-        while start < limit && !src.is_char_boundary(start) { start += 1u64 }
+        if k == word.len() { return (start, i) }
+        start += 1
+        while start < limit && !src.is_char_boundary(start) { start += 1 }
     }
     (from, from)
-}
-
-/// The link target of the drawn piece at `x`, `y`.
-pub fn link_in_rows(rows: Vec<HitRow>, x: f32, y: f32) -> Option<str> {
-    for r in rows {
-        if y < r.y || y >= r.y + r.h || x < r.x || x >= r.x + r.w { continue }
-        let left = r.x + r.inset
-        for p in r.pieces {
-            if x >= left && x < left + p.w { return p.dest.clone() }
-            left += p.w
-        }
-    }
-    .None
 }

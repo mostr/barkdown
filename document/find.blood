@@ -3,7 +3,7 @@ namespace vellum.document
 
 pub struct Find {
     pub query: str = ""
-    /// Byte ranges of every match in the document.
+    /// Byte ranges of every match.
     pub hits: Vec<(u64, u64)> = []
     /// The current match, when there are any.
     pub at: u64 = 0
@@ -14,131 +14,86 @@ pub struct Find {
     shown: Option<(u64, u64)> = .None
 }
 
-/// Opens the find bar, looking for the selected text if there is any.
-pub fn Model.open_find(mut m: Model) {
-    let (origin, picked) = match m.ed {
-        .Some(e) => {
-            let (lo, hi) = vellum.editor.Ed.sel_span(e)
-            (e.start + lo, e.text[lo..hi].clone())
-        }
-        .None => (0u64, "")
-    }
-    if picked.len > 0u64 && !picked.contains("\n") {
-        m.find = .Some(Find { origin })
-        m.set_query(picked)
-    } else if m.find is .None {
-        m.find = .Some(Find { origin })
-    }
+/// Starts a search at the caret, for the selected text if there is any.
+pub fn Find.open(mut d: Document) -> Find {
+    let .Some(e) = d.editor else { return Find {} }
+    let picked = e.selected()
+    let (lo, _) = e.span()
+    let f = Find { origin: e.start + lo }
+    if !picked.contains("\n") { f.search(mut d, picked) }
+    f
 }
 
-/// Searches for `query` and shows the first match from where the search began.
-pub fn Model.set_query(mut m: Model, query: str) {
-    let .Some(f) = std.mem.replace(mut m.find, .None) else { return }
+/// Looks for `query` and selects the first match from where the search began.
+pub fn Find.search(mut f: Find, mut d: Document, query: str) {
     f.query = query.clone()
-    f.hits = find_all(m.text, query)
-    f.at = 0u64
-    for i in 0..f.hits.len() {
-        let (a, _) = f.hits[i]
-        if a >= f.origin {
-            f.at = i
-            break
-        }
-    }
-    m.find = .Some(move f)
-    show_hit(mut m)
+    f.hits = find_all(d.text, query)
+    f.at = f.hits.find_index({ hit => hit.0 >= f.origin }) ?? 0
+    show(mut f, mut d)
 }
 
-/// Goes to the next (or previous) match, around the ends of the document.
-pub fn Model.find_step(mut m: Model, forward: bool) {
-    let here = global_sel(m)
-    let .Some(f) = std.mem.replace(mut m.find, .None) else { return }
-    f.hits = find_all(m.text, f.query)
+/// Selects the next (or previous) match, around the ends of the document.
+pub fn Find.step(mut f: Find, mut d: Document, forward: bool) {
+    f.hits = find_all(d.text, f.query)
     let n = f.hits.len()
-    if n > 0u64 {
-        let same = f.shown is .Some(_) && f.shown == here && f.at < n
-        if same {
-            f.at = if forward { (f.at + 1u64) % n } else { (f.at + n - 1u64) % n }
-        } else {
-            let (from, to) = here ?? (f.origin, f.origin)
-            let lo = if from < to { from } else { to }
-            f.at = if forward { 0u64 } else { n - 1u64 }
-            for i in 0..n {
-                let k = if forward { i } else { n - 1u64 - i }
-                let (a, _) = f.hits[k]
-                if (forward && a >= lo) || (!forward && a < lo) {
-                    f.at = k
-                    break
-                }
-            }
-        }
-        let (a, _) = f.hits[f.at]
-        f.origin = a
+    if n == 0 { return }
+    let here = d.selection()
+    if f.at < n && f.shown is .Some(_) && f.shown == here {
+        f.at = (f.at + (if forward { 1 } else { n - 1 })) % n
+    } else {
+        let (anchor, caret) = here ?? (f.origin, f.origin)
+        let from = std.num.min(anchor, caret)
+        let next = f.hits.find_index({ hit => hit.0 >= from }) ?? n
+        f.at = if forward { next % n } else { (next + n - 1) % n }
     }
-    m.find = .Some(move f)
-    show_hit(mut m)
-}
-
-/// Selects the current match and scrolls it into view.
-fn show_hit(mut m: Model) {
-    let .Some(f) = std.mem.replace(mut m.find, .None) else { return }
-    f.shown = .None
-    if f.at < f.hits.len() {
-        let (a, b) = f.hits[f.at]
-        select_global(mut m, a, b)
-        f.shown = global_sel(m)
-        m.follow = true
-    }
-    m.find = .Some(move f)
+    f.origin = f.hits[f.at].0
+    show(mut f, mut d)
 }
 
 /// "2 of 7", "No matches", or nothing while the query is empty.
-pub fn Model.find_label(m: Model) -> str {
-    let .Some(f) = m.find else { return "" }
-    if f.query.len == 0u64 { return "" }
-    if f.hits.len() == 0u64 { return "No matches" }
-    "${f.at + 1u64} of ${f.hits.len()}"
+pub fn Find.label(f: Find) -> str {
+    if f.query.is_empty() { "" } else if f.hits.is_empty() { "No matches" } else { "${f.at + 1} of ${f.hits.len()}" }
+}
+
+priv fn show(mut f: Find, mut d: Document) {
+    if f.hits.is_empty() { return }
+    let (a, b) = f.hits[f.at]
+    d.select(a, b)
+    f.shown = d.selection()
 }
 
 /// Every match of `query`, ignoring case, left to right without overlaps.
-pub fn find_all(text: str, query: str) -> Vec<(u64, u64)> {
+priv fn find_all(text: str, query: str) -> Vec<(u64, u64)> {
     let out: Vec<(u64, u64)> = []
-    if query.len == 0u64 { return out }
-    let plain: bool = true
-    for i in 0..query.len { if query.byte(i) >= 128u8 { plain = false } }
+    if query.is_empty() { return out }
+    // The quick search folds ASCII only.
+    let plain = std.text.skip_bytes(query, 0) { b => b < 128 } == query.len()
     let at: u64 = 0
-    while at < text.len {
-        if plain {
-            let a = std.text.find_fold_from(text, query, at) ?? text.len
-            if a == text.len { break }
-            out.push((a, a + query.len))
-            at = a + query.len
-            continue
-        }
-        let end = match_end(text, at, query)
+    while at < text.len() {
+        if plain { at = std.text.find_fold_from(text, query, at) ?? text.len() }
+        let end = if plain { std.num.min(at + query.len(), text.len()) } else { match_end(text, at, query) }
         if end > at {
             out.push((at, end))
             at = end
-        } else {
-            at += 1u64
-            while at < text.len && !text.is_char_boundary(at) { at += 1u64 }
+        } else if at < text.len() {
+            at += 1
+            while at < text.len() && !text.is_char_boundary(at) { at += 1 }
         }
     }
     out
 }
 
-/// Where a match of `query` starting at `at` ends, or `at` without one. The
-/// two can differ in length: upper and lower case may take different bytes.
-fn match_end(text: str, at: u64, query: str) -> u64 {
-    let tb: [u8] = text
-    let qb: [u8] = query
+/// Where a match of `query` starting at `at` ends, or `at` without one. The two
+/// can differ in length: upper and lower case may take different bytes.
+priv fn match_end(text: str, at: u64, query: str) -> u64 {
     let i = at
     let k: u64 = 0
-    while k < query.len {
-        let (a, an) = ui.utf8_scalar(tb, i, text.len)
-        let (b, bn) = ui.utf8_scalar(qb, k, query.len)
-        if an == 0u64 || std.text.fold_char(std.text.Char(a)) != std.text.fold_char(std.text.Char(b)) { return at }
-        i += an
-        k += bn
+    while k < query.len() {
+        let (a, a_len) = ui.utf8_scalar(text, i, text.len())
+        let (b, b_len) = ui.utf8_scalar(query, k, query.len())
+        if a_len == 0 || std.text.fold_char(std.text.Char(a)) != std.text.fold_char(std.text.Char(b)) { return at }
+        i += a_len
+        k += b_len
     }
     i
 }

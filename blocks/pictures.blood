@@ -1,0 +1,23 @@
+/// Pictures used in a document.
+namespace vellum.blocks
+
+/// The target of every picture, in order.
+pub fn picture_targets(blocks: Vec<Block>) -> Vec<str> {
+    let out: Vec<str> = []
+    for b in blocks { from_node(b.node, mut out) }
+    out
+}
+
+priv fn from_node(node: Node, mut out: Vec<str>) {
+    match node {
+        .Heading { runs, .. } | .Para { runs, .. } => from_runs(runs, mut out)
+        .Quote { children } => { for c in children { from_node(c, mut out) } }
+        .List { items, .. } => { for item in items { for c in item.children { from_node(c, mut out) } } }
+        .Table { rows, .. } => { for row in rows { for cell in row { from_runs(cell, mut out) } } }
+        .Code { .. } | .Raw { .. } | .Rule => ()
+    }
+}
+
+priv fn from_runs(runs: Vec<Run>, mut out: Vec<str>) {
+    for r in runs { if r.image is .Some(target) { out.push(target.clone()) } }
+}

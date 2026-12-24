@@ -1,0 +1,64 @@
+// Laying text out: live styling, wrapping, columns. A character is one unit
+// wide here.
+namespace vellum.tests
+
+fn rows_of(text: str, width: f32) -> Vec<vellum.layout.SourceRow> {
+    vellum.layout.source_rows(text, width, 1.0, false) { t, _style, _size => std.text.char_count(t).to_f32() }
+}
+/// The rows of `text` as the editor styles them: `‹…›` marks Markdown syntax.
+fn live(text: str) -> str {
+    let out: Vec<str> = []
+    for r in rows_of(text, 1000.0) {
+        let row = ""
+        for p in r.pieces { row.push(if p.ink is .Text { styled(p.text, p.style) } else { "‹${p.text}›" }) }
+        out.push(row)
+    }
+    std.text.join(out, "\n")
+}
+fn wrapped(text: str, width: f32) -> str { std.text.join([vellum.layout.text_of(r.pieces) for r in rows_of(text, width)], "|") }
+
+test "closed marks style their text at once, open ones stay plain" {
+    assert live("a **b** c") == "a ‹**›b/b‹**› c"
+    assert live("**b") == "**b" && live("2 * 3 * 4") == "2 * 3 * 4"
+    assert live("*i* `c` ~~s~~") == "‹*›i/i‹*› ‹`›c/c‹`› ‹~~›s/s‹~~›"
+    assert live("**b *i***") == "‹**›b/b /b‹*›i/b/i‹*›‹**›"
+    assert live("`**x**`") == "‹`›**x**/c‹`›"
+    assert live("[t](u)") == "‹[›t/l‹](u)›"
+}
+test "line markers are faint, code lines are not parsed" {
+    assert live("- [x] a") == "‹-›‹ ›‹[x]›‹ ›a"
+    assert live("> 1. a") == "‹>›‹ ›‹1.›‹ ›a"
+    assert live("```\n**x**\n```") == "‹```›\n**x**/c\n‹```›"
+}
+fn size_of(text: str) -> f32 { rows_of(text, 1000.0)[0].size }
+test "a heading grows as soon as its marker is complete" {
+    assert size_of("# a") > size_of("## a") && size_of("## a") > size_of("a")
+    assert size_of("#a") == size_of("a") && size_of("#######  a") == size_of("a")
+}
+test "source wraps at words and keeps every byte" {
+    assert wrapped("aa bb cc", 5.0) == "aa bb |cc"
+    assert wrapped("a\n\nb\n", 5.0) == "a||b|"
+    assert wrapped("abcdefgh", 3.0) == "abc|def|gh"
+}
+/// The paragraph `src` rendered into rows `width` wide.
+fn wrap(src: str, width: f32) -> str {
+    let .Para { runs, .. } = vellum.blocks.parse_blocks(src)[0].node else { return "" }
+    let pieces = vellum.layout.run_pieces(runs)
+    for p in mut pieces { p.w = p.text.len().to_f32() }
+    std.text.join([vellum.layout.text_of(l) for l in vellum.layout.wrap(move pieces, width, .Trim)], "|")
+}
+test "rendered text trims spaces at wraps and keeps glued pieces together" {
+    assert wrap("aa bb cc", 5.0) == "aa bb|cc"
+    assert wrap("one **two**. x", 7.0) == "one|two. x"
+    assert wrap("a  \nb", 9.0) == "a|b"
+}
+test "the caret on a soft wrap shows on the lower row, points map back to offsets" {
+    let rows = rows_of("aa bb cc\ndd", 5.0)
+    assert vellum.layout.row_of(rows, 6) == 1 && vellum.layout.row_of(rows, 8) == 1 && vellum.layout.row_of(rows, 9) == 2
+    assert vellum.layout.offset_at(rows, 1.0, 30.0) == 7
+    assert vellum.layout.offset_at(rows, 99.0, 0.0) == 6 && vellum.layout.offset_at(rows, 0.0, 999.0) == 9
+}
+test "columns keep their width when they fit, else the wide ones share" {
+    assert vellum.layout.fit_columns([100.0, 150.0], 600.0) == [100.0, 150.0]
+    assert vellum.layout.fit_columns([100.0, 900.0, 800.0], 600.0) == [100.0, 250.0, 250.0]
+}

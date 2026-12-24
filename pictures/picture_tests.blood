@@ -1,0 +1,98 @@
+// Pictures from files.
+namespace vellum.tests
+
+fn red(w: u32, h: u32) -> image.Image {
+    let px: Vec<u8> = []
+    for _ in 0..w * h { for c in [200u8, 40, 40, 255] { px.push(c) } }
+    image.Image { w, h, pixels: px }
+}
+fn png(path: str, w: u32, h: u32) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(std.path.parent(path) ?? "/")?
+    std.sys.Fs.write(path, image.png_encode(red(w, h)) ?? [])?
+}
+fn in_folder(text: str) -> vellum.state.App {
+    let app = vellum.state.App { doc: vellum.document.Document.new(text) }
+    app.doc.file.path = .Some("/d/a.md")
+    app
+}
+fn missing(app: vellum.state.App) -> Vec<str> { vellum.pictures.missing(app.pictures, app.doc.blocks, app.doc.file.path) }
+
+/// Loads what is missing the way the window loop does, with made-up ids.
+fn load(mut app: vellum.state.App) needs { std.sys.Fs } {
+    for path in missing(app) {
+        let p = vellum.pictures.Picture { path: path.clone(), stamp: vellum.pictures.last_changed(path) }
+        if vellum.pictures.read(path) is .Some(read) {
+            p.id = ui.ImageId { raw: 1 + app.pictures.len().to_u32() }
+            p.w = read.w
+            p.h = read.h
+        }
+        app.pictures.push(move p)
+    }
+}
+/// Sizes of the pictures on the page.
+fn drawn_sizes(app: vellum.state.App) -> str {
+    let d = open_in(app.clone(), 800.0, 1200.0)
+    let sizes: Vec<str> = []
+    for im in d.w.slab.v.decl.images {
+        let r = rect(d, d.w.slab.v.decl.id[im.node.to_u64()])
+        sizes.push("${r.w.to_u64()}x${r.h.to_u64()}")
+    }
+    std.text.join(sizes, " ")
+}
+
+test "a picture beside the document is drawn at its size, a wide one shrinks to the column" {
+    provide { std.sys.MemFs } {
+        png("/d/img/a b.png", 40, 30)?
+        png("/d/w.png", 1120, 200)?
+        let app = in_folder("![alt](img/a%20b.png)\n\n![wide](w.png)")
+        load(mut app)
+        assert drawn_sizes(app) == "40x30 560x100"
+        // It stays while its line is edited.
+        let _ = app.doc.enter(0, 0)
+        assert drawn_sizes(app) == "40x30 560x100"
+    }
+}
+test "pictures in lists, quotes, tables and links are found, web ones are not loaded" {
+    let app = in_folder("- ![a](1.png)\n\n> [![b](2.png)](https://e.com)\n\n| ![c](3.png) |\n|---|\n| ![a](1.png) |\n\n![web](https://e.com/4.png)")
+    assert missing(app) == ["/d/1.png", "/d/2.png", "/d/3.png"]
+}
+test "a missing or broken picture shows its alt text and is not retried" {
+    provide { std.sys.MemFs } {
+        png("/d/x.png", 1, 1)?
+        std.sys.Fs.write("/d/bad.png", [1u8, 2, 3])?
+        let app = in_folder("![first](none.png) ![second](bad.png)")
+        load(mut app)
+        assert missing(app).is_empty() && drawn_sizes(app) == ""
+        assert word_rect(open_in(move app, 800.0, 600.0), "second").w > 0.0
+    }
+}
+test "pictures the text no longer shows make room, changed files load again" {
+    provide { std.sys.MemFs } {
+        png("/d/a.png", 4, 3)?
+        let app = in_folder("![a](a.png) ![b](late.png)")
+        load(mut app)
+        png("/d/late.png", 5, 5)?
+        assert vellum.pictures.drop_stale(mut app.pictures, app.doc.blocks, app.doc.file.path).is_empty()
+        assert missing(app) == ["/d/late.png"]
+        app.doc = vellum.document.Document.new("no pictures")
+        assert vellum.pictures.drop_stale(mut app.pictures, app.doc.blocks, app.doc.file.path).len() == 1
+        assert app.pictures.is_empty()
+    }
+}
+test "a phone photo is turned the right way up" {
+    provide { std.sys.MemFs } {
+        // EXIF orientation 6, put behind the start marker of a wide JPEG.
+        let exif: Vec<u8> = [255, 225, 0, 34, 69, 120, 105, 102, 0, 0, 77, 77, 0, 42, 0, 0, 0, 8, 0, 1, 1, 18, 0, 3, 0, 0, 0, 1, 0, 6, 0, 0, 0, 0, 0, 0]
+        let jpeg = image.jpeg_encode(red(32, 16), 90) ?? []
+        let turned: Vec<u8> = [255, 216]
+        for b in exif { turned.push(b) }
+        for i in 2..jpeg.len() { turned.push(jpeg[i]) }
+        std.sys.Fs.make_dir_all("/d")?
+        std.sys.Fs.write("/d/p.jpg", turned)?
+        std.sys.Fs.write("/d/q.jpg", jpeg)?
+        let .Some(p) = vellum.pictures.read("/d/p.jpg") else { assert false; return }
+        let .Some(q) = vellum.pictures.read("/d/q.jpg") else { assert false; return }
+        assert p.w == 16 && p.h == 32 && p.pixels.w == 16
+        assert q.w == 32 && q.h == 16
+    }
+}

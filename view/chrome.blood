@@ -1,116 +1,119 @@
-/// The title strip and the bars under the page.
+/// The title strip above the page and the bars under it.
 namespace vellum.view
 
-/// What is open: the file's name, then its folder, centered beside the
-/// window's own buttons.
-fn draw_title(s: vellum.document.Model, mut v: ui.View<Msg>) {
-    let font = ui.Font.sized(TITLE_PT, face_body(s.faces))
-    let strong = ui.Font.sized(TITLE_PT, face_bold(s.faces))
-    let file = match s.path { .Some(p) => vellum.paths.basename(p), .None => "Untitled" }
-    let folder = match s.path { .Some(p) => vellum.paths.short_folder(p, s.home), .None => "not saved to a file" }
+/// The strip under the window's title-bar buttons; text never scrolls into it.
+priv const TITLE_H: f32 = 30.0
+/// Kept free at both ends of that strip: the buttons are on the left, and the
+/// title stays centered.
+priv const TITLE_SIDE: f32 = 84.0
+/// Footer width taken by its controls, gaps and padding.
+priv const FOOTER_FIXED: f32 = 345.0
+/// A shortened text says nothing below this many characters.
+priv const MIN_CELLS: u64 = 6
+
+/// What is open: the file's name, then its folder.
+fn draw_title(app: vellum.state.App, mut v: ui.View<Msg>) {
+    let (file, folder) = match app.doc.file.path {
+        .Some(p) => (vellum.paths.basename(p), vellum.paths.short_folder(p, app.home))
+        .None => ("Untitled", "not saved to a file")
+    }
+    let strong = font_for(vellum.blocks.RunStyle { bold: true }, app.look.plex, TITLE_PT)
     // One mono face: what fits is a number of characters.
-    let room = (v.vp().w - 2.0 * TITLE_SIDE - 12.0) / v.measure_text("m", strong)
-    let cells = if room > 8.0 { room.to_u64() } else { 8u64 }
-    let name = ui.tokens.fit(if s.dirty { "● ${file}" } else { file }, cells, .Middle)
+    let cells = cells_in(v.vp().w - 2.0 * TITLE_SIDE - 12.0, strong, mut v)
+    let name = ui.tokens.fit(if app.doc.file.dirty { "● ${file}" } else { file }, cells, .Middle)
     let left = cells - std.num.min(cells, name.str_width())
     v.row("titlebar", ui.Box { w: .Fill, h: .Fixed(TITLE_H), gap: 12.0, align: .Center, justify: .Center, pad: ui.Insets.xy(TITLE_SIDE, 0.0) }) { mut v =>
-        v.text("name", name, v.style(ui.Style { color: .Some(paper(s.light)), font: strong }))
-        // Too little room for a folder says less than none at all.
-        if left >= 6u64 {
-            v.text("place", ui.tokens.fit(folder, left, .Middle), v.style(ui.Style { color: .Some(muted(s.light)), font }))
+        v.text("name", name, v.style(ui.Style { color: .Some(paper(app.look.light)), font: strong }))
+        if left >= MIN_CELLS {
+            v.text("place", ui.tokens.fit(folder, left, .Middle), v.style(ui.Style { color: .Some(muted(app.look.light)), font: bar_font(app.look, TITLE_PT) }))
         }
     }
 }
 
-fn draw_footer(s: vellum.document.Model, mut v: ui.View<Msg>) {
+fn draw_footer(app: vellum.state.App, mut v: ui.View<Msg>) {
+    let light = app.look.light
+    let font = bar_font(app.look, STATUS_PT)
     v.row("footer", ui.Box { w: .Fill, h: .Hug, gap: 4.0, align: .Center, pad: ui.Insets.xy(SIDE_PAD - 10.0, 6.0) }) { mut v =>
-        let font = ui.Font.sized(STATUS_PT, face_body(s.faces))
-        let meta = v.style(ui.Style { color: .Some(muted(s.light)), font, pad: ui.Insets.xy(10.0, 0.0) })
-        let mode = v.style(ui.Style {
-            color: .Some(muted(s.light))
+        let control = v.style(ui.Style {
+            color: .Some(muted(light))
             font
             pad: ui.Insets.xy(10.0, 6.0)
             radius: 6.0
-            hover_color: .Some(paper(s.light))
-            hover_bg: .Some(code_bg(s.light))
+            hover_color: .Some(paper(light))
+            hover_bg: .Some(code_bg(light))
         })
-        v.text("theme", if s.light { "light" } else { "dark" }, mode)
-        v.on_click(Msg.ToggleTheme)
-        v.text("measure", measure_label(s.measure), mode)
-        v.on_click(Msg.CycleMeasure)
+        button("theme", if light { "light" } else { "dark" }, Msg.ToggleTheme, control, mut v)
+        button("measure", measure_label(app.look.measure), Msg.CycleMeasure, control, mut v)
         // Zoom: smaller, the level (click resets), larger.
-        v.text("zoom_out", "−", mode)
-        v.on_click(Msg.ZoomOut)
-        v.text("zoom", zoom_label(s.scale), mode)
-        v.on_click(Msg.ZoomReset)
-        v.text("zoom_in", "+", mode)
-        v.on_click(Msg.ZoomIn)
+        button("zoom_out", "−", Msg.ZoomOut, control, mut v)
+        button("zoom", "${(app.look.scale * 100.0 + 0.5).to_u64()}%", Msg.ZoomReset, control, mut v)
+        button("zoom_in", "+", Msg.ZoomIn, control, mut v)
         v.space()
-        let words = "${s.words()} words"
+        let words = "${app.doc.words()} words"
+        let message = if app.hover.is_empty() { app.status.clone() } else { "Cmd+click: ${app.hover}" }
+        let meta = v.style(ui.Style { color: .Some(muted(light)), font, pad: ui.Insets.xy(10.0, 0.0) })
         // The message gets what the controls and the word count leave.
-        let room = (v.vp().w - FOOTER_FIXED) / v.measure_text("m", font)
-        let cells = if room > words.len.to_f32() { room.to_u64() - words.len } else { 0u64 }
-        let message = if s.hover.len > 0u64 { "Cmd+click: ${s.hover}" } else { s.status }
-        if message.len > 0u64 && cells >= 6u64 { v.text("status", ui.tokens.fit(message, cells, .Middle), meta) }
+        let cells = cells_in(v.vp().w - FOOTER_FIXED, font, mut v)
+        let left = cells - std.num.min(cells, words.len())
+        if !message.is_empty() && left >= MIN_CELLS { v.text("status", ui.tokens.fit(message, left, .Middle), meta) }
         v.text("words", words, meta)
     }
 }
 
-/// The style of a word that works as a button.
-fn button_style(s: vellum.document.Model, mut v: ui.View<Msg>) -> ui.StyleId {
-    v.style(ui.Style {
-        color: .Some(link(s.light))
-        font: ui.Font.sized(BAR_PT, face_body(s.faces))
-        pad: ui.Insets.xy(6.0, 3.0)
-        hover_color: .Some(paper(s.light))
-    })
-}
-
-fn bar_box(s: vellum.document.Model, mut v: ui.View<Msg>) -> ui.Box {
-    ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center, pad: ui.Insets.xy(SIDE_PAD, 5.0), style: v.style(ui.Style { bg: .Some(code_bg(s.light)) }) }
-}
-
 /// The file changed elsewhere and this document has edits too.
-fn draw_conflict(s: vellum.document.Model, mut v: ui.View<Msg>) {
-    let ink = v.style(ui.Style { color: .Some(paper(s.light)), font: ui.Font.sized(BAR_PT, face_body(s.faces)) })
-    let button = button_style(s, mut v)
-    v.row("conflict", bar_box(s, mut v)) { mut v =>
-        v.text("what", "Another program changed this file.", ink)
+fn draw_conflict(look: vellum.state.Look, mut v: ui.View<Msg>) {
+    v.row("conflict", bar_box(look, mut v)) { mut v =>
+        let action = action_style(look, mut v)
+        v.text("what", "Another program changed this file.", v.style(ui.Style { color: .Some(paper(look.light)), font: bar_font(look, STATUS_PT) }))
         v.space()
-        v.text("theirs", "Load theirs", button)
-        v.on_click(Msg.LoadTheirs)
-        v.text("mine", "Keep mine", button)
-        v.on_click(Msg.KeepMine)
+        button("theirs", "Load theirs", Msg.LoadTheirs, action, mut v)
+        button("mine", "Keep mine", Msg.KeepMine, action, mut v)
     }
 }
 
 /// The find field's id, for keyboard focus.
-fn find_id() -> ui.Id { ui.key("root").child("find").child("q") }
+pub fn find_id() -> ui.Id { ui.key("root").child("find").child("q") }
 
-fn draw_find(s: vellum.document.Model, f: vellum.document.Find, mut v: ui.View<Msg>) {
-    let meta = v.style(ui.Style { color: .Some(muted(s.light)), font: ui.Font.sized(BAR_PT, face_body(s.faces)) })
-    let button = button_style(s, mut v)
-    let empty = f.query.len == 0u64
-    let field = v.style(ui.Style {
-        color: .Some(if empty { faint(s.light) } else { paper(s.light) })
-        font: ui.Font.sized(BODY_PT, face_body(s.faces))
-    })
-    v.row("find", bar_box(s, mut v)) { mut v =>
-        v.field("q", "vellum.document.Find", f.query, ui.FieldSpec { h: .Fixed(26.0), style: field }, |move text| Msg.FindQuery { text })
+fn draw_find(look: vellum.state.Look, f: vellum.document.Find, mut v: ui.View<Msg>) {
+    v.row("find", bar_box(look, mut v)) { mut v =>
+        let ink = if f.query.is_empty() { faint(look.light) } else { paper(look.light) }
+        let field = v.style(ui.Style { color: .Some(ink), font: bar_font(look, vellum.layout.BODY_PT) })
+        let action = action_style(look, mut v)
+        v.field("q", "Find", f.query, ui.FieldSpec { h: .Fixed(26.0), style: field }, |move text| Msg.FindQuery { text })
         v.on_key(.Enter, ui.Mods {}, Msg.FindNext)
         v.on_key(.Enter, ui.Mods { shift: true }, Msg.FindPrev)
         v.on_key(.Escape, ui.Mods {}, Msg.FindClose)
-        v.text("count", s.find_label(), meta)
-        v.text("prev", "‹", button)
-        v.on_click(Msg.FindPrev)
-        v.text("next", "›", button)
-        v.on_click(Msg.FindNext)
-        v.text("done", "Done", button)
-        v.on_click(Msg.FindClose)
+        v.text("count", f.label(), v.style(ui.Style { color: .Some(muted(look.light)), font: bar_font(look, STATUS_PT) }))
+        button("prev", "‹", Msg.FindPrev, action, mut v)
+        button("next", "›", Msg.FindNext, action, mut v)
+        button("done", "Done", Msg.FindClose, action, mut v)
     }
 }
 
-/// The zoom level as a whole percent ("115%").
-pub fn zoom_label(scale: f32) -> str {
-    "${(scale * 100.0 + 0.5).to_u64()}%"
+/// A word that sends `msg` when clicked.
+priv fn button(key: str, label: str, move msg: Msg, style: ui.StyleId, mut v: ui.View<Msg>) {
+    v.text(key, label, style)
+    v.on_click(move msg)
+}
+
+priv fn action_style(look: vellum.state.Look, mut v: ui.View<Msg>) -> ui.StyleId {
+    v.style(ui.Style {
+        color: .Some(link(look.light))
+        font: bar_font(look, STATUS_PT)
+        pad: ui.Insets.xy(6.0, 3.0)
+        hover_color: .Some(paper(look.light))
+    })
+}
+
+priv fn bar_box(look: vellum.state.Look, mut v: ui.View<Msg>) -> ui.Box {
+    ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center, pad: ui.Insets.xy(SIDE_PAD, 5.0), style: v.style(ui.Style { bg: .Some(code_bg(look.light)) }) }
+}
+
+/// How many characters of `font` fit into `width`.
+priv fn cells_in(width: f32, font: ui.Font, mut v: ui.View<Msg>) -> u64 {
+    if width > 0.0 { (width / v.measure_text("m", font)).to_u64() } else { 0 }
+}
+
+priv fn measure_label(m: vellum.state.Measure) -> str {
+    match m { .Auto => "auto", .Narrow => "narrow", .Wide => "wide", .Full => "full" }
 }

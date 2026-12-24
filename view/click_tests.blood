@@ -1,0 +1,62 @@
+// A click lands on the character under the pointer in every kind of block, and
+// nothing on the page is cut off.
+namespace vellum.tests
+
+fn lands(text: str, word: str) -> bool {
+    let d = open_in(vellum.state.App { doc: vellum.document.Document.new(text) }, 800.0, 2400.0)
+    click_word(mut d, word).starts_with(word)
+}
+test "a click in a hard-wrapped paragraph lands on the word" {
+    assert lands("one two\nthree four\nfive six", "six")
+}
+test "a click in a list lands on the word" {
+    assert lands("- aa\n- bb\n- cc\n- dd\n- ee\n- ff\n- gg\n- hh\n- ii\n- jj\n- kk\n- ll\n- mm", "mm")
+}
+test "a click in a loose list lands on the word" {
+    assert lands("1. aa\n\n2. bb\n\n3. cc\n\n   more\n\n4. dd\n   - nested\n\n5. ee", "ee")
+    assert lands("1. aa\n\n2. bb\n\n3. cc\n\n   more\n\n4. dd\n   - nested\n\n5. ee", "nested")
+}
+test "a click in a table lands on the word" {
+    let t = "| aa | bb |\n|---|---|\n| cc | dd |\n| ee | ff |\n|  | hh |\n| ii | jj |"
+    assert lands(t, "aa")
+    assert lands(t, "dd")
+    assert lands(t, "hh")
+    assert lands(t, "ii")
+}
+test "a click in a nested quote lands on the word" {
+    assert lands("> one\n>\n> two\n>\n> > three\n>\n> - four", "three")
+    assert lands("> one\n>\n> two\n>\n> > three\n>\n> - four", "four")
+}
+test "a click after links, entities and escapes lands on the word" {
+    let t = "see [docs](https://e.com/word) and \\*star\\* &copy; **bold** `code` word"
+    assert lands(t, "word")
+    assert lands(t, "bold")
+}
+test "a click on code inside a list lands on the word" {
+    assert lands("- aa\n\n  ```js\n  xx\n  yy\n  ```\n- bb", "yy")
+    assert lands("- aa\n\n  ```js\n  xx\n  yy\n  ```\n- bb", "bb")
+}
+test "a click in an item's second paragraph lands on the word" {
+    let t = "* loose one\n\n* loose two\n\n  second paragraph in loose two\n\n* loose three"
+    assert lands(t, "second")
+    assert lands(t, "paragraph")
+    assert lands(t, "three")
+}
+test "a click at any zoom lands on the word" {
+    let app = vellum.state.App { doc: vellum.document.Document.new("- aa\n- bb\n- cc\n- dd\n- ee\n- ff") }
+    app.look.scale = 2.0
+    let d = open_in(move app, 800.0, 2400.0)
+    assert click_word(mut d, "ff") == "ff"
+}
+test "a click beside a picture finds the text" {
+    let picture = vellum.layout.Piece { text: "alt", w: 40.0, image: .Some("a.png") }
+    let row = vellum.layout.RenderedRow { x: 0.0, y: 0.0, w: 200.0, h: 30.0, pieces: [picture, vellum.layout.Piece { text: " ", w: 8.0, is_space: true }, vellum.layout.Piece { text: "word", w: 32.0 }] }
+    assert vellum.layout.source_at_point("![alt](a.png) word", [row], 49.0, 10.0) == 14
+}
+test "ticking a nested task ticks that one" {
+    let d = open("- [x] aa\n  - [ ] bb\n  - [ ] cc\n- [ ] dd")
+    let r = word_rect(d, "cc")
+    send(mut d, ui.Input.Down { x: r.x - 12.0, y: r.y + r.h / 2.0 })
+    send(mut d, ui.Input.Up { x: r.x - 12.0, y: r.y + r.h / 2.0 })
+    assert d.app.doc.text == "- [x] aa\n  - [ ] bb\n  - [x] cc\n- [ ] dd"
+}

@@ -1,0 +1,92 @@
+/// Live styling of the block being edited. The source stays as typed, but each
+/// line gets its heading size and each stretch its style as soon as the syntax
+/// is unambiguous.
+namespace vellum.layout
+
+/// One line of source, styled.
+priv struct SourceLine {
+    start: u64
+    /// ATX heading level, 0 for body text.
+    level: u64 = 0
+    pieces: Vec<Piece> = []
+}
+
+priv const CODE: vellum.blocks.RunStyle = vellum.blocks.RunStyle { code: true }
+
+/// The lines of `text`: Markdown, or plain code lines with `code`.
+priv fn source_lines(text: str, code: bool) -> Vec<SourceLine> {
+    let out: Vec<SourceLine> = []
+    let in_fence = false
+    let at: u64 = 0
+    while at <= text.len() {
+        let end = vellum.source.line_end(text, at)
+        let line = SourceLine { start: at }
+        if !code && vellum.source.is_fence(text, at, end) {
+            in_fence = !in_fence
+            push_words(mut line.pieces, text[at..end], Piece { text: "", ink: .Mark })
+        } else if code || in_fence {
+            push_words(mut line.pieces, text[at..end], Piece { text: "", style: CODE })
+        } else {
+            line.level = vellum.source.heading_level(text, at, end)
+            let body = vellum.source.text_start(text, at, end)
+            push_marker(mut line.pieces, text, at, body, end)
+            push_styled(mut line.pieces, text, body, end, vellum.blocks.RunStyle {})
+        }
+        out.push(move line)
+        at = end + 1
+    }
+    out
+}
+
+/// The markers before the line's own text, its bullet apart from the rest.
+priv fn push_marker(mut out: Vec<Piece>, text: str, at: u64, body: u64, end: u64) {
+    let faint = Piece { text: "", ink: .Mark }
+    let rest = at
+    if vellum.source.list_mark(text, vellum.source.quote_end(text, at, end), end) is .Some(mark) && mark.number is .None {
+        push_words(mut out, text[at..mark.at], faint)
+        out.push(Piece { text: text[mark.at..mark.at + 1].clone(), ink: .Bullet })
+        rest = mark.at + 1
+    }
+    push_words(mut out, text[rest..body], faint)
+}
+
+/// The words of `from..to` in `style`, each pair inside adding its own.
+priv fn push_styled(mut out: Vec<Piece>, text: str, from: u64, to: u64, style: vellum.blocks.RunStyle) {
+    let plain = Piece { text: "", style }
+    let faint = Piece { text: "", style, ink: .Mark }
+    let done = from
+    let i = from
+    while i < to {
+        if text.byte(i) == '\\' {
+            i += 2
+            continue
+        }
+        let .Some(p) = vellum.source.pair_at(text, from, i, to) else {
+            i += 1
+            continue
+        }
+        push_words(mut out, text[done..p.open], plain)
+        push_words(mut out, text[p.open..p.inner], faint)
+        let inner = with_kind(style, p.kind)
+        if p.is_literal() {
+            push_words(mut out, text[p.inner..p.inner_end], Piece { text: "", style: inner })
+        } else {
+            push_styled(mut out, text, p.inner, p.inner_end, inner)
+        }
+        push_words(mut out, text[p.inner_end..p.end], faint)
+        i = p.end
+        done = i
+    }
+    push_words(mut out, text[done..to], plain)
+}
+
+priv fn with_kind(style: vellum.blocks.RunStyle, kind: vellum.source.PairKind) -> vellum.blocks.RunStyle {
+    match kind {
+        .Bold => vellum.blocks.RunStyle { bold: true, ..style }
+        .Italic => vellum.blocks.RunStyle { italic: true, ..style }
+        .Strike => vellum.blocks.RunStyle { strike: true, ..style }
+        .Code => vellum.blocks.RunStyle { code: true, ..style }
+        .Link => vellum.blocks.RunStyle { link: true, ..style }
+        .Unit => style
+    }
+}

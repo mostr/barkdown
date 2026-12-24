@@ -1,71 +1,66 @@
-/// Undo and redo over the whole document.
+/// Undo and redo over the whole document. Snapshots hold the full text, so they
+/// survive blocks splitting, merging and focus moving.
 namespace vellum.document
 
-fn doc_snap(m: Model) -> DocSnap {
-    let caret = match m.ed {
-        .Some(e) => e.start + e.sel.caret
-        .None => 0u64
-    }
-    DocSnap { text: m.text.clone(), caret, crlf: m.crlf, epoch: m.epoch }
+priv const MAX_STEPS: u64 = 200
+
+/// Consecutive edits that undo as one step.
+@derive(Copy, Eq)
+enum Streak {
+    None
+    /// Letters inside one word.
+    Word
+    /// Single Backspaces or Deletes.
+    Delete
 }
 
-/// Records `before` as an undo step if the edit changed the text. Letters
-/// typed inside a word join the previous step; spaces and other edits start
-/// a new one.
-fn record(mut m: Model, move before: DocSnap, typed: str) {
-    m.deleting = false
-    if before.text == m.text {
-        m.typing = false
+struct Snapshot {
+    text: str
+    caret: u64
+    crlf: bool
+    /// Which version of the file the text descends from, see `File`.
+    epoch: u64
+}
+
+struct History {
+    undo: Vec<Snapshot> = []
+    redo: Vec<Snapshot> = []
+    streak: Streak = .None
+}
+
+priv fn snapshot(d: Document) -> Snapshot {
+    let caret = match d.editor { .Some(e) => e.start + e.sel.caret, .None => 0 }
+    Snapshot { text: d.text.clone(), caret, crlf: d.file.crlf, epoch: d.file.epoch }
+}
+
+/// Records `before` as an undo step if the edit changed the text. An edit that
+/// carries on a `streak` joins the step before it.
+priv fn record(mut d: Document, move before: Snapshot, streak: Streak) {
+    if before.text == d.text {
+        d.history.streak = .None
         return
     }
-    let word = typed.len > 0u64 && !typed.contains(" ") && !typed.contains("\n") && !typed.contains("\t")
-    if !(word && m.typing) {
-        if m.undo.len() >= DOC_HISTORY { m.undo = m.undo.slice(1u64, m.undo.len()) }
-        m.undo.push(move before)
+    if streak is .None || streak != d.history.streak {
+        if d.history.undo.len() >= MAX_STEPS { d.history.undo.drop_front(1) }
+        d.history.undo.push(move before)
     }
-    m.redo.clear()
-    m.typing = word
+    d.history.redo.clear()
+    d.history.streak = streak
 }
 
-/// Like `record`, but a run of single deletes undoes as one step.
-fn record_delete(mut m: Model, move before: DocSnap) {
-    m.typing = false
-    if before.text == m.text {
-        m.deleting = false
-        return
-    }
-    if !m.deleting {
-        if m.undo.len() >= DOC_HISTORY { m.undo = m.undo.slice(1u64, m.undo.len()) }
-        m.undo.push(move before)
-    }
-    m.redo.clear()
-    m.deleting = true
-}
-
-/// Undo (`back`) or redo one document step, putting the caret where it was.
-fn step_history(mut m: Model, back: bool) -> vellum.editor.EdAct {
-    let empty = if back { m.undo.len() == 0u64 } else { m.redo.len() == 0u64 }
-    if empty { return .None }
-    let now = doc_snap(m)
-    let snap = if back { m.undo.pop() ?? DocSnap { text: "", caret: 0u64 } } else { m.redo.pop() ?? DocSnap { text: "", caret: 0u64 } }
-    if back { m.redo.push(move now) } else { m.undo.push(move now) }
-    m.crlf = snap.crlf
-    m.epoch = snap.epoch
-    if m.epoch != m.disk_epoch { m.conflict = true }
-    m.text = snap.text
-    refresh(mut m)
-    let at = if snap.caret > m.text.len { m.text.len } else { snap.caret }
-    place(mut m, at)
-    m.typing = false
-    m.deleting = false
-    m.dirty = true
+/// Takes one step back, or forward again, with the caret where it was.
+priv fn step_history(mut d: Document, back: bool) -> vellum.editor.Outcome {
+    let now = snapshot(d)
+    let target = try { if back { d.history.undo.pop()? } else { d.history.redo.pop()? } } catch { NotFound { .. } => return .None }
+    if back { d.history.redo.push(move now) } else { d.history.undo.push(move now) }
+    d.history.streak = .None
+    d.text = target.text
+    d.file.crlf = target.crlf
+    d.file.epoch = target.epoch
+    d.file.dirty = true
+    // Back past a reload: saving would drop the other program's text.
+    if d.file.epoch != d.file.disk_epoch { d.file.conflict = true }
+    reparse(mut d)
+    place(mut d, std.num.min(target.caret, d.text.len()))
     .Changed
-}
-
-/// Forgets undo and redo: they belong to the document that was open before.
-pub fn Model.drop_history(mut m: Model) {
-    m.undo.clear()
-    m.redo.clear()
-    m.typing = false
-    m.deleting = false
 }

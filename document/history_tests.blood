@@ -1,0 +1,49 @@
+// Undo and redo.
+namespace vellum.tests
+
+test "typing undoes a word at a time" {
+    let d = doc("‸")
+    for ch in ["o", "n", "e", " ", "t", "w", "o"] { let _ = d.type_text(ch) }
+    undo(mut d)
+    assert d.text == "one "
+    undo(mut d)
+    undo(mut d)
+    assert d.text == ""
+    redo(mut d)
+    redo(mut d)
+    assert d.text == "one "
+}
+test "a run of Backspaces undoes as one step" {
+    let d = doc("abc‸")
+    for _ in 0..3 { press(mut d, .Backspace) }
+    undo(mut d)
+    assert d.text == "abc"
+}
+test "edits across blocks undo as one step, caret included" {
+    let split = doc("on‸e")
+    press(mut split, .Enter)
+    undo(mut split)
+    assert drawn(split) == "on‸e"
+    let cut = doc("«a\n\nb»")
+    let _ = cut.key(.Char { ch: 'x' }, CMD)
+    undo(mut cut)
+    assert cut.text == "a\n\nb"
+}
+test "a new edit drops what could be redone, moving the caret does not" {
+    let d = doc("a‸")
+    let _ = d.type_text("b")
+    undo(mut d)
+    press(mut d, .Left)
+    redo(mut d)
+    assert d.text == "ab"
+    undo(mut d)
+    let _ = d.type_text("c")
+    let text = d.text.clone()
+    redo(mut d)
+    assert d.text == text
+}
+test "moving the caret is no unsaved change" {
+    let d = doc("a‸b")
+    press(mut d, .Right)
+    assert !d.file.dirty
+}

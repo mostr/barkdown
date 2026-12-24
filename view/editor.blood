@@ -1,167 +1,121 @@
-/// The focused block's editor, painted by hand.
+/// The focused block's editor, painted by hand: selection, words, caret.
 namespace vellum.view
 
-struct Geo {
-    lines: Vec<vellum.layout.HitLine>
-    caret_line: u64
+/// Where everything of the editor is. Clicks and arrow keys read it too.
+priv struct EditorLayout {
+    rows: Vec<vellum.layout.SourceRow>
+    caret_row: u64
     caret_x: f32
-    /// Scaled editor line height in points.
-    line_h: f32
 }
 
-fn draw_editor(s: vellum.document.Model, width: f32, mut v: ui.View<Msg>) -> Geo {
-    match s.ed {
-        .Some(ed) => paint_editor(ed, s.faces, width, s.light, s.scale, mut v)
-        .None => {
-            v.spacer("ed", .Fill, .Fixed(LINE_H * s.scale))
-            Geo { lines: [], caret_line: 0u64, caret_x: 0.0, line_h: LINE_H * s.scale }
-        }
+priv fn lay_out(e: vellum.editor.Editor, look: vellum.state.Look, width: f32, mut v: ui.View<Msg>) -> EditorLayout {
+    // Code sits inset in the same box the rendered block draws, so entering
+    // and leaving it does not move its text.
+    let inset = if e.is_code() { ui.Size { w: CODE_PAD_X, h: CODE_PAD_Y } } else { ui.Size { w: 0.0, h: 0.0 } }
+    let rows = vellum.layout.source_rows(e.text, width - 2.0 * inset.w, look.scale, e.is_code()) { t, style, size =>
+        v.measure_text(t, font_for(style, look.plex, size))
+    }
+    let caret_row = vellum.layout.row_of(rows, e.sel.caret)
+    if e.is_gap() {
+        // The file may hold many blank lines here; one is drawn.
+        rows = [rows[caret_row].clone()]
+        rows[0].y = 0.0
+        caret_row = 0
+    }
+    for r in mut rows {
+        r.x = inset.w
+        r.y += inset.h
+    }
+    let caret_x = x_of(rows[caret_row], e.sel.caret, look, mut v)
+    EditorLayout { rows, caret_row, caret_x }
+}
+
+/// The x of offset `at` on row `r`, measured in each piece's own font.
+priv fn x_of(r: vellum.layout.SourceRow, at: u64, look: vellum.state.Look, mut v: ui.View<Msg>) -> f32 {
+    let x = r.x
+    let left = at - r.start
+    for p in r.pieces {
+        if left < p.text.len() { return x + v.measure_text(p.text[0..left], font_for(p.style, look.plex, r.size)) }
+        x += p.w
+        left -= p.text.len()
+    }
+    x
+}
+
+priv fn paint_editor(e: vellum.editor.Editor, layout: EditorLayout, look: vellum.state.Look, width: f32, mut v: ui.View<Msg>) {
+    let last = layout.rows[layout.rows.len() - 1]
+    let height = last.y + last.h + if e.is_code() { CODE_PAD_Y } else { 0.0 }
+    if e.is_code() { fill(ui.Rect.new(0.0, 0.0, width, height), code_bg(look.light), mut v) }
+    paint_selection(e, layout.rows, look, mut v)
+    for r in layout.rows { paint_row(r, e.is_code(), look, mut v) }
+    let row = layout.rows[layout.caret_row]
+    fill(ui.Rect.new(layout.caret_x, row.y, 1.2, row.h), paper(look.light), mut v)
+    if e.ime is .Some(pre) { paint_composition(pre.text, row, layout.caret_x, look, mut v) }
+    v.stack("ed", ui.Box { w: .Fill, h: .Fixed(height) }) { mut v =>
+        // Marks where the caret is, for scrolling to it.
+        v.col("caret", ui.Box { w: .Hug, h: .Hug, pad: top_left(0.0, row.y) }) { mut v => v.spacer("at", .Fixed(1.0), .Fixed(row.h)) }
+        place_emoji(layout.rows, mut v)
     }
 }
 
-fn paint_editor(ed: vellum.editor.Ed, faces: Faces, width: f32, light: bool, scale: f32, mut v: ui.View<Msg>) -> Geo {
-    // Code lines sit inset in the same box the rendered block draws, so
-    // entering and leaving a code block does not move its text.
-    let inset_x = if ed.code { CODE_PAD_X } else { 0.0 }
-    let inset_y = if ed.code { CODE_PAD_Y } else { 0.0 }
-    let text_w = width - 2.0 * inset_x
-    let all = vellum.layout.hit_lines_mode(ed.text, text_w, scale, ed.code) { t, st, pt => v.measure_text(t, font_for(st, faces, pt)) }
-    // In the gap, the first two lines are the end of the block above and the
-    // paragraph break; the block's own spacing already shows them.
-    let hl = if ed.gap { vellum.layout.drop_lead(move all, ed.sel.caret) } else { all }
-    if ed.code {
-        for l in mut hl {
-            l.y += inset_y
-            l.x0 = inset_x
+priv fn paint_selection(e: vellum.editor.Editor, rows: Vec<vellum.layout.SourceRow>, look: vellum.state.Look, mut v: ui.View<Msg>) {
+    let (lo, hi) = e.span()
+    for r in rows {
+        let a = std.num.max(lo, r.start)
+        let b = std.num.min(hi, r.end)
+        if a >= b { continue }
+        let x = x_of(r, a, look, mut v)
+        fill(ui.Rect.new(x, r.y, x_of(r, b, look, mut v) - x, r.h), sel(look.light), mut v)
+    }
+}
+
+priv fn paint_row(r: vellum.layout.SourceRow, in_code: bool, look: vellum.state.Look, mut v: ui.View<Msg>) {
+    let x = r.x
+    for p in r.pieces {
+        let at = ui.Rect.new(x, r.y, p.w, r.h)
+        x += p.w
+        // Emoji are nodes, not paint: see `place_emoji`.
+        if p.w <= 0.0 || p.is_space || p.ink is .Emoji { continue }
+        let marked = p.ink is .Text
+        if p.style.code && marked && !in_code { fill(ui.Rect.new(at.x, at.y + 2.0, at.w, at.h - 4.0), code_bg(look.light), mut v) }
+        let color = match p.ink {
+            .Mark => faint(look.light)
+            .Bullet => muted(look.light)
+            .Text | .Emoji => ink_for(p.style, false, look.light)
         }
+        let shown = if p.ink is .Bullet { "•" } else { p.text }
+        let _ = v.paint_text(shown, ui.PaintText { at, color, font: font_for(p.style, look.plex, r.size) })
+        if p.style.strike && marked { fill(ui.Rect.new(at.x, at.y + at.h / 2.0, at.w, 1.0), paper(look.light), mut v) }
     }
-    let n = hl.len()
-    let body_h = LINE_H * scale
-    if n == 0u64 {
-        v.spacer("ed", .Fill, .Fixed(body_h))
-        return Geo { lines: [], caret_line: 0u64, caret_x: 0.0, line_h: body_h }
-    }
-    if ed.code {
-        let last_line = hl[n - 1u64]
-        let _ = v.paint_rect(ui.PaintRect {
-            at: ui.Rect.new(0.0, 0.0, width, last_line.y + last_line.h + inset_y)
-            fill: code_bg(light)
-        })
-    }
+}
 
-    let (lo, hi) = vellum.editor.Ed.sel_span(ed)
-    let caret_line = vellum.layout.caret_line_of(hl, ed.sel.caret)
+/// IME text being composed, underlined right after the caret.
+priv fn paint_composition(text: str, row: vellum.layout.SourceRow, x: f32, look: vellum.state.Look, mut v: ui.View<Msg>) {
+    let font = bar_font(look, row.size)
+    let w = v.measure_text(text, font)
+    let _ = v.paint_text(text, ui.PaintText { at: ui.Rect.new(x, row.y, w, row.h), color: muted(look.light), font })
+    fill(ui.Rect.new(x, row.y + row.h - 3.0, w, 1.0), muted(look.light), mut v)
+}
 
-    // Selection highlights under the text.
-    if lo < hi {
-        for k in 0..n {
-            let a = if lo > hl[k].start { lo } else { hl[k].start }
-            let b = if hi < hl[k].end { hi } else { hl[k].end }
-            if a < b {
-                let xa = hl[k].x0 + x_at(hl[k], a - hl[k].start, faces, mut v)
-                let xb = hl[k].x0 + x_at(hl[k], b - hl[k].start, faces, mut v)
-                let _ = v.paint_rect(ui.PaintRect {
-                    at: ui.Rect.new(xa, hl[k].y, xb - xa, hl[k].h)
-                    fill: sel(light)
-                })
-            }
-        }
-    }
-
-    // Emoji are nodes, not paint, so they wait until the painting is done.
-    let faces_at: Vec<(f32, f32, f32, f32, str)> = []
-    // Line texts, piece by piece in their live style.
-    for k in 0..n {
-        let x: f32 = hl[k].x0
-        let y = hl[k].y
-        let h = hl[k].h
-        for p in hl[k].pieces {
-            if p.emoji { faces_at.push((x, y, p.w, h, p.text.clone())) }
-            if p.w > 0.0 && !p.is_space && !p.emoji {
-                if p.style.code && !p.mark && !ed.code {
-                    let _ = v.paint_rect(ui.PaintRect {
-                        at: ui.Rect.new(x, y + 2.0, p.w, h - 4.0)
-                        fill: code_bg(light)
-                    })
-                }
-                let color = if p.bullet { muted(light) } else if p.mark { faint(light) } else { ink_for(p.style, false, light) }
-                // Bullets draw as the same dot the rendered list uses.
-                let shown = if p.bullet { "•" } else { p.text }
-                let _ = v.paint_text(shown, ui.PaintText {
-                    at: ui.Rect.new(x, y, p.w, h)
-                    color
-                    font: font_for(p.style, faces, hl[k].size)
-                })
-                if p.style.strike && !p.mark {
-                    let _ = v.paint_rect(ui.PaintRect {
-                        at: ui.Rect.new(x, y + h / 2.0, p.w, 1.0)
-                        fill: paper(light)
-                    })
-                }
+priv fn place_emoji(rows: Vec<vellum.layout.SourceRow>, mut v: ui.View<Msg>) {
+    let n: u64 = 0
+    for r in rows {
+        let x = r.x
+        for p in r.pieces {
+            if p.ink is .Emoji {
+                let side = std.num.min(p.w, r.h)
+                v.col_ix(n, ui.Box { w: .Hug, h: .Hug, pad: top_left(x + (p.w - side) / 2.0, r.y + (r.h - side) / 2.0) }) { mut v => draw_emoji(p.text, side, mut v) }
+                n += 1
             }
             x += p.w
         }
     }
-
-    // The caret, as tall as its line.
-    let line = hl[caret_line]
-    let c = if ed.sel.caret > line.end { line.end } else { ed.sel.caret }
-    let col = if c < line.start { 0u64 } else { c - line.start }
-    let caret_x = line.x0 + x_at(line, col, faces, mut v)
-    let _ = v.paint_rect(ui.PaintRect {
-        at: ui.Rect.new(caret_x, line.y, 1.2, line.h)
-        fill: paper(light)
-    })
-
-    // IME composition overlay: the composed text right after the caret.
-    match ed.ime {
-        .Some(pre) => {
-            let font = ui.Font.sized(line.size, face_body(faces))
-            let pw = v.measure_text(pre.text, font)
-            let _ = v.paint_text(pre.text, ui.PaintText {
-                at: ui.Rect.new(caret_x, line.y, pw, line.h)
-                color: muted(light)
-                font
-            })
-            let _ = v.paint_rect(ui.PaintRect {
-                at: ui.Rect.new(caret_x, line.y + line.h - 3.0, pw, 1.0)
-                fill: muted(light)
-            })
-        }
-        .None => ()
-    }
-
-    let last = hl[n - 1u64]
-    v.stack("ed", ui.Box { w: .Fill, h: .Fixed(last.y + last.h + inset_y) }) { mut v =>
-        // Marks where the caret is, for `follow_caret`.
-        v.col("caret", ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: 0.0, top: line.y, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
-            v.spacer("at", .Fixed(1.0), .Fixed(line.h))
-        }
-        for k in 0..faces_at.len() {
-            let (x, y, w, h, text) = faces_at[k]
-            let side = if w < h { w } else { h }
-            v.col_ix(k, ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: x + (w - side) / 2.0, top: y + (h - side) / 2.0, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
-                draw_emoji(text, side, mut v)
-            }
-        }
-    }
-    Geo { lines: hl, caret_line, caret_x, line_h: body_h }
 }
 
-/// The x position of byte column `col` on `line`, measured in each piece's font.
-fn x_at(line: vellum.layout.HitLine, col: u64, faces: Faces, mut v: ui.View<Msg>) -> f32 {
-    let x: f32 = 0.0
-    let off: u64 = 0
-    for p in line.pieces {
-        let len = p.text.len
-        if col <= off + len {
-            let k = col - off
-            if k == 0u64 { return x }
-            if k == len { return x + p.w }
-            return x + v.measure_text(p.text[0..k], font_for(p.style, faces, line.size))
-        }
-        x += p.w
-        off += len
-    }
-    x
+priv fn draw_emoji(text: str, side: f32, mut v: ui.View<Msg>) {
+    v.icon_styled("r", text, ui.Size { w: side, h: side }, ui.IconSpec { kind: .Emoji, tint: .Native { alpha: 1.0 } }, ui.StyleId.none())
 }
+
+priv fn fill(at: ui.Rect, color: ui.Color, mut v: ui.View<Msg>) { let _ = v.paint_rect(ui.PaintRect { at, fill: color }) }
+
+priv fn top_left(left: f32, top: f32) -> ui.Insets { ui.Insets { left, top, right: 0.0, bottom: 0.0, specified: true } }

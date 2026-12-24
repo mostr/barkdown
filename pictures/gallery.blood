@@ -1,81 +1,65 @@
-/// Which pictures the document needs and which are loaded.
+/// Which picture files the document shows and which of them are loaded.
 namespace vellum.pictures
 
-/// A picture file as the window holds it. One that could not be read keeps
-/// an empty `id`, so it is not tried again.
-pub struct Pic {
+/// A picture file as the window holds it. One that could not be read keeps an
+/// empty `id`, so it is not tried again until the file changes.
+pub struct Picture {
     pub path: str
-    pub id: ui.ImageId
-    pub w: u32
-    pub h: u32
+    pub id: ui.ImageId = ui.ImageId.none()
+    pub w: u32 = 0
+    pub h: u32 = 0
     /// When the file was last changed, -1 for a missing one.
-    pub stamp: i64 = 0
+    pub stamp: i64 = -1
 }
 
 /// The window has 256 picture slots.
 const MAX_PICTURES: u64 = 240
 
-/// The loaded picture for a target written in the document, if there is one.
-fn pic_for(m: vellum.document.Model, dest: str) -> Option<Pic> {
-    let .Some(path) = vellum.paths.file_target(m.path, dest) else { return .None }
-    for p in m.pics {
-        if p.path == path { return if p.id.is_none() { .None } else { .Some(Pic { path, id: p.id, w: p.w, h: p.h, stamp: p.stamp }) } }
-    }
-    .None
+/// The size it takes on the page: its own, shrunk to the column.
+pub fn Picture.fit(p: Picture, max_w: f32, scale: f32) -> ui.Size {
+    let w = p.w.to_f32() * scale
+    let h = p.h.to_f32() * scale
+    if w <= max_w || max_w <= 0.0 { ui.Size { w, h } } else { ui.Size { w: max_w, h: h * max_w / w } }
+}
+
+/// The loaded picture for a `target` written in the document at `doc_path`.
+pub fn find_loaded(loaded: Vec<Picture>, doc_path: Option<str>, target: str) -> Option<view Picture> from { loaded } {
+    let .Some(path) = vellum.paths.file_target(doc_path, target) else { return .None }
+    let .Some(i) = loaded.find_index({ p => p.path == path }) else { return .None }
+    if loaded[i].id.is_none() { .None } else { .Some(loaded[i]) }
 }
 
 /// Picture files the document shows that have not been tried yet.
-pub fn missing_pics(m: vellum.document.Model) -> Vec<str> {
-    let out: Vec<str> = []
-    for path in shown_pics(m) {
-        let known: bool = false
-        for p in m.pics { if p.path == path { known = true } }
-        if !known && m.pics.len() + out.len() < MAX_PICTURES { out.push(path.clone()) }
-    }
+pub fn missing(loaded: Vec<Picture>, blocks: Vec<vellum.blocks.Block>, doc_path: Option<str>) -> Vec<str> {
+    let out = shown(blocks, doc_path).filter { path => !loaded.any({ p => p.path == path }) }
+    out.truncate(MAX_PICTURES - std.num.min(loaded.len(), MAX_PICTURES))
     out
 }
 
-/// Every picture file the document shows, once each.
-fn shown_pics(m: vellum.document.Model) -> Vec<str> {
-    let dests: Vec<str> = []
-    for b in m.blocks { node_pics(b.node, mut dests) }
-    let out: Vec<str> = []
-    for d in dests {
-        let .Some(path) = vellum.paths.file_target(m.path, d) else { continue }
-        if !out.contains(path) { out.push(path) }
-    }
-    out
-}
-
-/// Forgets pictures that left the text and ones whose file changed (those
-/// load again). Returns the window's ids to free.
-pub fn drop_pics(mut m: vellum.document.Model) -> Vec<ui.ImageId> needs { std.sys.Fs } {
+/// Forgets pictures that left the text and ones whose file changed (those load
+/// again). Returns the window's ids to free.
+pub fn drop_stale(mut loaded: Vec<Picture>, blocks: Vec<vellum.blocks.Block>, doc_path: Option<str>) -> Vec<ui.ImageId> needs { std.sys.Fs } {
     let free: Vec<ui.ImageId> = []
-    if m.pics.len() == 0u64 { return free }
-    let shown = shown_pics(m)
-    let keep: Vec<Pic> = []
-    for p in move std.mem.replace(mut m.pics, []) {
-        if shown.contains(p.path) && stamp_of(p.path) == p.stamp { keep.push(p) } else if !p.id.is_none() { free.push(p.id) }
+    if loaded.is_empty() { return free }
+    let paths = shown(blocks, doc_path)
+    let kept: Vec<Picture> = []
+    for p in move std.mem.take(mut loaded) {
+        if paths.contains(p.path) && last_changed(p.path) == p.stamp { kept.push(move p) } else if !p.id.is_none() { free.push(p.id) }
     }
-    m.pics = keep
+    loaded = move kept
     free
 }
 
 /// When the file at `path` was last changed, -1 without one.
-fn stamp_of(path: str) -> i64 needs { std.sys.Fs } {
-    try { std.sys.Fs.stat(std.sys.Fs.resolve(path)?)?.modified.ns } catch { std.sys.IoError { .. } => -1i64 }
+pub fn last_changed(path: str) -> i64 needs { std.sys.Fs } {
+    try { std.sys.Fs.stat(std.sys.Fs.resolve(path)?)?.modified.ns } catch { std.sys.IoError { .. } => -1 }
 }
 
-fn node_pics(node: vellum.blocks.Node, mut out: Vec<str>) {
-    match node {
-        .Heading { runs, .. } | .Para { runs, .. } => run_pics(runs, mut out)
-        .Quote { children } => { for c in children { node_pics(c, mut out) } }
-        .List { items, .. } => { for it in items { for c in it.children { node_pics(c, mut out) } } }
-        .Table { rows, .. } => { for row in rows { for cell in row { run_pics(cell, mut out) } } }
-        .Code { .. } | .Raw { .. } | .Rule => ()
+/// Every picture file the document shows, once each.
+priv fn shown(blocks: Vec<vellum.blocks.Block>, doc_path: Option<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    for target in vellum.blocks.picture_targets(blocks) {
+        if vellum.paths.file_target(doc_path, target) is .Some(path) && !out.contains(path) { out.push(path) }
     }
-}
-
-fn run_pics(runs: Vec<vellum.blocks.Run>, mut out: Vec<str>) {
-    for r in runs { match r.image { .Some(d) => out.push(d.clone()), .None => () } }
+    out
 }

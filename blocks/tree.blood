@@ -42,26 +42,8 @@ pub enum Node {
 }
 
 /// One top-level block: its raw half-open byte span in the document and its render node.
-pub struct Blk {
+pub struct Block {
     pub start: u64
     pub end: u64
     pub node: Node
-}
-
-/// A heading's anchor the way GitHub writes it: lower case, spaces as dashes,
-/// punctuation dropped.
-fn slug_of(runs: Vec<Run>) -> str {
-    let out: str = ""
-    for r in runs {
-        let t = std.text.lower(r.text)
-        let i: u64 = 0
-        while i < t.len {
-            let b = t.byte(i)
-            let j = i + 1u64
-            while j < t.len && !t.is_char_boundary(j) { j += 1u64 }
-            if b == ' ' { out.push("-") } else if vellum.source.word_byte(b) || b == '-' { out.push(t[i..j]) }
-            i = j
-        }
-    }
-    out
 }

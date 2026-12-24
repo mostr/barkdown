@@ -1,65 +1,55 @@
-/// Greedy line layout. Widths are supplied per piece, so it stays pure.
+/// Greedy line layout. Widths come with the pieces, so it stays pure.
 namespace vellum.layout
 
-priv fn close_line(mut lines: Vec<Vec<Piece>>, move cur: Vec<Piece>, raw: bool, wrapped: bool) {
-    if !raw && wrapped {
-        while cur.len() > 0u64 && cur[cur.len() - 1u64].is_space {
-            let _ = cur.pop() ?? Piece { text: "" }
-        }
-    }
-    lines.push(move cur)
+/// Which spaces survive around a wrap.
+@derive(Copy, Eq)
+pub enum Spaces {
+    /// All of them: the editor shows its source.
+    Keep
+    /// None at the start of a line or the end of a wrapped one.
+    Trim
 }
 
-/// Greedy wrap. `raw` keeps leading and trailing spaces (editor display of
-/// source); rendered mode drops them at line starts and soft-wrap ends.
-pub fn layout_lines(move pieces: Vec<Piece>, max_w: f32, raw: bool) -> Vec<Vec<Piece>> {
+/// Breaks `pieces` into lines at most `max_w` wide where they can break.
+pub fn wrap(move pieces: Vec<Piece>, max_w: f32, spaces: Spaces) -> Vec<Vec<Piece>> {
     let lines: Vec<Vec<Piece>> = []
-    let cur: Vec<Piece> = []
-    let cur_w: f32 = 0.0
-    let live: bool = false
+    let line: Vec<Piece> = []
+    let w: f32 = 0.0
     for p in move pieces {
         if p.hard {
-            close_line(mut lines, move cur, raw, false)
-            cur = []
-            cur_w = 0.0
-            live = false
+            lines.push(std.mem.take(mut line))
+            w = 0.0
             continue
         }
-        if p.is_space && !live && !raw {
-            // Rendered mode: no leading spaces on any line.
-            continue
-        }
-        let fits = !(max_w > 0.0) || !live || cur_w + p.w <= max_w
-        if fits || (raw && p.is_space) {
-            cur_w += p.w
-            cur.push(p)
-            live = true
-        } else {
+        if p.is_space && line.is_empty() && spaces is .Trim { continue }
+        if !line.is_empty() && w + p.w > max_w && !(p.is_space && spaces is .Keep) {
             // Pieces with no space between them are one word ("**bold**."):
-            // what is already on this line moves down with the rest.
-            let keep = cur.len()
-            let glued_w: f32 = 0.0
-            while !p.is_space && keep > 0u64 && !cur[keep - 1u64].is_space {
-                keep -= 1u64
-                glued_w += cur[keep].w
-            }
-            // A word wider than a whole line has to break somewhere: here.
-            let glue = keep > 0u64 && glued_w + p.w <= max_w
-            let next = if glue { cur.slice(keep, cur.len()) } else { [] }
-            if glue { cur = cur.slice(0u64, keep) }
-            close_line(mut lines, move cur, raw, true)
-            cur = move next
-            cur_w = if glue { glued_w } else { 0.0 }
-            live = cur.len() > 0u64
-            if !p.is_space {
-                cur_w += p.w
-                cur.push(p)
-                live = true
-            }
+            // what is already on this line moves down with the rest, unless
+            // the word is wider than a whole line and has to break somewhere.
+            let glued = if p.is_space { [] } else { take_last_word(mut line, max_w - p.w) }
+            if spaces is .Trim { while !line.is_empty() && line[line.len() - 1].is_space { line.truncate(line.len() - 1) } }
+            lines.push(std.mem.replace(mut line, move glued))
+            w = width_of(line)
+            if p.is_space { continue }
         }
+        w += p.w
+        line.push(move p)
     }
-    if cur.len() > 0u64 || lines.len() == 0u64 {
-        lines.push(move cur)
-    }
+    if !line.is_empty() || lines.is_empty() { lines.push(move line) }
     lines
+}
+
+/// Takes the unspaced pieces off the end of `line`. Leaves everything when
+/// they fill the line or do not fit into `room`.
+priv fn take_last_word(mut line: Vec<Piece>, room: f32) -> Vec<Piece> {
+    let from = line.len()
+    let w: f32 = 0.0
+    while from > 0 && !line[from - 1].is_space {
+        from -= 1
+        w += line[from].w
+    }
+    if from == 0 || w > room { return [] }
+    let word = line.slice(from, line.len())
+    line.truncate(from)
+    word
 }

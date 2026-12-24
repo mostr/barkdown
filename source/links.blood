@@ -1,62 +1,53 @@
-/// Addresses written in Markdown source.
+/// Link targets written in Markdown source.
 namespace vellum.source
 
-/// The link target written around offset `at` of Markdown source.
+/// The link target written around offset `at`.
 pub fn link_at(text: str, at: u64) -> Option<str> {
-    let ls = line_start_of(text, at)
-    let le = line_end_of(text, at)
-    let i = ls
-    while i < le {
-        if text.byte(i) == '[' {
-            match try_pair(text, ls, i, le, vellum.blocks.RunStyle {}) {
-                .Some(p) => {
-                    if at >= i && at < p.close_end {
-                        // The target may carry a title, or sit in <...>.
-                        let inside = text[p.inner_end + 2u64..p.close_end - 1u64].trim()
-                        let cut = inside.len
-                        for k in 1u64..inside.len {
-                            let q = inside.byte(k)
-                            if (q == '"' || q == '\'' || q == '(') && inside.byte(k - 1u64) == ' ' {
-                                cut = k
-                                break
-                            }
-                        }
-                        let dest = inside[0..cut].trim()
-                        if dest.starts_with("<") && dest.ends_with(">") { return .Some(dest[1u64..dest.len - 1u64].clone()) }
-                        return .Some(dest.clone())
-                    }
-                    i = p.close_end
-                    continue
-                }
-                .None => ()
-            }
+    let start = line_start(text, at)
+    let end = line_end(text, at)
+    let i = start
+    while i < end {
+        if text.byte(i) == '[' && pair_at(text, start, i, end) is .Some(p) {
+            if at >= i && at < p.end { return .Some(bare_target(text[p.inner_end + 2..p.end - 1])) }
+            i = p.end
+        } else {
+            i += 1
         }
-        i += 1u64
     }
     // A bare address: the word around `at` without its punctuation.
-    let a = if at > le { le } else { at }
+    let a = std.num.min(at, end)
     let b = a
-    while a > ls && !ends_address(text.byte(a - 1u64)) { a -= 1u64 }
-    while b < le && !ends_address(text.byte(b)) { b += 1u64 }
-    b = address_end(text, a, b)
-    let word = text[a..b]
-    if at >= b { return .None }
-    if word.starts_with("www.") { return .Some("http://${word}") }
-    if word.starts_with("http://") || word.starts_with("https://") || word.starts_with("mailto:") { return .Some(word.clone()) }
-    .None
+    while a > start && !ends_address(text.byte(a - 1)) { a -= 1 }
+    while b < end && !ends_address(text.byte(b)) { b += 1 }
+    b = trim_address(text, a, b)
+    if at >= b || !is_bare_address(text[a..b]) { return .None }
+    .Some(if text[a..b].starts_with("www.") { "http://${text[a..b]}" } else { text[a..b].clone() })
+}
+
+/// The target between a link's brackets without its title and its `<...>`.
+priv fn bare_target(inside: str) -> str {
+    let s = inside.trim()
+    let end = s.len()
+    for k in 1..s.len() {
+        let q = s.byte(k)
+        if (q == '"' || q == '\'' || q == '(') && s.byte(k - 1) == ' ' {
+            end = k
+            break
+        }
+    }
+    let target = s[0..end].trim()
+    if target.starts_with("<") && target.ends_with(">") { target[1..target.len() - 1].clone() } else { target }
+}
+
+priv fn is_bare_address(word: str) -> bool {
+    word.starts_with("http://") || word.starts_with("https://") || word.starts_with("www.") || word.starts_with("mailto:")
 }
 
 /// `a..b` without closing punctuation, which belongs to the sentence.
-fn address_end(text: str, a: u64, b: u64) -> u64 {
+priv fn trim_address(text: str, a: u64, b: u64) -> u64 {
     let end = b
-    while end > a {
-        let c = text.byte(end - 1u64)
-        if c != '.' && c != ',' && c != ';' && c != ':' && c != '!' && c != '?' && c != '\'' && c != '*' && c != '_' && c != '~' { break }
-        end -= 1u64
-    }
+    while end > a && is_one_of(text.byte(end - 1), ".,;:!?'*_~") { end -= 1 }
     end
 }
 
-fn ends_address(b: u8) -> bool {
-    b == ' ' || b == '\t' || b == '<' || b == '>' || b == '(' || b == ')' || b == '[' || b == ']' || b == '"' || b == '|' || b == '\n'
-}
+priv fn ends_address(b: u8) -> bool { is_blank(b) || is_one_of(b, "<>()[]\"|") }

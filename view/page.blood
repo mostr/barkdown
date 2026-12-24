@@ -1,178 +1,131 @@
-/// The window: title, page, bars. Every block renders except the one holding
-/// the caret, which shows its source in an editor.
+/// The page: every block renders except the one holding the caret, which shows
+/// its source in an editor.
 namespace vellum.view
 
-const LINE_H: f32 = 22.0
-
 const BLOCK_GAP: f32 = 11.0
-const TOP_PAD: f32 = 54.0
-
-/// The strip under the window's title-bar buttons; text never scrolls into it.
-const TITLE_H: f32 = 30.0
-/// Kept free at both ends of that strip: the buttons are on the left, and the
-/// title stays centered.
-const TITLE_SIDE: f32 = 84.0
-/// Footer width taken by its controls, gaps and padding.
-const FOOTER_FIXED: f32 = 345.0
-const SIDE_PAD: f32 = 26.0
-
-const EDIT_PAD_X: f32 = 0.0
-const CODE_PAD_X: f32 = 10.0
-
-const CODE_PAD_Y: f32 = 8.0
-const CELL_PAD_X: f32 = 6.0
-
-const CELL_PAD_Y: f32 = 4.0
-const QUOTE_PAD_X: f32 = 14.0
-
-const QUOTE_PAD_Y: f32 = 2.0
-/// Space between a list marker and its text.
-const LIST_GAP: f32 = 8.0
-const TASK_W: f32 = 17.0
-
-const RULE_GAP: f32 = 6.0
 /// Extra space after a paragraph.
 const PARA_GAP: f32 = 8.0
+const TOP_PAD: f32 = 54.0
+const SIDE_PAD: f32 = 26.0
 
-/// The node id of block `i`'s group (editor and rendered forms share it).
-pub fn block_id(block: u64) -> ui.Id {
-    ui.key("root").child("scroll").child("blocks").index(block)
-}
+pub fn scroll_id() -> ui.Id { ui.key("root").child("scroll") }
 
-pub fn draw(s: vellum.document.Model, mut v: ui.View<Msg>) {
-    v.key(ui.KeyIn.Char { ch: 's' }, ui.Mods { cmd: true }, Msg.Save)
-    v.key(ui.KeyIn.Char { ch: 's' }, ui.Mods { cmd: true, shift: true }, Msg.SaveAs)
-    v.key(ui.KeyIn.Char { ch: 'o' }, ui.Mods { cmd: true }, Msg.Open)
-    v.key(ui.KeyIn.Char { ch: 'n' }, ui.Mods { cmd: true }, Msg.NewDoc)
-    v.key(ui.KeyIn.Up, ui.Mods { opt: true }, Msg.PrevBlock)
-    v.key(ui.KeyIn.Down, ui.Mods { opt: true }, Msg.NextBlock)
-    v.key(ui.KeyIn.Escape, ui.Mods {}, if s.find is .Some(_) { Msg.FindClose } else { Msg.Blur })
-    v.key(ui.KeyIn.PageUp, ui.Mods {}, Msg.Page { down: false })
-    v.key(ui.KeyIn.PageDown, ui.Mods {}, Msg.Page { down: true })
-    v.key(ui.KeyIn.Char { ch: 'f' }, ui.Mods { cmd: true }, Msg.FindOpen)
-    if s.find is .Some(_) {
-        v.key(ui.KeyIn.Char { ch: 'g' }, ui.Mods { cmd: true }, Msg.FindNext)
-        v.key(ui.KeyIn.Char { ch: 'g' }, ui.Mods { cmd: true, shift: true }, Msg.FindPrev)
-    }
-    v.key(ui.KeyIn.Char { ch: 'l' }, ui.Mods { cmd: true, shift: true }, Msg.ToggleTheme)
-    v.key(ui.KeyIn.Char { ch: '=' }, ui.Mods { cmd: true }, Msg.ZoomIn)
-    v.key(ui.KeyIn.Char { ch: '+' }, ui.Mods { cmd: true, shift: true }, Msg.ZoomIn)
-    v.key(ui.KeyIn.Char { ch: '-' }, ui.Mods { cmd: true }, Msg.ZoomOut)
-    v.key(ui.KeyIn.Char { ch: '0' }, ui.Mods { cmd: true }, Msg.ZoomReset)
+/// The column of blocks inside the scroll area.
+pub fn column_id() -> ui.Id { scroll_id().child("blocks") }
 
-    let root = v.style(ui.Style { bg: .Some(bg(s.light)) })
+/// Block `ix`, edited or rendered: both forms share the id.
+pub fn block_id(ix: u64) -> ui.Id { column_id().index(ix) }
+
+/// The node around the focused editor.
+pub fn editor_id(e: vellum.editor.Editor) -> ui.Id { if e.is_gap() { column_id().child("gap") } else { block_id(e.block) } }
+
+/// The caret's line inside the node `around` the editor.
+pub fn caret_id(around: ui.Id) -> ui.Id { around.child("ed").child("caret").child("at") }
+
+pub fn draw(app: vellum.state.App, mut v: ui.View<Msg>) {
+    bind_keys(app, mut v)
     // The column is centered: equal side margins around the chosen measure.
-    let width = measure_w(s.measure, v.vp().w)
-    let side = (v.vp().w - width) / 2.0
-    v.col("root", ui.Box { h: .Fill, style: root }) { mut v =>
-        draw_title(s, mut v)
-        v.scroll("scroll", ui.Box { h: .Fill, style: v.style(ui.Style { pad: ui.Insets.xy(side, 0.0) }) }) { mut v =>
-            v.col("blocks", ui.Box { w: .Fixed(width), h: .Hug, gap: 0.0, style: v.style(ui.Style { pad: ui.Insets { left: 0.0, top: TOP_PAD, right: 0.0, bottom: TOP_PAD, specified: true } }) }) { mut v =>
-                draw_blocks(s, width, mut v)
-            }
+    let window_w = v.vp().w
+    let width = column_width(app.look.measure, window_w)
+    v.col("root", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(bg(app.look.light)) }) }) { mut v =>
+        draw_title(app, mut v)
+        v.scroll("scroll", ui.Box { h: .Fill, pad: ui.Insets.xy((window_w - width) / 2.0, 0.0) }) { mut v =>
+            v.col("blocks", ui.Box { w: .Fixed(width), h: .Hug, pad: ui.Insets.xy(0.0, TOP_PAD) }) { mut v => draw_blocks(app, width, mut v) }
             // The empty space under the text: clicking it starts a new line.
-            v.col("tail", ui.Box { w: .Fill, h: .Fixed(v.vp().h * 0.6) }) { mut v =>
-                v.spacer("pad", .Fill, .Fill)
-            }
-            v.on_input(|move ev| {
-                match ev.kind {
-                    .Down { .. } => .Send(Msg.FocusEnd)
-                    _ => .Pass
-                }
-            })
+            v.col("tail", ui.Box { w: .Fill, h: .Fixed(v.vp().h * 0.6) }) { mut v => v.spacer("pad", .Fill, .Fill) }
+            v.on_input(|move ev| if ev.kind is .Down { .. } { .Send(Msg.FocusEnd) } else { .Pass })
         }
-        if s.conflict { draw_conflict(s, mut v) }
-        match s.find { .Some(f) => draw_find(s, f, mut v), .None => () }
-        draw_footer(s, mut v)
+        if app.doc.file.conflict { draw_conflict(app.look, mut v) }
+        if app.find is .Some(f) { draw_find(app.look, f, mut v) }
+        draw_footer(app, mut v)
     }
 }
 
-fn draw_blocks(s: vellum.document.Model, width: f32, mut v: ui.View<Msg>) {
-    let total = s.blocks.len()
-    let virtual_focus = total == 0u64 && s.focus is .Some(0u64)
-    let span = match s.ed {
-        .Some(e) => e.span
-        .None => 0u64
+/// Shortcuts that work wherever the keyboard is.
+priv fn bind_keys(app: vellum.state.App, mut v: ui.View<Msg>) {
+    let cmd = ui.Mods { cmd: true }
+    let cmd_shift = ui.Mods { cmd: true, shift: true }
+    v.key(.Char { ch: 's' }, cmd, Msg.Save)
+    v.key(.Char { ch: 's' }, cmd_shift, Msg.SaveAs)
+    v.key(.Char { ch: 'o' }, cmd, Msg.Open)
+    v.key(.Char { ch: 'n' }, cmd, Msg.NewDoc)
+    v.key(.Up, ui.Mods { opt: true }, Msg.PrevBlock)
+    v.key(.Down, ui.Mods { opt: true }, Msg.NextBlock)
+    v.key(.PageUp, ui.Mods {}, Msg.Page { down: false })
+    v.key(.PageDown, ui.Mods {}, Msg.Page { down: true })
+    v.key(.Escape, ui.Mods {}, if app.find is .Some(_) { Msg.FindClose } else { Msg.Blur })
+    v.key(.Char { ch: 'f' }, cmd, Msg.FindOpen)
+    if app.find is .Some(_) {
+        v.key(.Char { ch: 'g' }, cmd, Msg.FindNext)
+        v.key(.Char { ch: 'g' }, cmd_shift, Msg.FindPrev)
     }
+    v.key(.Char { ch: 'l' }, cmd_shift, Msg.ToggleTheme)
+    v.key(.Char { ch: '=' }, cmd, Msg.ZoomIn)
+    v.key(.Char { ch: '+' }, cmd_shift, Msg.ZoomIn)
+    v.key(.Char { ch: '-' }, cmd, Msg.ZoomOut)
+    v.key(.Char { ch: '0' }, cmd, Msg.ZoomReset)
+}
+
+priv fn draw_blocks(app: vellum.state.App, width: f32, mut v: ui.View<Msg>) {
     let i: u64 = 0
-    while i < total {
-        let focused = match s.focus { .Some(f) => f == i, .None => false }
-        draw_block(s, i, focused, width, mut v)
-        // A selection across blocks draws as one editor over all of them.
-        i += if focused { span + 1u64 } else { 1u64 }
-    }
-    if virtual_focus {
-        // A focused empty document: the virtual block zero is a live editor.
-        draw_block(s, 0u64, true, width, mut v)
-    } else if total == 0u64 {
-        // A fresh document: one virtual empty block to click into.
-        let hint = v.style(ui.Style { color: .Some(faint(s.light)) })
-        v.col_ix(0u64, ui.Box { w: .Fill, h: .Fixed(64.0) }) { mut v =>
-            v.text("hint", "Start writing…", hint)
+    while i < app.doc.blocks.len() {
+        if app.doc.editor is .Some(e) && e.block == i {
+            // The gap is the space after its block, which itself renders.
+            if e.is_gap() { draw_rendered(app, i, width, mut v) }
+            draw_edited(app, e, width, mut v)
+            // A selection across blocks draws as one editor over all of them.
+            i = e.last_block() + 1
+        } else {
+            draw_rendered(app, i, width, mut v)
+            i += 1
         }
-        v.on_input(|move ev| {
-            match ev.kind {
-                .Down { .. } => .Send(Msg.Focus { block: 0u64, at: 0u64 })
-                _ => .Pass
-            }
-        })
     }
+    if !app.doc.blocks.is_empty() { return }
+    if app.doc.editor is .Some(e) { return draw_edited(app, e, width, mut v) }
+    v.col_ix(0, ui.Box { w: .Fill, h: .Fixed(64.0) }) { mut v =>
+        v.text("hint", "Start writing…", v.style(ui.Style { color: .Some(faint(app.look.light)) }))
+    }
+    v.on_input(|move ev| if ev.kind is .Down { .. } { .Send(Msg.Focus { block: 0, at: 0 }) } else { .Pass })
 }
 
-fn draw_block(s: vellum.document.Model, i: u64, focused: bool, width: f32, mut v: ui.View<Msg>) {
+/// Block `ix` rendered; a click focuses it at the character under the pointer.
+priv fn draw_rendered(app: vellum.state.App, ix: u64, width: f32, mut v: ui.View<Msg>) {
+    let ink = Pen { app, block: ix }
     // The space between blocks is the block's own bottom padding, so a click
     // there lands in the block above instead of in a dead strip.
-    let block_style = v.style(ui.Style { pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: BLOCK_GAP, specified: true } })
-    let gap = focused && match s.ed { .Some(e) => e.gap, .None => false }
-    if gap {
-        // The block itself renders; the caret waits in the space after it.
-        draw_rendered(s, i, width - 2.0 * EDIT_PAD_X, block_style, mut v)
-        let geo: Geo = Geo { lines: [], caret_line: 0u64, caret_x: 0.0, line_h: LINE_H * s.scale }
-        v.col("gap", ui.Box { w: .Fill, style: block_style }) { mut v =>
-            geo = draw_editor(s, width - 2.0 * EDIT_PAD_X, mut v)
-        }
-        v.on_input(|move ev| editor_reply(i, geo, s, true, move ev))
-    } else if focused {
-        let geo: Geo = Geo { lines: [], caret_line: 0u64, caret_x: 0.0, line_h: LINE_H * s.scale }
-        // Keep the space a rendered paragraph ends with, so entering one does
-        // not pull up everything below it.
-        let last = i + (match s.ed { .Some(e) => e.span, .None => 0u64 })
-        let para = last < s.blocks.len() && s.blocks[last].node is .Para { .. }
-        let below = BLOCK_GAP + if para { PARA_GAP } else { 0.0 }
-        let edit_style = v.style(ui.Style { pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: below, specified: true } })
-        v.col_ix(i, ui.Box { w: .Fill, style: edit_style }) { mut v =>
-            geo = draw_editor(s, width - 2.0 * EDIT_PAD_X, mut v)
-            if last == i && para { draw_below(s, i, width, mut v) }
-        }
-        v.on_input(|move ev| editor_reply(i, geo, s, false, move ev))
-    } else {
-        draw_rendered(s, i, width - 2.0 * EDIT_PAD_X, block_style, mut v)
+    v.col_ix(ix, ui.Box { w: .Fill, pad: bottom_pad(BLOCK_GAP) }) { mut v =>
+        let _ = ink.render(app.doc.blocks[ix].node, Spot { width }, mut v)
     }
+    v.on_input(|move ev| rendered_reply(ix, app.doc.block_source(ix), ink.rows, app.hover, move ev))
 }
 
-/// Block `i` rendered; a click focuses it at the character under the pointer.
-fn draw_rendered(s: vellum.document.Model, i: u64, width: f32, style: ui.StyleId, mut v: ui.View<Msg>) {
-    let rows: Vec<vellum.layout.HitRow> = []
-    v.col_ix(i, ui.Box { w: .Fill, style }) { mut v =>
-        let tasks: u64 = 0
-        let _ = render_node(s, i, s.blocks[i].node, Spot { x: 0.0, y: 0.0, width }, mut tasks, mut rows, mut v)
+priv fn draw_edited(app: vellum.state.App, e: vellum.editor.Editor, width: f32, mut v: ui.View<Msg>) {
+    let last = e.last_block()
+    let para = !e.is_gap() && last < app.doc.blocks.len() && app.doc.blocks[last].node is .Para { .. }
+    // Keep the space a rendered paragraph ends with, so entering one does not
+    // pull up everything below it.
+    let area = ui.Box { w: .Fill, pad: bottom_pad(BLOCK_GAP + if para { PARA_GAP } else { 0.0 }) }
+    let layout = lay_out(e, app.look, width, mut v)
+    if e.is_gap() {
+        v.col("gap", area) { mut v => paint_editor(e, layout, app.look, width, mut v) }
+    } else {
+        v.col_ix(e.block, area) { mut v =>
+            paint_editor(e, layout, app.look, width, mut v)
+            if para && last == e.block { draw_own_pictures(app, last, width, mut v) }
+        }
     }
-    v.on_input(|move ev| {
-        let (a, b) = vellum.document.edit_range(s, i)
-        rendered_reply(i, s.text[a..b], rows, s.hover, move ev)
-    })
+    v.on_input(|move ev| editor_reply(app, e, layout, move ev))
 }
 
 /// The pictures of the paragraph being edited, under its source: they stay in
 /// sight and what follows them does not jump.
-fn draw_below(s: vellum.document.Model, i: u64, width: f32, mut v: ui.View<Msg>) {
-    let .Para { runs, .. } = s.blocks[i].node else { return }
-    let n: u64 = 0
-    for r in runs {
-        let .Some(dest) = r.image else { continue }
-        let .Some(p) = vellum.pictures.pic_for(s, dest) else { continue }
-        let (w, h) = pic_size(p, width, s.scale)
-        v.image("pic${n}", ui.Size { w, h }, p.id)
-        n += 1u64
+priv fn draw_own_pictures(app: vellum.state.App, ix: u64, width: f32, mut v: ui.View<Msg>) {
+    let .Para { runs, .. } = app.doc.blocks[ix].node else { return }
+    for i in 0..runs.len() {
+        if runs[i].image is .Some(target) && vellum.pictures.find_loaded(app.pictures, app.doc.file.path, target) is .Some(p) {
+            v.image("pic${i}", p.fit(width, app.look.scale), p.id)
+        }
     }
 }
+
+priv fn bottom_pad(h: f32) -> ui.Insets { ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: h, specified: true } }

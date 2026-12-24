@@ -1,31 +1,20 @@
 /// Table column widths.
 namespace vellum.layout
 
-/// Fits columns of `natural` widths into `avail`: unchanged when they fit,
-/// else narrow columns keep their width and wide ones share the rest.
-pub fn column_widths(natural: Vec<f32>, avail: f32) -> Vec<f32> {
-    let n = natural.len()
-    let total: f32 = 0.0
-    for w in natural { total += w }
-    if total <= avail || n == 0u64 { return natural.clone() }
-    let out: Vec<f32> = []
-    for w in natural { out.push(w) }
-    let done: Vec<bool> = []
-    for _ in 0..n { done.push(false) }
-    let remaining = avail
-    let left = n
-    // Water-filling: settle the narrowest unsettled column each round.
-    while left > 0u64 {
-        let pick = n
-        for i in 0..n {
-            if !done[i] && (pick == n || natural[i] < natural[pick]) { pick = i }
-        }
-        let share = remaining / left.to_f32()
-        let w = if natural[pick] < share { natural[pick] } else { share }
-        out[pick] = w
-        done[pick] = true
-        remaining -= w
-        left -= 1u64
+/// Fits columns of `natural` widths into `avail`: unchanged when they fit, else
+/// narrow columns keep their width and the wide ones share the rest.
+pub fn fit_columns(natural: Vec<f32>, avail: f32) -> Vec<f32> {
+    let out = natural.clone()
+    let total = natural.fold(0.0f32) { sum, w => sum + w }
+    if total <= avail { return out }
+    // Settle the narrowest column first: what it leaves goes to the others.
+    let order = [i for i in 0..natural.len()]
+    order.sort_by { a, b => if natural[a] < natural[b] { .Less } else if natural[a] > natural[b] { .Greater } else { .Equal } }
+    let rest = avail
+    for k in 0..order.len() {
+        let share = rest / (order.len() - k).to_f32()
+        out[order[k]] = std.num.min(natural[order[k]], share)
+        rest -= out[order[k]]
     }
     out
 }

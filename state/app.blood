@@ -1,0 +1,90 @@
+/// Everything the window shows: the document plus what surrounds it.
+namespace vellum.state
+
+pub struct App {
+    pub doc: vellum.document.Document = vellum.document.Document {}
+    pub look: Look = Look {}
+    pub scroll: Scroll = Scroll {}
+    /// The open find bar.
+    pub find: Option<vellum.document.Find> = .None
+    pub pictures: Vec<vellum.pictures.Picture> = []
+    /// Work that needs the window or the disk; the loop does it after a turn.
+    pub work: Vec<Work> = []
+    /// The last thing worth telling, in the footer.
+    pub status: str = ""
+    /// The link under the pointer, named in the footer.
+    pub hover: str = ""
+    /// A press is held: moves extend the selection, plain hover does not.
+    pub dragging: bool = false
+    /// The user's home folder, shown as `~`.
+    pub home: str = ""
+}
+
+@derive(Eq, Show)
+pub enum Work {
+    ReadClipboard
+    WriteClipboard(str)
+    Save
+    SaveAs
+    Open
+    /// The conflict bar's two answers.
+    KeepMine
+    LoadTheirs
+    FollowLink(str)
+}
+
+/// How the page looks.
+@derive(Copy)
+pub struct Look {
+    pub light: bool = false
+    /// Text size multiplier.
+    pub scale: f32 = 1.0
+    pub measure: Measure = .Auto
+    /// The bundled IBM Plex Mono faces are registered.
+    pub plex: bool = false
+}
+
+/// Text column width: picked from the window, a narrow reading measure, a wide
+/// one, or the whole window.
+@derive(Copy, Eq, Show)
+pub enum Measure { Auto, Narrow, Wide, Full }
+
+/// Steps the text size by `delta`, between 70% and 200%.
+pub fn Look.zoom(mut l: Look, delta: f32) { l.scale = std.num.clamp(l.scale + delta, 0.7, 2.0) }
+
+pub fn Measure.next(m: Measure) -> Measure {
+    match m { .Auto => .Narrow, .Narrow => .Wide, .Wide => .Full, .Full => .Auto }
+}
+
+/// How many turns the keyboard waits for its block to be drawn.
+priv const FOCUS_TURNS: u64 = 8
+
+/// Scrolling and focus asked for by an input. Both need the page laid out, so
+/// the loop does them once the result has been drawn.
+@derive(Copy)
+pub struct Scroll {
+    /// Bring the caret into view.
+    pub to_caret: bool = false
+    /// Another document was opened: start at its top.
+    pub to_top: bool = false
+    /// The text may have become shorter than the scroll position.
+    pub check_end: bool = false
+    /// Page Down (true) or Page Up.
+    pub page: Option<bool> = .None
+    /// Turns left to hand the keyboard to the block with the caret.
+    pub focus_turns: u64 = 0
+}
+
+pub fn Scroll.is_pending(s: Scroll) -> bool {
+    s.to_caret || s.to_top || s.check_end || s.focus_turns > 0 || s.page is .Some(_)
+}
+
+/// The keyboard should go to the block with the caret once that is drawn.
+pub fn Scroll.wait_for_focus(mut s: Scroll) { s.focus_turns = FOCUS_TURNS }
+
+/// Shows `doc` in place of the open document.
+pub fn App.show(mut app: App, move doc: vellum.document.Document) {
+    app.doc = move doc
+    app.hover = ""
+    app.scroll = Scroll { to_top: true }
+}

@@ -1,161 +1,156 @@
-/// The document and its file: loading, saving, and other programs.
+/// The document's file: loading, saving, and living with other programs that
+/// change it. Neither side's text is lost without the user choosing so.
 namespace vellum.document
 
-/// Loads a markdown file into a fresh model.
-pub fn load_file(path: str) -> Model needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+pub struct File {
+    /// `.None` for an untitled document.
+    pub path: Option<str> = .None
+    pub dirty: bool = false
+    /// The file changed elsewhere while this document has edits: the user has
+    /// to pick a version.
+    pub conflict: bool = false
+    /// The file uses Windows line ends; the document's text never does.
+    crlf: bool = false
+    /// The file's content as last read or written here: anything else found
+    /// there came from another program.
+    known: Option<str> = .None
+    /// Which version of the file the text, and the file itself, descend from.
+    /// They differ after undoing a reload.
+    epoch: u64 = 0
+    disk_epoch: u64 = 0
+    reloads: u64 = 0
+}
+
+@derive(Copy, Eq, Show)
+pub enum Saved {
+    Done
+    /// Nothing was written: the file holds another program's version.
+    Conflict
+    Untitled
+}
+
+/// What a look at the file changed.
+@derive(Copy, Eq, Show)
+pub enum News {
+    None
+    /// The document now shows the file's new text.
+    Reloaded
+    /// A conflict came up or went away.
+    Conflict
+}
+
+priv enum OnDisk { Missing, Text(str), Unreadable }
+
+pub fn Document.load(path: str) -> Document needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     let raw = std.sys.Fs.read_text(path)?
-    let (text, crlf) = from_file(raw)
-    Model { text: text.clone(), blocks: vellum.blocks.parse_blocks(text), path: .Some(path.clone()), crlf, disk: .Some(raw) }
+    let d = Document.new(vellum.source.unix_lines_if_all(raw))
+    d.file = File { path: .Some(path.clone()), crlf: vellum.source.is_all_crlf(raw), known: .Some(raw) }
+    d
 }
 
-/// File content as edited here: Windows line ends become plain newlines, and
-/// the flag has them written back on save.
-fn from_file(raw: str) -> (str, bool) {
-    let crlf = vellum.source.all_crlf(raw)
-    (if crlf { vellum.source.unix_lines(raw) } else { raw.clone() }, crlf)
+/// Writes the document, unless another program changed the file since. (A
+/// change in the instant between the look and the write cannot be seen.)
+pub fn Document.save(mut d: Document) -> Saved needs { std.sys.Fs } fails { std.sys.IoError } {
+    let .Some(path) = d.file.path else { return .Untitled }
+    let clash = match on_disk(path) {
+        .Missing => false
+        .Unreadable => true
+        .Text(raw) => raw != file_text(d) && (d.file.epoch != d.file.disk_epoch || !is_known(d, raw))
+    }
+    if clash {
+        d.file.conflict = true
+        return .Conflict
+    }
+    d.save_over()?
 }
 
-/// The document as it goes to the file.
-fn to_file(m: Model) -> str { if m.crlf { m.text.replace("\n", "\r\n") } else { m.text.clone() } }
+/// Writes the document whatever the file holds.
+pub fn Document.save_over(mut d: Document) -> Saved needs { std.sys.Fs } fails { std.sys.IoError } {
+    let .Some(path) = d.file.path else { return .Untitled }
+    let out = file_text(d)
+    std.sys.write_text(path, out)?
+    settle(mut d, move out)
+    .Done
+}
 
-@derive(Eq)
-enum OnDisk { Missing, Text(str), Unreadable }
+/// Writes the document to `path` and goes on there; a failure keeps the old
+/// name.
+pub fn Document.save_as(mut d: Document, path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let old = std.mem.replace(mut d.file.path, .Some(path.clone()))
+    errdefer { d.file.path = old }
+    let _ = d.save_over()?
+}
 
-fn on_disk(path: str) -> OnDisk needs { std.sys.Fs } {
+/// Looks whether another program changed the file. Without unsaved edits the
+/// document follows it; with them the user has to choose.
+pub fn Document.check_file(mut d: Document) -> News needs { std.sys.Fs } {
+    let .Some(path) = d.file.path else { return .None }
+    let was = d.file.conflict
+    match on_disk(path) {
+        .Missing => return .None
+        // Not text any more: nothing to follow, but nothing to overwrite.
+        .Unreadable => d.file.conflict = was || d.file.dirty
+        .Text(raw) => {
+            if is_known(d, raw) {
+                // Undoing a reload keeps the question open.
+                d.file.conflict = was && d.file.epoch != d.file.disk_epoch
+            } else if !d.file.dirty {
+                follow(mut d, raw)
+                return .Reloaded
+            } else if raw == file_text(d) {
+                settle(mut d, raw)
+                return .Conflict
+            } else {
+                d.file.conflict = true
+            }
+        }
+    }
+    if d.file.conflict == was { .None } else { .Conflict }
+}
+
+/// Takes the file's version over this one; undo brings this one back. False
+/// when it cannot be read as text.
+pub fn Document.take_file(mut d: Document) -> bool needs { std.sys.Fs } {
+    let .Some(path) = d.file.path else { return false }
+    match on_disk(path) {
+        .Text(raw) => {
+            follow(mut d, raw)
+            true
+        }
+        .Missing | .Unreadable => false
+    }
+}
+
+priv fn on_disk(path: str) -> OnDisk needs { std.sys.Fs } {
     try { OnDisk.Text(std.sys.Fs.read_text(path)?) } catch {
         std.Malformed { .. } => OnDisk.Unreadable
         std.sys.IoError { .. } => if std.sys.Fs.exists(path) ?? true { OnDisk.Unreadable } else { OnDisk.Missing }
     }
 }
 
-/// Looks whether another program changed the open file. Without unsaved edits
-/// the document follows the file; with them the user has to choose. True when
-/// there is something new to show.
-pub fn check_disk(mut m: Model) -> bool needs { std.sys.Fs } {
-    let .Some(path) = m.path else { return false }
-    let raw = match on_disk(path) {
-        .Missing => { return false }
-        .Unreadable => {
-            // Not text any more: nothing to follow, but nothing to overwrite.
-            if m.conflict || !m.dirty { return false }
-            m.conflict = true
-            return true
-        }
-        .Text(raw) => raw
-    }
-    if m.disk is .Some(known) && known == raw {
-        // Still open if undo went back past a reload.
-        let settled = m.conflict && m.epoch == m.disk_epoch
-        if settled { m.conflict = false }
-        return settled
-    }
-    if !m.dirty {
-        take_disk(mut m, raw)
-        m.status = "Reloaded: changed by another program"
-        return true
-    }
-    if raw == to_file(m) {
-        settle(mut m, raw)
-        return true
-    }
-    let news = !m.conflict
-    m.conflict = true
-    news
-}
+priv fn is_known(d: Document, raw: str) -> bool { if d.file.known is .Some(known) { known == raw } else { false } }
+
+/// The document as it goes to the file.
+priv fn file_text(d: Document) -> str { if d.file.crlf { d.text.replace("\n", "\r\n") } else { d.text.clone() } }
 
 /// Replaces the text with the file's, as an edit that undo takes back.
-fn take_disk(mut m: Model, raw: str) {
-    let before = doc_snap(m)
-    let (text, crlf) = from_file(raw)
-    m.text = text
-    m.crlf = crlf
-    refresh(mut m)
-    if m.ed is .Some(_) {
-        let at = before.caret
-        place(mut m, m.text.floor_char_boundary(if at > m.text.len { m.text.len } else { at }))
-        // The block that had the keyboard may be gone.
-        if m.find is .None { m.refocus = REFOCUS_TURNS }
-    }
-    record(mut m, move before, "")
-    m.reloads += 1u64
-    m.epoch = m.reloads
-    settle(mut m, raw)
-    m.to_fit = true
+priv fn follow(mut d: Document, raw: str) {
+    let before = snapshot(d)
+    let caret = before.caret
+    d.text = vellum.source.unix_lines_if_all(raw)
+    d.file.crlf = vellum.source.is_all_crlf(raw)
+    reparse(mut d)
+    if d.editor is .Some(_) { place(mut d, d.text.floor_char_boundary(caret)) }
+    record(mut d, move before, .None)
+    d.file.reloads += 1
+    d.file.epoch = d.file.reloads
+    settle(mut d, raw.clone())
 }
 
 /// The document and its file hold the same.
-fn settle(mut m: Model, raw: str) {
-    m.disk = .Some(raw.clone())
-    m.disk_epoch = m.epoch
-    m.dirty = false
-    m.conflict = false
-}
-
-/// "Load theirs" in the conflict bar.
-pub fn Model.load_theirs(mut m: Model) needs { std.sys.Fs } {
-    let .Some(path) = m.path else { return }
-    match on_disk(path) {
-        .Text(raw) => {
-            take_disk(mut m, raw)
-            m.status = "Loaded the file - Cmd+Z brings yours back"
-        }
-        .Missing | .Unreadable => m.status = "The file cannot be read as text"
-    }
-}
-
-/// Replaces this model's document with a freshly loaded one, keeping
-/// view-level state (host handle, faces).
-pub fn Model.adopt(mut m: Model, move loaded: Model) {
-    m.text = loaded.text
-    m.blocks = loaded.blocks
-    m.parsed += 1u64
-    m.path = loaded.path
-    m.crlf = loaded.crlf
-    m.disk = loaded.disk
-    m.epoch = 0u64
-    m.disk_epoch = 0u64
-    m.reloads = 0u64
-    m.conflict = false
-    m.hover = ""
-    m.to_top = true
-    m.drop_history()
-    m.dirty = false
-    m.focus = .None
-    m.ed = .None
-    m.status = "Opened"
-}
-
-/// Queues a save: in place, or through the dialog while there is no path yet.
-pub fn Model.request_save(mut m: Model) {
-    m.file_request = .Some(if m.path is .Some(_) { .Save } else { .SaveAs })
-}
-
-/// Writes the document to its path, unless another program changed the file
-/// since: then nothing is written and the conflict bar asks. (A change in the
-/// instant between the look and the write cannot be seen.)
-pub fn Model.save(mut m: Model) needs { std.sys.Fs } fails { std.sys.IoError } {
-    let .Some(path) = m.path else {
-        m.status = "No path yet - use Save As"
-        return
-    }
-    let clash = match on_disk(path) {
-        .Missing => false
-        .Unreadable => true
-        .Text(raw) => raw != to_file(m) && (m.epoch != m.disk_epoch || m.disk != .Some(raw))
-    }
-    if clash {
-        m.conflict = true
-        m.status = "Not saved"
-        return
-    }
-    m.save_over()?
-}
-
-/// Writes the document to its path whatever is there.
-pub fn Model.save_over(mut m: Model) needs { std.sys.Fs } fails { std.sys.IoError } {
-    let .Some(path) = m.path else { return }
-    let out = to_file(m)
-    std.sys.write_text(path, out)?
-    settle(mut m, out)
-    m.status = "Saved"
+priv fn settle(mut d: Document, move raw: str) {
+    d.file.known = .Some(move raw)
+    d.file.disk_epoch = d.file.epoch
+    d.file.dirty = false
+    d.file.conflict = false
 }

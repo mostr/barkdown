@@ -1,0 +1,64 @@
+// Find.
+namespace vellum.tests
+
+/// A search for `query` in `case`, and the document it selects in.
+fn search(case: str, query: str) -> (vellum.document.Find, vellum.document.Document) {
+    let d = doc(case)
+    let f = vellum.document.Find.open(mut d)
+    f.search(mut d, query)
+    (f, d)
+}
+fn picked(d: vellum.document.Document) -> str { if d.editor is .Some(e) { e.selected() } else { "" } }
+
+test "find walks every match, both ways and around" {
+    let (f, d) = search("cat\n\na Cat and a\ncat\n\ndog", "cat")
+    assert f.label() == "1 of 3" && drawn(d).starts_with("«cat»")
+    f.step(mut d, true)
+    assert picked(d) == "Cat"
+    f.step(mut d, true)
+    f.step(mut d, true)
+    assert f.label() == "1 of 3"
+    f.step(mut d, false)
+    assert f.label() == "3 of 3"
+}
+test "typing the query narrows from where the search began" {
+    let (f, d) = search("ab\n\n‸abc\n\nab", "a")
+    assert d.focus() == .Some(1)
+    f.search(mut d, "ab")
+    assert d.focus() == .Some(1)
+    f.search(mut d, "abx")
+    assert f.label() == "No matches"
+    f.search(mut d, "")
+    assert f.label() == ""
+}
+test "find ignores case beyond ASCII" {
+    let (f, d) = search("日本 ŻÓŁW żółw", "żółw")
+    assert f.label() == "1 of 2" && picked(d) == "ŻÓŁW"
+}
+test "find reaches code and tables, and gets past fence lines" {
+    let text = "```js\nneedle\n```\n\n| a | needle |\n|---|---|\n\nneedle"
+    let (f, d) = search(text, "needle")
+    for _ in 0..3 {
+        assert picked(d) == "needle"
+        f.step(mut d, true)
+    }
+    let (g, e) = search(text, "`")
+    for k in 2..7u64 {
+        g.step(mut e, true)
+        assert g.label() == "${k} of 6"
+    }
+}
+test "find starts with the selected text" {
+    let d = doc("«pick» me\n\npick")
+    assert vellum.document.Find.open(mut d).label() == "1 of 2"
+}
+test "matches follow edits, and stepping goes on from a moved caret" {
+    let (f, d) = search("aa\n\nbb aa", "aa")
+    let _ = d.enter(1, 5)
+    let _ = d.type_text(" aa")
+    f.step(mut d, true)
+    assert f.label() == "1 of 3"
+    d.select(5, 5)
+    f.step(mut d, true)
+    assert f.label() == "2 of 3"
+}

@@ -1,0 +1,33 @@
+/// Link fragments (`#some-heading`) and the headings they name.
+namespace vellum.blocks
+
+/// The heading block that `slug` names, the way GitHub numbers repeats: `dup`,
+/// `dup-1`, `dup-2`.
+pub fn find_heading(blocks: Vec<Block>, slug: str) -> Option<u64> {
+    let want = std.text.lower(slug)
+    let seen: Vec<str> = []
+    for i in 0..blocks.len() {
+        let .Heading { runs, .. } = blocks[i].node else { continue }
+        let base = slug_of(runs)
+        let repeats = seen.count({ s => s == base })
+        if (if repeats == 0 { base.clone() } else { "${base}-${repeats}" }) == want { return .Some(i) }
+        seen.push(base)
+    }
+    .None
+}
+
+/// Lower case, spaces as dashes, punctuation dropped.
+priv fn slug_of(runs: Vec<Run>) -> str {
+    let out = ""
+    for r in runs {
+        let text = std.text.lower(r.text)
+        let at: u64 = 0
+        while at < text.len() {
+            let next = std.text.next_grapheme(text, at)
+            let b = text.byte(at)
+            if b == ' ' { out.push("-") } else if b == '-' || vellum.source.is_word_byte(b) { out.push(text[at..next]) }
+            at = next
+        }
+    }
+    out
+}

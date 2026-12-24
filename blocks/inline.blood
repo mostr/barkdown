@@ -98,7 +98,7 @@ fn table_node(mut inlines: md.Inlines, batch: md.Batch, text: md.Span, layout: m
     let at = layout.body
     let spans: Vec<md.Span> = []
     while at < sb.len {
-        let line_end = line_end(sb, at)
+        let line_end = std.bytes.find_byte(sb, at, sb.len(), '\n')
         let next = if line_end < sb.len { line_end + 1u64 } else { sb.len }
         let blank = line_end == at
         spans.clear()
@@ -120,11 +120,4 @@ fn table_node(mut inlines: md.Inlines, batch: md.Batch, text: md.Span, layout: m
         at = next
     }
     Node.Table { rows, aligns }
-}
-
-fn line_end(sb: [u8], at: u64) -> u64 {
-    let n = sb.len
-    let i = at
-    while i < n && sb[i] != '\n' { i += 1u64 }
-    i
 }

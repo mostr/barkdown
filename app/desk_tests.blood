@@ -1,0 +1,88 @@
+// A window without a window: the real page, input routing and scrolling.
+namespace vellum.tests
+
+struct Desk { app: vellum.state.App, w: ui.Scene<vellum.view.Msg>, sh: ui.FakeShell }
+
+fn open(text: str) -> Desk { open_in(vellum.state.App { doc: vellum.document.Document.new(text) }, 800.0, 600.0) }
+
+fn open_in(move app: vellum.state.App, w: f32, h: f32) -> Desk {
+    let d = Desk { app, w: ui.Scene.open<vellum.view.Msg>(512, w, h), sh: ui.FakeShell {} }
+    redraw(mut d)
+    redraw(mut d)
+    d
+}
+
+fn redraw(mut d: Desk) {
+    d.w.invalidate()
+    let _ = d.w.step_with(d.app, mut d.sh, ui.OutlineText {}, vellum.view.draw)
+}
+
+/// One input, and the loop turns that follow from it.
+fn send(mut d: Desk, move input: ui.Input) {
+    d.w.input_with(mut d.app, input, vellum.view.draw, vellum.app.on_cmd)
+    settle(mut d)
+}
+
+fn settle(mut d: Desk) {
+    redraw(mut d)
+    for _ in 0..4 {
+        if !d.app.scroll.is_pending() { return }
+        vellum.app.after_input(mut d.w, mut d.app)
+        redraw(mut d)
+    }
+}
+
+fn hit(mut d: Desk, key: ui.KeyIn, mods: ui.Mods) { send(mut d, ui.Input.Key { key, mods }) }
+fn say(mut d: Desk, text: str) { send(mut d, ui.Input.Commit { text: text.clone() }) }
+
+/// Clicks into block `ix`, which also gives it the keyboard.
+fn click_block(mut d: Desk, ix: u64) {
+    let r = rect(d, vellum.view.block_id(ix))
+    send(mut d, ui.Input.Down { x: r.x + 4.0, y: r.y + 8.0 })
+    send(mut d, ui.Input.Up { x: r.x + 4.0, y: r.y + 8.0 })
+}
+
+/// Clicks the first text on the page reading exactly `word`; returns the
+/// document from the caret on.
+fn click_word(mut d: Desk, word: str) -> str {
+    let r = word_rect(d, word)
+    send(mut d, ui.Input.Down { x: r.x + 1.0, y: r.y + r.h / 2.0 })
+    send(mut d, ui.Input.Up { x: r.x + 1.0, y: r.y + r.h / 2.0 })
+    let (_, caret) = d.app.doc.selection() ?? (0, 0)
+    d.app.doc.text[caret..].clone()
+}
+
+/// Where `id` is on screen; nowhere (-1) when it is not drawn.
+fn rect(d: Desk, id: ui.Id) -> ui.Rect { d.w.rect_of(id) ?? ui.Rect.new(-1.0, -1.0, 0.0, 0.0) }
+
+fn is_drawn(d: Desk, id: ui.Id) -> bool { rect(d, id).x >= 0.0 }
+
+fn word_rect(d: Desk, word: str) -> ui.Rect {
+    for i in 0..d.w.slab.v.decl.id.len() { if text_at(d, i) == word { return rect(d, d.w.slab.v.decl.id[i]) } }
+    ui.Rect.new(-1.0, -1.0, 0.0, 0.0)
+}
+
+fn text_at(d: Desk, node: u64) -> str {
+    let decl = d.w.slab.v.decl
+    let at = decl.text_at[node].to_u64()
+    std.text.from_utf8_slice(decl.bytes[at..at + decl.text_len[node].to_u64()]) ?? ""
+}
+
+/// The text of node `id`.
+fn text_of(d: Desk, id: ui.Id) -> str {
+    for i in 0..d.w.slab.v.decl.id.len() { if d.w.slab.v.decl.id[i] == id { return text_at(d, i) } }
+    ""
+}
+
+/// Whether block `ix` is inside the page's visible part.
+fn is_visible(d: Desk, ix: u64) -> bool {
+    let r = rect(d, vellum.view.block_id(ix))
+    let page = rect(d, vellum.view.scroll_id())
+    r.h > 0.0 && r.y >= page.y && r.y + r.h <= page.y + page.h
+}
+
+fn scrolled(d: Desk) -> f32 { d.w.scroll_of(vellum.view.scroll_id()) }
+
+fn lines(n: u64) -> str { std.text.join(["line ${i}\n\n" for i in 0..n], "") }
+
+const PLAIN: ui.Mods = ui.Mods {}

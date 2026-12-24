@@ -1,0 +1,147 @@
+// Cmd+B and Cmd+I.
+namespace vellum.tests
+
+fn bold(case: str) -> str { after_with(case, .Char { ch: 'b' }, CMD) }
+fn ital(case: str) -> str { after_with(case, .Char { ch: 'i' }, CMD) }
+
+test "a selection gets bold and italic marks" {
+    assert bold("a «word» b") == "a **«word»** b"
+    assert ital("a «word» b") == "a *«word»* b"
+}
+
+test "the same key takes the marks off again" {
+    assert bold("a **«word»** b") == "a «word» b"
+    assert bold("a «**word**» b") == "a «word» b"
+    assert ital("a *«word»* b") == "a «word» b"
+    assert bold("a __«word»__ b") == "a «word» b"
+    assert ital("a _«word»_ b") == "a «word» b"
+}
+
+test "the caret inside a word formats the word" {
+    assert bold("one tw‸o three") == "one **tw‸o** three"
+    assert bold("one **tw‸o** three") == "one tw‸o three"
+    assert ital("żó‸łw") == "*żó‸łw*"
+}
+
+test "the caret away from any word opens a pair and closes it again" {
+    assert bold("a ‸ b") == "a **‸** b"
+    assert bold("a **‸** b") == "a ‸ b"
+    assert ital("a ‸ b") == "a *‸* b"
+}
+
+test "bold and italic combine and come apart" {
+    assert ital("**«x»**") == "***«x»***"
+    assert bold("***«x»***") == "*«x»*"
+    assert ital("***«x»***") == "**«x»**"
+    assert bold("*«x»*") == "***«x»***"
+}
+
+test "spaces at the edges stay outside the marks" {
+    assert bold("a« word »b") == "a **«word»** b"
+}
+
+test "part of a bold stretch loses it, the rest keeps it" {
+    assert bold("**one «two» three**") == "**one** «two» **three**"
+    assert bold("**«one» two**") == "«one» **two**"
+}
+
+test "bold over partly bold text makes one stretch" {
+    assert bold("«a **b** c»") == "**«a b c»**"
+    assert bold("**a «b** c»") == "**a «b c»**"
+}
+
+test "a selection cutting through a link or code formats it whole" {
+    assert bold("a «b `c» d` e") == "a **«b `c» d`** e"
+}
+
+test "every line of a selection is formatted after its marker" {
+    assert bold("- «one\n- two»") == "- **«one**\n- **two»**"
+    assert bold("- **«one**\n- **two»**") == "- «one\n- two»"
+    assert bold("«one\n\n# two»") == "**«one**\n\n# **two»**"
+}
+
+test "table cells are formatted one by one" {
+    assert bold("«| a | b |\n|---|---|\n| c | d |»") == "| **«a** | **b** |\n|---|---|\n| **c** | **d»** |"
+}
+
+test "code is left alone" {
+    assert bold("```\n«x»\n```") == "```\n«x»\n```"
+    assert bold("«a\n\n```\ncode\n```\n\nb»") == "**«a**\n\n```\ncode\n```\n\n**b»**"
+}
+
+test "stars that are not marks are left alone" {
+    assert ital("2 * ‸3 * 4") == "2 * *‸3* * 4"
+    assert ital("«2 * 3 * 4»") == "*«2 * 3 * 4»*"
+    assert bold("a ** ‸b ** c") == "a ** **‸b** ** c"
+}
+
+test "an escaped star is text, not a closing mark" {
+    assert ital("*«a \\* b»*") == "«a \\* b»"
+    assert bold("**«a \\** b»**") == "«a \\** b»"
+}
+
+test "bold over a soft line break comes off and goes on as one stretch" {
+    assert bold("«one\ntwo»") == "**«one\ntwo»**"
+    assert bold("**«one\ntwo»**") == "«one\ntwo»"
+    assert bold("**on‸e\ntwo**") == "on‸e\n**two**"
+    assert bold("> **one\n> tw‸o**") == "> **one**\n> tw‸o"
+    assert bold("> **on‸e\n> two**") == "> on‸e\n> **two**"
+}
+
+test "source that is not prose takes no marks" {
+    for t in ["<div cla‸ss=\"a\">\nx\n</div>", "---\ntitle: a ‸b\n---", "    code he‸re", "[re‸f]: http://e.com", "- a\n\n  ```\n  co‸de\n  ```"] {
+        assert bold(t) == t
+        assert ital(t) == t
+    }
+}
+
+test "addresses and tags are formatted whole" {
+    assert bold("see http://e.c‸om/a, ok") == "see **http://e.c‸om/a**, ok"
+    assert bold("see <http://e.c‸om> ok") == "see **<http://e.c‸om>** ok"
+    assert bold("a <span cla‸ss=\"x\">b") == "a **<span cla‸ss=\"x\">**b"
+}
+
+test "marks nested in marks of the same kind come off without trouble" {
+    assert bolded("**a __b__ c**") == "a b c"
+    assert ital("*a **x _«b»_ y** c*").replace("*", "").replace("_", "") == "a x «b» y c"
+}
+
+test "code in quotes and lists takes no marks" {
+    for t in ["> ```\n> x = 1\n> ```", "- ```\n  x\n  ```", "- a\n\n  ```\n  ~~~\n  code\n  ```", "- a\n\n  ````\n  ```\n  code\n  ````", "- a\n\n      code"] {
+        assert bolded(t).replace("- **a**", "- a") == t
+    }
+}
+
+test "quote markers without a space stay markers" {
+    assert bolded(">one\n>two") == ">**one\n>two**"
+    assert bolded(">>one\n> >two") == ">>**one\n> >two**"
+}
+
+test "a backslash at the end of a selection takes no mark" {
+    assert bold("«C:\\» x") == "«C:\\» x"
+    assert bold("«C:\\\\» x") == "**«C:\\\\»** x"
+}
+
+test "entities and reference labels stay whole" {
+    assert bold("a &am‸p; b") == "a **&am‸p;** b"
+    assert bold("see x][re‸f] b") == "see x]**[re‸f]** b"
+}
+
+test "cells of a table without outer pipes stay apart" {
+    assert bold("«a | b\n--|--\nc | d»") == "**«a** | **b**\n--|--\n**c** | **d»**"
+}
+test "formatting is one undo step" {
+    let d = doc("a «word» b")
+    let _ = d.key(.Char { ch: 'b' }, CMD)
+    assert d.file.dirty
+    undo(mut d)
+    assert d.text == "a word b"
+}
+
+/// The whole of `text` selected, then Cmd+B.
+fn bolded(text: str) -> str {
+    let d = vellum.document.Document.new(text)
+    d.select_all()
+    let _ = d.key(.Char { ch: 'b' }, CMD)
+    d.text
+}

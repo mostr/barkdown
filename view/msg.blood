@@ -11,7 +11,7 @@ pub enum Msg {
     PrevBlock
     /// Committed text (key or IME).
     Typed { text: str }
-    /// One editing key, decoded by the model through `ui.edit_key`.
+    /// One editing key, decoded by the document through `ui.edit_key`.
     Key { key: ui.KeyIn, mods: ui.Mods }
     /// Caret move inside the focused editor (already resolved to a byte offset).
     Caret { at: u64, extend: bool }
@@ -51,9 +51,9 @@ pub enum Msg {
     FindPrev
     FindClose
     /// Cmd+click on a link.
-    FollowLink { dest: str }
+    FollowLink { target: str }
     /// The link under the pointer changed ("" for none).
-    Hover { dest: str }
+    Hover { target: str }
     /// The conflict bar's two answers.
     KeepMine
     LoadTheirs

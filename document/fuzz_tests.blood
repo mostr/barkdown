@@ -1,0 +1,142 @@
+// Random edit sessions over varied documents. After every step the editor and
+// the document must agree, and undoing everything must restore the start.
+namespace vellum.tests
+
+fn roll(mut s: u64) -> u64 {
+    s = (s * 1103515245 + 12345) % 2147483648
+    s / 65536
+}
+
+fn boundary(t: str, at: u64) -> bool { at >= t.len() || (t.byte(at) & 192u8) != 128u8 }
+
+fn fault(m: vellum.document.Document) -> str {
+    let last: u64 = 0
+    for b in m.blocks {
+        if b.start < last || b.end < b.start || b.end > m.text.len() { return "blocks" }
+        // Nothing in the file may hide between blocks.
+        if m.text[last..b.start].trim().len() > 0 { return "hidden source" }
+        last = b.end
+    }
+    match m.editor {
+        .Some(e) => {
+            if e.sel.caret > e.text.len() || e.sel.anchor > e.text.len() { return "sel range" }
+            if !boundary(e.text, e.sel.caret) || !boundary(e.text, e.sel.anchor) { return "sel boundary" }
+            if e.end > m.text.len() || e.start > e.end { return "ed range" }
+            if !e.is_gap() && m.text[e.start..e.end] != e.text { return "ed text" }
+            if m.focus() is .None { return "focus" }
+        }
+        .None => ()
+    }
+    ""
+}
+
+const SEEDS: [str; 9] = [
+    "# T\n\npara **b** ż\n\n- a\n- b\n  - c\n\n```js\nx\n\ny\n```\n\nend"
+    "> q\n> r\n\n1. a\n2. b\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\nz"
+    "```\n\n```"
+    ""
+    "a\n\n\n\n\nb\n\n---\n\n<div>\nx\n</div>\n\n[r]: http://e.com\n\nc"
+    "- [ ] a\n- [x] 日本\n\n👩‍👩‍👧‍👦 é\nline two  \nthree"
+    "~~~\ncode\n~~~\n~~~\nmore"
+    "a\r\n\r\n- b\r\n- c\r\n\r\n```\r\nd\r\n```\r\n"
+    "````\n```\nx\n```\n````\n\n    indented\n\ntext\n===\n"
+]
+
+const TYPED: [str; 14] = ["a", " ", "`", "*", "-", "#", ">", "ż", "|", "1", ".", "👍🏽", "[", "~"]
+
+const QUERIES: [str; 5] = ["a", "ż", "`", "日", "| "]
+
+const PASTES: [str; 7] = ["x\n\ny", "```\nq\n```", "\n", "- l1\n- l2", "| a |\n|--|\n| b |", "> z", "\n\n\n"]
+
+fn unmarked(t: str) -> str { t.replace("*", "").replace("_", "").replace("\n", "") }
+
+fn session(seed: u64, steps: u64) -> str {
+    let r = seed * 7919 + 17
+    let start = SEEDS[seed % 9]
+    let m = vellum.document.Document.new(start)
+    let log: str = "seed ${seed}:"
+    for step in 0..steps {
+        let op = roll(mut r) % 27
+        let n = roll(mut r)
+        let plain = ui.Mods {}
+        let shift = ui.Mods { shift: true }
+        let before = m.text.clone()
+        log.push(" ${op}/${n % 14}")
+        if m.editor is .None || op == 0 {
+            let c = if m.blocks.len() == 0 { 1 } else { m.blocks.len() }
+            let _ = m.enter(n % c, 0)
+        } else if op < 6 { let _ = m.type_text(TYPED[n % 14]) }
+        else if op == 6 { let _ = m.key(.Enter, plain) }
+        else if op == 7 { let _ = m.key(.Backspace, plain) }
+        else if op == 8 { let _ = m.key(.Delete, plain) }
+        else if op == 9 { let _ = m.key(.Tab, plain) }
+        else if op == 10 { let _ = m.key(.Tab, shift) }
+        else if op == 11 { let _ = m.key(.Up, if n % 3 == 0 { shift } else { plain }) }
+        else if op == 12 { let _ = m.key(.Down, if n % 3 == 0 { shift } else { plain }) }
+        else if op == 13 { let _ = m.key(.Left, if n % 2 == 0 { shift } else { plain }) }
+        else if op == 14 { let _ = m.key(.Right, if n % 2 == 0 { shift } else { plain }) }
+        else if op == 15 { let _ = m.paste(PASTES[n % 7]) }
+        else if op == 16 { m.extend_block(n % 2 == 0) }
+        else if op == 17 { m.enter_end() }
+        else if op == 18 { let _ = m.key(.Enter, plain) }
+        else if op == 19 { let _ = m.key(.Char { ch: 'z' }, ui.Mods { cmd: true, shift: n % 2 == 0 }) }
+        else if op == 20 { if n % 5 == 0 { let _ = m.key(.Char { ch: 'a' }, ui.Mods { cmd: true }) } }
+        else if op == 21 { let _ = m.key(.Char { ch: 'b' }, ui.Mods { cmd: true }) }
+        else if op == 22 { let _ = m.key(.Char { ch: 'i' }, ui.Mods { cmd: true }) }
+        else if op == 23 { let _ = m.key(if n % 2 == 0 { ui.KeyIn.Up } else { ui.KeyIn.Down }, ui.Mods { cmd: true, shift: n % 3 > 0 }) }
+        else if op == 24 {
+            let f = vellum.document.Find.open(mut m)
+            f.search(mut m, QUERIES[n % 5])
+            f.step(mut m, n % 2 == 0)
+        }
+        else { let _ = m.key(.End, plain) }
+        // Formatting only ever adds or removes marks (and, on a new line at the
+        // end, the blank line before it).
+        if (op == 21 || op == 22) && unmarked(before) != unmarked(m.text) { return "format ate text: before=${before.replace("\n", "\\n")} after=${m.text.replace("\n", "\\n")} ${log}" }
+        let bad = fault(m)
+        if bad.len() > 0 { return "${bad}: op ${op}/${n} before=${before.replace("\n", "\\n")} after=${m.text.replace("\n", "\\n")} ${log}" }
+    }
+    for _ in 0..(steps + 5) { let _ = m.key(.Char { ch: 'z' }, ui.Mods { cmd: true }) }
+    // Entering an empty fence pair adds its code line without an undo step.
+    if m.text != start && start != "```\n\n```" { return "seed ${seed}: undo did not restore | ${m.text.replace("\n", "\\n")}" }
+    ""
+}
+
+fn sessions(from: u64, to: u64) -> str {
+    let s = from
+    while s < to { let r = session(s, 60); if r.len() > 0 { return r }
+        s += 1 }
+    ""
+}
+
+test "random edits keep the editor and document in step (a)" { assert sessions(0, 250) == "" }
+
+test "random edits keep the editor and document in step (b)" { assert sessions(250, 500) == "" }
+
+test "random edits keep the editor and document in step (c)" { assert sessions(500, 750) == "" }
+
+test "random edits keep the editor and document in step (d)" { assert sessions(750, 1000) == "" }
+
+const BITS: [str; 22] = ["a", "ż", " ", "*", "**", "_", "__", "`", "\\", "\n", "\n\n", "> ", ">", "- ", "[", "](", ")", "```\n", "| ", "👍", "http://e.c", "&lt;"]
+
+/// Presses Cmd+B / Cmd+I on random selections of random source.
+fn mark_run(from: u64, to: u64) -> str {
+    for seed in from..to {
+        let r = seed * 7919 + 31
+        let t: str = ""
+        for _ in 0..(3 + roll(mut r) % 14) { t.push(BITS[roll(mut r) % 22]) }
+        let e = vellum.editor.Editor.new(0, 0, t, 0)
+        e.set_caret(roll(mut r) % (t.len() + 1), false)
+        e.set_caret(roll(mut r) % (t.len() + 1), true)
+        for k in 0..3 {
+            let _ = e.toggle_mark((seed + k) % 2 == 0)
+            if unmarked(e.text) != unmarked(t) { return "${t.replace("\n", "\\n")} -> ${e.text.replace("\n", "\\n")}" }
+            if !boundary(e.text, e.sel.caret) || !boundary(e.text, e.sel.anchor) || e.sel.caret > e.text.len() || e.sel.anchor > e.text.len() { return "selection: ${t}" }
+        }
+    }
+    ""
+}
+
+test "formatting random source changes nothing but marks (a)" { assert mark_run(0, 5000) == "" }
+
+test "formatting random source changes nothing but marks (b)" { assert mark_run(5000, 10000) == "" }

@@ -1,0 +1,131 @@
+// How the page looks: title, bars, column, and what every block draws.
+namespace vellum.tests
+
+const ROOT: str = "root"
+
+fn at_path(path: str) -> vellum.state.App {
+    let app = vellum.state.App { doc: vellum.document.Document.new("text"), home: "/Users/me" }
+    app.doc.file.path = .Some(path.clone())
+    app
+}
+
+test "the title strip names the file, its folder and unsaved edits" {
+    let bar = ui.key(ROOT).child("titlebar")
+    let app = at_path("/Users/me/notes/plan.md")
+    app.doc.file.dirty = true
+    let d = open_in(move app, 900.0, 600.0)
+    assert text_of(d, bar.child("name")) == "● plan.md"
+    assert text_of(d, bar.child("place")) == "~/notes"
+    assert text_of(open("x"), bar.child("name")) == "Untitled"
+}
+test "a long path is shortened and never reaches the window buttons" {
+    let bar = ui.key(ROOT).child("titlebar")
+    for width in [400.0f32, 700.0] {
+        let d = open_in(at_path("/Users/me/${"very-long-folder/".repeat(12)}a-rather-long-file-name.md"), width, 600.0)
+        let name = rect(d, bar.child("name"))
+        let place = rect(d, bar.child("place"))
+        assert name.x >= 80.0 && name.x + name.w <= width - 80.0 && place.x + place.w <= width
+    }
+}
+test "the bottom bar is big enough to read and hit, its message stays inside" {
+    let foot = ui.key(ROOT).child("footer")
+    let app = at_path("/a/b.md")
+    app.hover = "https://example.com/${"a".repeat(200)}"
+    let d = open_in(move app, 820.0, 600.0)
+    assert rect(d, foot).h >= 38.0
+    for key in ["theme", "measure", "zoom_out", "zoom", "zoom_in"] {
+        assert rect(d, foot.child(key)).h >= 26.0 && rect(d, foot.child(key)).w >= 26.0
+    }
+    let status = rect(d, foot.child("status"))
+    assert status.w > 0.0 && status.x + status.w <= 820.0
+}
+test "the conflict bar offers both versions" {
+    let app = at_path("/a.md")
+    app.doc.file.conflict = true
+    let d = open_in(move app, 800.0, 600.0)
+    for (key, work) in [("theirs", vellum.state.Work.LoadTheirs), ("mine", vellum.state.Work.KeepMine)] {
+        let r = rect(d, ui.key(ROOT).child("conflict").child(key))
+        send(mut d, ui.Input.Down { x: r.x + 3.0, y: r.y + 3.0 })
+        send(mut d, ui.Input.Up { x: r.x + 3.0, y: r.y + 3.0 })
+        assert std.mem.take(mut d.app.work) == [work.clone()]
+    }
+}
+test "the column is centered and steps through its widths" {
+    let app = vellum.state.App { doc: vellum.document.Document.new("x") }
+    let d = open_in(move app, 1600.0, 600.0)
+    let toggle = rect(d, ui.key(ROOT).child("footer").child("measure"))
+    let widths: Vec<f32> = []
+    for _ in 0..5 {
+        let r = rect(d, vellum.view.column_id())
+        assert (r.x - (1600.0 - r.x - r.w)).abs() < 2.0
+        widths.push(r.w)
+        send(mut d, ui.Input.Down { x: toggle.x + 5.0, y: toggle.y + 5.0 })
+        send(mut d, ui.Input.Up { x: toggle.x + 5.0, y: toggle.y + 5.0 })
+    }
+    // Auto, narrow, wide, full, and auto again.
+    assert widths[1] < widths[0] && widths[1] < widths[2] && widths[2] < widths[3] && widths[3] < 1600.0
+    assert widths[4] == widths[0]
+}
+test "a small window keeps its margins, a panoramic one is not filled" {
+    for (width, least, most) in [(500.0f32, 400.0f32, 460.0f32), (3440.0, 880.0, 3000.0)] {
+        let d = open_in(vellum.state.App { doc: vellum.document.Document.new("x") }, width, 600.0)
+        let w = rect(d, vellum.view.column_id()).w
+        assert w >= least && w <= most
+    }
+}
+
+/// Whether every text on the page of `text` sits inside the column, on rows no
+/// longer than fit there.
+fn fits(text: str) -> bool {
+    let d = open_in(vellum.state.App { doc: vellum.document.Document.new(text) }, 800.0, 2400.0)
+    let column = rect(d, vellum.view.column_id())
+    for i in 0..d.w.slab.v.decl.id.len() {
+        let r = rect(d, d.w.slab.v.decl.id[i])
+        if std.text.char_count(text_at(d, i)) > 100 { return false }
+        if r.w > 0.0 && r.y > column.y && r.y < column.y + column.h && r.x + r.w > column.x + column.w + 0.5 { return false }
+    }
+    true
+}
+test "long words, long code lines and unspaced text wrap instead of being cut" {
+    let long = "abcdefghij".repeat(30)
+    for t in ["x ${long} y", "```\n${long}\n```", "- ${long}", "> ${long}", "日本語".repeat(60), "| a | b |\n|---|---|\n| ${long} | c |"] { assert fits(t) }
+}
+test "a numbered list starts at its own number" {
+    let d = open("7. aa\n8. bb")
+    assert word_rect(d, "7.").w > 0.0 && word_rect(d, "8.").w > 0.0
+}
+test "table columns line up and align their cells" {
+    let d = open("| aaaaaa | bbbbbb | cccccc |\n|:--|:-:|--:|\n| x | y | z |")
+    assert (word_rect(d, "x").x - word_rect(d, "aaaaaa").x).abs() < 1.0
+    assert word_rect(d, "y").x > word_rect(d, "bbbbbb").x && word_rect(d, "y").x < word_rect(d, "bbbbbb").x + word_rect(d, "bbbbbb").w
+    assert word_rect(d, "z").x > word_rect(d, "cccccc").x
+}
+test "a table being typed draws at every step" {
+    for tail in ["\n\n| foo | bar | baz |\n---\n\nas", "\n\n| a | b |\n|---|\n\nas", "\n\n| a | b |\n|---|---|\n| 1 | 2 | 3 |\n| x |\n\nas"] {
+        let d = open("Write.")
+        d.app.doc.enter_end()
+        for i in 0..tail.len() {
+            if tail.byte(i) == '\n' { let _ = d.app.doc.key(.Enter, PLAIN) } else { let _ = d.app.doc.type_text(tail[i..i + 1].clone()) }
+            redraw(mut d)
+        }
+        assert d.app.doc.text.ends_with("as")
+    }
+}
+
+/// The colour emoji on the page, space separated.
+fn emoji_in(d: Desk) -> str {
+    let out: Vec<str> = []
+    for icon in d.w.slab.v.decl.icons { if icon.spec.kind is .Emoji { out.push(text_at(d, icon.node.to_u64())) } }
+    std.text.join(out, " ")
+}
+test "emoji are drawn in colour, whole, rendered and while editing" {
+    assert emoji_in(open("hi 👍🏽! 👩‍👩‍👧‍👦 🇵🇱 1️⃣ ❤️ ✅")) == "👍🏽 👩‍👩‍👧‍👦 🇵🇱 1️⃣ ❤️ ✅"
+    assert emoji_in(open("# T 🎉\n\n- a🚀b\n\n> 🐟\n\n| 🍎 |\n|---|\n\n```\nx 🔥\n```")) == "🎉 🚀 🐟 🍎 🔥"
+    for (text, seen) in [("hi 👍🏽 **🎉**", "👍🏽 🎉"), ("```\nx 🔥\n```", "🔥")] {
+        let d = open(text)
+        let _ = d.app.doc.enter(0, 0)
+        redraw(mut d)
+        assert emoji_in(d) == seen
+    }
+    assert emoji_in(open("1 # * © ™ → ✓ ❤ 日本 ż é ☺︎")) == ""
+}
