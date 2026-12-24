@@ -55,6 +55,8 @@ priv fn start() -> u8 needs { Mac, ui.WindowHost, std.sys.Fs, std.sys.Env, ui.de
     let app = barkdown.state.App.new(barkdown.document.Document.new(WELCOME))
     app.home = home
     app.configure(barkdown.config.load(config))
+    // Without a home folder there is no place for it.
+    if config.starts_with("/") { app.config_path = config.clone() }
     if !paths.is_empty() { open_all(mut app, paths) }
     run(move app)
 }
@@ -116,10 +118,14 @@ priv fn run(move app: barkdown.state.App) -> u8 needs { Mac, ui.WindowHost, std.
             }
         }
         whole = true
-        if app.quit { return 0 }
+        if app.quit {
+            let _ = save_settings(mut app, true)
+            return 0
+        }
         if quit { break }
     }
     save_on_exit(mut app)
+    let _ = save_settings(mut app, true)
     0
 }
 
@@ -211,6 +217,7 @@ fn finish_turn(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: ba
     let look = now - t.looked_at > LOOK_EVERY_NS
     if look { t.looked_at = now }
     let changed = look && check_files(mut app)
+    if look && save_settings(mut app) { changed = true }
     for job in move std.mem.take(mut app.work) {
         changed = true
         use_clipboard(r.window_handle(ui.app.MAIN), mut app, job)

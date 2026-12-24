@@ -47,11 +47,11 @@ priv fn draw_footer(app: barkdown.state.App, mut v: ui.View<Msg>) {
         button("files", "${app.files.len()} file${if app.files.len() == 1 { "" } else { "s" }}", Msg.ToggleSidebar, control, mut v)
         button("mode", if app.look.reading { "read" } else { "edit" }, Msg.ToggleReading, control, mut v)
         button("theme", if light { "light" } else { "dark" }, Msg.ToggleTheme, control, mut v)
-        button("font", if app.look.face == .Serif { "serif" } else { "mono" }, Msg.ToggleFont, control, mut v)
-        button("measure", measure_label(app.look.measure), Msg.CycleMeasure, control, mut v)
+        button("font", app.look.face.name(), Msg.ToggleFont, control, mut v)
+        button("measure", app.look.measure.name(), Msg.CycleMeasure, control, mut v)
         // Zoom: smaller, the level (click resets), larger.
         button("zoom_out", "−", Msg.ZoomOut, sign, mut v)
-        button("zoom", "${(app.look.scale * 100.0 + 0.5).to_u64()}%", Msg.ZoomReset, control, mut v)
+        button("zoom", "${app.look.percent()}%", Msg.ZoomReset, control, mut v)
         button("zoom_in", "+", Msg.ZoomIn, sign, mut v)
         v.space()
         let words = "${app.file().doc.words()} words"
@@ -98,8 +98,4 @@ priv fn bar_box(look: barkdown.state.Look, mut v: ui.View<Msg>) -> ui.Box {
 /// How many characters of `font` fit into `width`.
 priv fn cells_in(width: f32, font: ui.Font, mut v: ui.View<Msg>) -> u64 {
     if width > 0.0 { (width / v.measure_text("m", font)).to_u64() } else { 0 }
-}
-
-priv fn measure_label(m: barkdown.state.Measure) -> str {
-    match m { .Auto => "auto", .Narrow => "narrow", .Wide => "wide", .Full => "full" }
 }

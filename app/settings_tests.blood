@@ -1,0 +1,173 @@
+// What is changed in the window is written to the config file and is there the
+// next time, without touching what the user wrote into it.
+namespace barkdown.tests
+
+const CONFIG: str = "/h/.config/barkdown/config"
+
+/// The app as it starts with the config file as it is now.
+fn next_session() -> Desk needs { std.sys.Fs } {
+    let app = barkdown.state.App.new(barkdown.document.Document.new("text"))
+    app.configure(barkdown.config.load(CONFIG))
+    app.config_path = CONFIG.clone()
+    open_in(move app, 1000.0, 700.0)
+}
+fn config_text() -> str needs { std.sys.Fs } { std.sys.Fs.read_text(CONFIG) ?? "none" }
+fn write_config(text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("/h/.config/barkdown")?
+    std.sys.write_text(CONFIG, text)?
+}
+/// Presses a button of the footer.
+fn foot(mut d: Desk, key: str) {
+    let r = rect(d, ui.key("root").child("footer").child(key))
+    send(mut d, ui.Input.Down { x: r.x + 6.0, y: r.y + 8.0 })
+    send(mut d, ui.Input.Up { x: r.x + 6.0, y: r.y + 8.0 })
+}
+fn footer_says(d: Desk) -> str { std.text.join([text_of(d, ui.key("root").child("footer").child(k)) for k in ["mode", "theme", "font", "measure", "zoom"]], " ") }
+
+test "nothing is written as long as nothing is changed" {
+    provide { std.sys.MemFs } {
+        let d = next_session()
+        assert footer_says(d) == "edit dark mono auto 100%"
+        let _ = barkdown.app.save_settings(mut d.app)
+        assert config_text() == "none"
+        // Changed and changed back is not a change either.
+        foot(mut d, "theme")
+        foot(mut d, "theme")
+        let _ = barkdown.app.save_settings(mut d.app)
+        assert config_text() == "none"
+    }
+}
+test "every setting changed in the window is there in the next session" {
+    provide { std.sys.MemFs } {
+        let d = next_session()
+        for key in ["mode", "theme", "font", "measure", "zoom_in", "zoom_in", "files"] { foot(mut d, key) }
+        d.app.sidebar_w = .Some(312.4)
+        let _ = barkdown.app.save_settings(mut d.app)
+        let e = next_session()
+        assert footer_says(e) == "read light serif narrow 130%" && footer_says(e) == footer_says(d)
+        assert e.app.has_sidebar() && e.app.sidebar_w == .Some(312.0) && e.app.config.problems.is_empty()
+        // Back to how it was, one by one.
+        for key in ["mode", "theme", "font", "zoom", "files"] { foot(mut e, key) }
+        let _ = barkdown.app.save_settings(mut e.app)
+        assert footer_says(next_session()) == "edit dark mono narrow 100%" && !next_session().app.has_sidebar()
+    }
+}
+test "the user's lines, comments and order stay, only the value changes" {
+    provide { std.sys.MemFs } {
+        write_config("# mine\ntabs = on      # along the top\n\nfont=\"mono\" # reading\n  theme =  dark\nnext_file = cmd+shift+]\nnonsense\n")?
+        let d = next_session()
+        foot(mut d, "font")
+        foot(mut d, "theme")
+        foot(mut d, "zoom_out")
+        let _ = barkdown.app.save_settings(mut d.app)
+        assert config_text() == "# mine\ntabs = on      # along the top\n\nfont=serif # reading\n  theme =  light\nnext_file = cmd+shift+]\nnonsense\nzoom = 85\n"
+        // What the user changes in the file meanwhile stays as well.
+        write_config("zoom = 85\nautosave = off")?
+        foot(mut d, "font")
+        let _ = barkdown.app.save_settings(mut d.app)
+        assert config_text() == "zoom = 85\nautosave = off"
+        foot(mut d, "font")
+        let _ = barkdown.app.save_settings(mut d.app)
+        assert config_text() == "zoom = 85\nautosave = off\nfont = serif\n"
+    }
+}
+test "a setting given twice: the line that counts is changed; Windows line ends stay" {
+    provide { std.sys.MemFs } {
+        write_config("theme = light\r\ntheme = dark\r\n")?
+        let d = next_session()
+        foot(mut d, "theme")
+        let _ = barkdown.app.save_settings(mut d.app)
+        assert config_text() == "theme = light\r\ntheme = light\r\n"
+    }
+}
+test "a wrong value is reported and only replaced once the setting is changed" {
+    provide { std.sys.MemFs } {
+        write_config("theme = purple\nzoom = 900\nwidth = 3\nmode = write\n")?
+        let d = next_session()
+        assert d.app.config.problems.len() == 4 && footer_says(d) == "edit dark mono auto 100%"
+        let _ = barkdown.app.save_settings(mut d.app)
+        assert config_text().starts_with("theme = purple")
+        foot(mut d, "theme")
+        let _ = barkdown.app.save_settings(mut d.app)
+        assert config_text() == "theme = light\nzoom = 900\nwidth = 3\nmode = write\n"
+    }
+}
+test "a config that is not text is left alone, and the user is told" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/h/.config/barkdown")?
+        std.sys.Fs.write(CONFIG, [0xffu8, 0xfe, 0x00])?
+        let d = next_session()
+        foot(mut d, "theme")
+        let _ = barkdown.app.save_settings(mut d.app)
+        assert d.app.status.contains("not saved") && std.sys.Fs.read(CONFIG)?.len() == 3
+    }
+}
+test "hiding the sidebar and showing it again leaves it automatic" {
+    provide { std.sys.MemFs } {
+        let d = next_session()
+        foot(mut d, "files")
+        foot(mut d, "files")
+        let _ = barkdown.app.save_settings(mut d.app)
+        assert config_text() == "none"
+        d.app.add(barkdown.document.Document.new("two"))
+        write_config("sidebar = on\n")?
+        let e = next_session()
+        foot(mut e, "files")
+        foot(mut e, "files")
+        assert e.app.sidebar == .Some(true)
+    }
+}
+test "a change that could not be written is written later" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/h/.config/barkdown")?
+        std.sys.Fs.write(CONFIG, [0xffu8, 0xfe, 0x00])?
+        let d = next_session()
+        foot(mut d, "theme")
+        assert barkdown.app.save_settings(mut d.app)
+        // Not again every second, but on the next change, or on leaving.
+        d.app.status = ""
+        assert !barkdown.app.save_settings(mut d.app) && d.app.status.is_empty()
+        write_config("")?
+        let _ = barkdown.app.save_settings(mut d.app, true)
+        assert config_text().ends_with("theme = light\n")
+    }
+}
+test "leaving reading mode for a new file is not the user's choice of mode" {
+    provide { std.sys.MemFs } {
+        write_config("mode = read\n")?
+        let d = next_session()
+        hit(mut d, .Char { ch: 'n' }, CMD)
+        assert !d.app.look.reading
+        let _ = barkdown.app.save_settings(mut d.app)
+        assert config_text() == "mode = read\n"
+        foot(mut d, "mode")
+        foot(mut d, "mode")
+        let _ = barkdown.app.save_settings(mut d.app)
+        assert config_text() == "mode = edit\n"
+    }
+}
+test "a sidebar hidden or shown by hand stays so when files come and go" {
+    provide { std.sys.MemFs } {
+        write_config("sidebar = on\n")?
+        let d = next_session()
+        foot(mut d, "files")
+        d.app.files[0].doc.file.dirty = true
+        d.app.add(barkdown.document.Document.new("two"))
+        redraw(mut d)
+        assert !d.app.has_sidebar()
+        write_config("")?
+        let e = next_session()
+        foot(mut e, "files")
+        e.app.files[0].doc.file.dirty = true
+        e.app.add(barkdown.document.Document.new("two"))
+        redraw(mut e)
+        foot(mut e, "files")
+        foot(mut e, "files")
+        assert e.app.sidebar == .Some(true)
+    }
+}
+test "a line added to a file with Windows line ends has one too" {
+    assert barkdown.config.with_setting("tabs = on\r\n", ("zoom", "85"), "100") == "tabs = on\r\nzoom = 85\r\n"
+    assert barkdown.config.with_setting("a = 1\r\ntabs = on", ("zoom", "85"), "100") == "a = 1\r\ntabs = on\r\nzoom = 85\r\n"
+    assert barkdown.config.with_setting("# theme = dark\nfontx = 1\nfont=", ("font", "serif"), "mono") == "# theme = dark\nfontx = 1\nfont= serif"
+}

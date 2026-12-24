@@ -18,6 +18,17 @@ pub struct App {
     /// The user's home folder, shown as `~`.
     pub home: str = ""
     pub config: barkdown.config.Config = barkdown.config.Config {}
+    /// Where that came from and changed settings go; "" keeps them nowhere.
+    pub config_path: str = ""
+    /// The settings as that file has them, and as they were when writing them
+    /// last failed.
+    pub saved: Vec<(str, str)> = []
+    pub failed: Vec<(str, str)> = []
+    /// The mode the user chose; a new file leaves reading mode without that.
+    pub wants_reading: bool = false
+    /// How many files there were when the user first overruled the automatic
+    /// sidebar.
+    overruled_at: Option<u64> = .None
     /// The user's own choice about the sidebar; without one it shows from the
     /// second file on.
     pub sidebar: Option<bool> = .None
@@ -79,8 +90,45 @@ pub fn App.has_tabs(app: App) -> bool { app.config.tabs && app.files.len() > 1 }
 pub fn App.configure(mut app: App, move config: barkdown.config.Config) {
     app.sidebar = config.sidebar
     app.look.face = config.font
+    app.look.light = config.light
+    app.look.reading = config.reading
+    app.wants_reading = config.reading
+    app.look.measure = config.width
+    app.look.scale = config.zoom.to_f32() / 100.0
     app.sidebar_w = match config.sidebar_width { .Some(w) => .Some(w.to_f32()), .None => .None }
     app.config = move config
+    app.saved = app.settings()
+}
+
+/// The settings that can be changed in the window, as the config file has them.
+pub fn App.settings(app: App) -> Vec<(str, str)> {
+    let l = app.look
+    let out: Vec<(str, str)> = [
+        ("theme", if l.light { "light" } else { "dark" })
+        ("font", l.face.name())
+        ("width", l.measure.name())
+        ("zoom", "${l.percent()}")
+        ("mode", if app.wants_reading { "read" } else { "edit" })
+        ("sidebar", match app.sidebar { .Some(on) => if on { "on" } else { "off" }, .None => "auto" })
+    ]
+    // Without one it follows the window.
+    if app.sidebar_w is .Some(w) { out.push(("sidebar_width", "${std.num.clamp(w + 0.5, 100.0, 2000.0).to_u64()}")) }
+    out
+}
+
+/// Those that differ from what the config file is known to say.
+pub fn App.unsaved_settings(app: App) -> Vec<(str, str)> {
+    app.settings().filter { now => !app.saved.any({ old => old.0 == now.0 && old.1 == now.1 }) }
+}
+
+/// Shows or hides the sidebar. Doing that and at once taking it back leaves it
+/// automatic, if it was.
+pub fn App.toggle_sidebar(mut app: App) {
+    let on = !app.has_sidebar()
+    let n = app.files.len()
+    let is_undo = app.overruled_at == .Some(n)
+    app.overruled_at = if app.sidebar is .None { .Some(n) } else { .None }
+    app.sidebar = if is_undo { .None } else { .Some(on) }
 }
 
 /// Says so when the serif was asked for and is not there.
@@ -118,7 +166,7 @@ pub struct Look {
     pub light: bool = false
     /// Text size multiplier.
     pub scale: f32 = 1.0
-    pub measure: Measure = .Auto
+    pub measure: barkdown.config.Measure = .Auto
     /// The bundled IBM Plex Mono faces are registered.
     pub plex: bool = false
     pub face: barkdown.config.Face = .Mono
@@ -126,17 +174,13 @@ pub struct Look {
     pub literata: bool = false
 }
 
-/// Text column width: picked from the window, a narrow reading measure, a wide
-/// one, or the whole window.
-@derive(Copy, Eq, Show)
-pub enum Measure { Auto, Narrow, Wide, Full }
-
-/// Steps the text size by `delta`, between 70% and 200%.
-pub fn Look.zoom(mut l: Look, delta: f32) { l.scale = std.num.clamp(l.scale + delta, 0.7, 2.0) }
-
-pub fn Measure.next(m: Measure) -> Measure {
-    match m { .Auto => .Narrow, .Narrow => .Wide, .Wide => .Full, .Full => .Auto }
+/// Steps the text size by `delta`, as far as it goes.
+pub fn Look.zoom(mut l: Look, delta: f32) {
+    l.scale = std.num.clamp(l.scale + delta, barkdown.config.MIN_ZOOM.to_f32() / 100.0, barkdown.config.MAX_ZOOM.to_f32() / 100.0)
 }
+
+/// The text size in percent.
+pub fn Look.percent(l: Look) -> u64 { (l.scale * 100.0 + 0.5).to_u64() }
 
 /// How many turns the keyboard waits for its block to be drawn.
 priv const FOCUS_TURNS: u64 = 8

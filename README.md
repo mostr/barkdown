@@ -29,7 +29,7 @@ Created in [T3 Code](https://t3.codes).
 
 ## Config file
 
-`~/.config/barkdown/config`, or `$XDG_CONFIG_HOME/barkdown/config`. It is read when Barkdown starts. One `name = value` a line, `#` starts a comment:
+`~/.config/barkdown/config`, or `$XDG_CONFIG_HOME/barkdown/config`. It is read when Barkdown starts. What you change in the window (light, font, width, zoom, reading, the sidebar) is written there, so the next start looks the same; your own lines and comments stay as they are. One `name = value` a line, `#` starts a comment:
 
 ```ini
 tabs = on                  # tabs along the top
@@ -44,7 +44,11 @@ zoom_reset = none          # no shortcut
 | `tabs` | `off` | `on` shows tabs from the second file on |
 | `sidebar` | `auto` | `on`, `off`, or `auto`: from the second file on |
 | `sidebar_width` | a quarter of the window | 100 to 2000 points, never more than half of the window |
+| `theme` | `dark` | or `light` |
 | `font` | `mono` | `serif` sets the text in Literata; code stays mono |
+| `width` | `auto` | of the text: `auto`, `narrow`, `wide` or `full` |
+| `zoom` | `100` | 70 to 200 percent |
+| `mode` | `edit` | `read` starts in reading mode |
 | `autosave` | `on` | `off` saves only with Cmd+S |
 | `next_file`, `previous_file` | `ctrl+tab`, `ctrl+shift+tab` | |
 | `new_file`, `open_file`, `close_file` | `cmd+n`, `cmd+o`, `cmd+w` | |

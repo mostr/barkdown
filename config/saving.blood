@@ -1,0 +1,37 @@
+/// Changing one setting in the text of the config file. Everything else in it is
+/// the user's own and stays as it is.
+namespace barkdown.config
+
+priv const HEADER: str = "# Barkdown keeps the settings here that you change in its window. Lines and\n# comments of your own stay as they are.\n\n"
+
+/// `text` with `setting`, its name and value, in it. One that is not in there and has its
+/// `standard` value is not worth a line.
+pub fn with_setting(text: str, setting: (str, str), standard: str) -> str {
+    let (name, value) = setting
+    let found: Option<(u64, u64)> = .None
+    let at: u64 = 0
+    // The last one counts when there are several.
+    for line in text.split("\n") {
+        if value_in(line, name) is .Some((from, to)) { found = .Some((at + from, at + to)) }
+        at += line.len() + 1
+    }
+    if found is .Some((from, to)) {
+        // `name =` with nothing behind it.
+        let gap = if from == to && text.byte(from - 1) == '=' { " " } else { "" }
+        return "${text[0..from]}${gap}${value}${text[to..]}"
+    }
+    if value == standard { return text.clone() }
+    let end = if text.contains("\r\n") { "\r\n" } else { "\n" }
+    let start = if text.is_empty() { HEADER.clone() } else if text.ends_with("\n") { text.clone() } else { "${text}${end}" }
+    "${start}${name} = ${value}${end}"
+}
+
+/// Where the value is on a line that sets `name`.
+priv fn value_in(line: str, name: str) -> Option<(u64, u64)> {
+    let body = without_comment(line).trim_end()
+    let eq = body.find("=") ?? body.len()
+    if eq == body.len() || body[0..eq].trim() != name { return .None }
+    let from = eq + 1
+    while from < body.len() && std.text.is_ascii_space(body.byte(from)) { from += 1 }
+    .Some((from, body.len()))
+}

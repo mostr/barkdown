@@ -8,7 +8,27 @@ pub enum Face { Mono, Serif }
 
 pub fn Face.other(f: Face) -> Face { match f { .Mono => .Serif, .Serif => .Mono } }
 
+/// Text column width: picked from the window, a narrow reading measure, a wide
+/// one, or the whole window.
+@derive(Copy, Eq, Show)
+pub enum Measure { Auto, Narrow, Wide, Full }
+
+pub fn Measure.next(m: Measure) -> Measure {
+    match m { .Auto => .Narrow, .Narrow => .Wide, .Wide => .Full, .Full => .Auto }
+}
+
+/// The names of these, in the config file and in the window.
+pub fn Face.name(f: Face) -> str { match f { .Mono => "mono", .Serif => "serif" } }
+pub fn Measure.name(m: Measure) -> str {
+    match m { .Auto => "auto", .Narrow => "narrow", .Wide => "wide", .Full => "full" }
+}
+
 pub struct Config {
+    pub light: bool = false
+    pub reading: bool = false
+    pub width: Measure = .Auto
+    /// Text size in percent.
+    pub zoom: u64 = 100
     pub font: Face = .Mono
     /// Tabs along the top.
     pub tabs: bool = false
@@ -22,6 +42,10 @@ pub struct Config {
     /// What was wrong in the file, one sentence each.
     pub problems: Vec<str> = []
 }
+
+/// How far text can be zoomed, in percent.
+pub const MIN_ZOOM: u64 = 70
+pub const MAX_ZOOM: u64 = 200
 
 /// Where the config file is, given the user's home folder and what
 /// `XDG_CONFIG_HOME` says.
@@ -66,6 +90,24 @@ priv fn set(mut c: Config, name: str, value: str, line: u64) -> str {
     }
     if name == "font" {
         c.font = match word { "mono" => .Mono, "serif" => .Serif, _ => return "font is mono or serif, not \"${value}\"" }
+        return ""
+    }
+    if name == "theme" {
+        c.light = match word { "light" => true, "dark" => false, _ => return "theme is dark or light, not \"${value}\"" }
+        return ""
+    }
+    if name == "mode" {
+        c.reading = match word { "read" => true, "edit" => false, _ => return "mode is edit or read, not \"${value}\"" }
+        return ""
+    }
+    if name == "width" {
+        c.width = match word { "auto" => .Auto, "narrow" => .Narrow, "wide" => .Wide, "full" => .Full, _ => return "width is auto, narrow, wide or full, not \"${value}\"" }
+        return ""
+    }
+    if name == "zoom" {
+        let zoom = std.num.parse_u64(value) ?? 0
+        if zoom < MIN_ZOOM || zoom > MAX_ZOOM { return "zoom is a number from ${MIN_ZOOM} to ${MAX_ZOOM}, not \"${value}\"" }
+        c.zoom = zoom
         return ""
     }
     if name == "tabs" || name == "sidebar" || name == "autosave" {

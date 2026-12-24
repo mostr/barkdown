@@ -25,7 +25,7 @@ pub fn on(mut app: barkdown.state.App, move msg: barkdown.view.Msg, mut cmds: ui
         .NextFile => app.step(true)
         .PreviousFile => app.step(false)
         .CloseFile { file } => app.work.push(barkdown.state.Job { file, work: .Close })
-        .ToggleSidebar => app.sidebar = .Some(!app.has_sidebar())
+        .ToggleSidebar => app.toggle_sidebar()
         .ResizeSidebar { width } => app.sidebar_w = .Some(width)
         .ToggleSwitcher => if app.switcher is .Some(_) { app.close_switcher() } else {
             app.open_switcher()
@@ -60,7 +60,10 @@ pub fn on(mut app: barkdown.state.App, move msg: barkdown.view.Msg, mut cmds: ui
         .DropText => app.queue(.DropText)
         .StayOpen => app.leaving = .None
         .DismissProblem => if !app.config.problems.is_empty() { app.config.problems.drop_front(1) }
-        .ToggleReading => app.set_reading(!app.look.reading)
+        .ToggleReading => {
+            app.set_reading(!app.look.reading)
+            app.wants_reading = app.look.reading
+        }
         .ToggleTheme => app.look.light = !app.look.light
         .ToggleFont => {
             app.look.face = app.look.face.other()
