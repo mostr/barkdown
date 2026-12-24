@@ -40,6 +40,8 @@ pub enum Msg {
     SelectBlock
     /// A drag left the editor's top or bottom: grow the selection a block.
     ExtendSpan { down: bool }
+    /// Select up to document offset `at`, the next one aiming for `goal_x` again.
+    SelectTo { at: u64, goal_x: f32 }
     /// Footer toggle: narrow, wide, full column.
     CycleMeasure
     /// Page Up / Page Down: scroll, the caret stays.

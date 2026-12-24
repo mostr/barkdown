@@ -55,9 +55,29 @@ priv fn editor_reply(app: barkdown.state.App, e: barkdown.editor.Editor, layout:
         .Move => hover_reply(app.hover, link)
         .Leave => hover_reply(app.hover, .None)
         .Up { .. } | .Cancel => .Send(Msg.DragEnd)
-        .Key { key, .. } => row_key_reply(layout, key, ev.mods)
+        .Key { key, .. } => {
+            if ev.mods == (ui.Mods { shift: true }) && (key is .Up | .Down) && row_target(app.file().doc, e, layout, key is .Down) is .Some(to) { return .Send(Msg.SelectTo { at: to, goal_x: layout.goal_x }) }
+            row_key_reply(layout, key, ev.mods)
+        }
         _ => typing_reply(ev.kind, ev.mods)
     }
+}
+
+/// Where in the document the selection goes from the caret to the row drawn
+/// below or above, also in the next block. `.None` when there is no such row.
+priv fn row_target(doc: barkdown.document.Document, e: barkdown.editor.Editor, layout: EditorLayout, down: bool) -> Option<u64> {
+    let rows = layout.rows
+    let k = layout.caret_row
+    while !e.is_gap() && (if down { k + 1 < rows.len() } else { k > 0 }) {
+        if down { k += 1 } else { k -= 1 }
+        // The blank rows between two blocks are no place to stop, but for the
+        // one the selection began on.
+        let (from, to) = (e.start + rows[k].start, e.start + rows[k].end)
+        let anchor = e.start + e.sel.anchor
+        if doc.is_between(from) && !(anchor >= from && anchor <= to) { continue }
+        return .Some(e.start + barkdown.layout.offset_on_row(rows, k, layout.goal_x, layout.serif))
+    }
+    if down { layout.below } else { layout.above }
 }
 
 /// Keys that move by what is on screen.
@@ -69,6 +89,8 @@ priv fn row_key_reply(layout: EditorLayout, key: ui.KeyIn, mods: ui.Mods) -> ui.
     match key {
         // To the ends of the document: not a matter of rows.
         .Up | .Down if mods.cmd => key_reply(key, mods)
+        // Paragraph by paragraph.
+        .Up | .Down if mods.opt && extend => key_reply(key, mods)
         .Up if mods.opt => .Send(Msg.PrevBlock)
         .Down if mods.opt => .Send(Msg.NextBlock)
         .Up if barkdown.layout.is_soft_wrap(rows, k) => .Send(Msg.Caret { at: rows[k - 1].offset_at_x(layout.caret_x, layout.serif), extend })

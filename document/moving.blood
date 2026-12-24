@@ -25,6 +25,65 @@ pub fn Document.select(mut d: Document, anchor: u64, caret: u64) {
     d.history.streak = .None
 }
 
+/// Moves the caret to document offset `to` and selects from where the selection
+/// began, in an editor over just the blocks between the two.
+pub fn Document.select_to(mut d: Document, to: u64) {
+    let .Some((anchor, _)) = d.selection() else { return }
+    if d.blocks.is_empty() { return }
+    // The fresh line at the end is not in the text yet.
+    let from = std.num.min(anchor, d.text.len())
+    let caret = std.num.min(to, d.text.len())
+    d.history.streak = .None
+    let home = block_at(d, from)
+    let (a, b) = edit_range(d, home)
+    let is_inside = from >= a && from <= b
+    // From code to code of the same block: without its fences, or the next edit
+    // would break it.
+    if is_inside && home == block_at(d, caret) && is_closed_fence(d, home) { caret = std.num.clamp(caret, a, b) }
+    if from == caret { return place(mut d, caret) }
+    let (lo, hi) = (std.num.min(from, caret), std.num.max(from, caret))
+    let first = block_at(d, lo)
+    let last = block_at(d, hi)
+    let e = if first == last && is_inside && caret >= a && caret <= b {
+        editor_on(d, first, 0)
+    } else {
+        // Up to a blank line after the last block, when it ends on one.
+        let start = d.blocks[first].start
+        let text = d.text[start..std.num.max(content_end(d, last), hi)].clone()
+        barkdown.editor.Editor { area: .Blocks { more: last - first }, ..barkdown.editor.Editor.new(first, start, text, 0) }
+    }
+    let end = e.start + e.text.len()
+    e.select(std.num.clamp(from, e.start, end) - e.start, std.num.clamp(caret, e.start, end) - e.start)
+    d.editor = .Some(move e)
+}
+
+/// The line of source just below or above the editor: the first one of the next
+/// block, or the last one of the block before.
+pub fn Document.line_beside(d: Document, down: bool) -> Option<(u64, u64)> {
+    let .Some(e) = d.editor else { return .None }
+    if down {
+        let next = e.last_block() + 1
+        return if next < d.blocks.len() { .Some(edge_line(d, next, true)) } else { .None }
+    }
+    // The gap comes after its block.
+    if d.blocks.is_empty() || !e.is_gap() && e.block == 0 { return .None }
+    .Some(edge_line(d, if e.is_gap() { e.block } else { e.block - 1 }, false))
+}
+
+/// The first or last line of block `ix`.
+priv fn edge_line(d: Document, ix: u64, first: bool) -> (u64, u64) {
+    let (start, end) = (d.blocks[ix].start, content_end(d, ix))
+    if first { (start, std.num.min(barkdown.source.line_end(d.text, start), end)) } else { (std.num.max(barkdown.source.line_start(d.text, end), start), end) }
+}
+
+/// Whether offset `at` is on the blank lines between two blocks, which moving
+/// and selecting step over.
+pub fn Document.is_between(d: Document, at: u64) -> bool {
+    if d.blocks.is_empty() { return false }
+    let ix = block_at(d, at)
+    ix + 1 < d.blocks.len() && at > content_end(d, ix)
+}
+
 /// Selects everything, front matter to the last block.
 pub fn Document.select_all(mut d: Document) {
     if d.blocks.is_empty() { return }
@@ -50,19 +109,12 @@ pub fn Document.select_block(mut d: Document) {
 /// at the new far edge.
 pub fn Document.extend_block(mut d: Document, down: bool) {
     let .Some(e) = d.editor else { return }
-    let first = e.block
-    let last = e.last_block()
-    let anchor = e.start + e.sel.anchor
-    if e.is_gap() || d.blocks.is_empty() || (if down { last + 1 >= d.blocks.len() } else { first == 0 }) {
+    if e.is_gap() || d.blocks.is_empty() || (if down { e.last_block() + 1 >= d.blocks.len() } else { e.block == 0 }) {
         // Nothing further that way: select to this editor's far edge.
         d.set_caret(if down { e.text.len() } else { 0 }, true)
-        return
+    } else {
+        d.select_to(if down { content_end(d, e.last_block() + 1) } else { d.blocks[e.block - 1].start })
     }
-    let wide = if down { editor_over(d, first, last + 1) } else { editor_over(d, first - 1, last) }
-    let end = wide.text.len()
-    wide.select(std.num.clamp(anchor, wide.start, wide.start + end) - wide.start, if down { end } else { 0 })
-    d.editor = .Some(move wide)
-    d.history.streak = .None
 }
 
 /// Steps to the next or previous block, its near edge first.
@@ -106,9 +158,8 @@ priv fn go_edge(mut d: Document, down: bool, extend: bool) {
     if d.blocks.is_empty() { return }
     let last = d.blocks.len() - 1
     if extend {
-        let (anchor, _) = d.selection() ?? (0, 0)
         let (_, end) = edit_range(d, last)
-        d.select(anchor, if down { end } else { 0 })
+        d.select_to(if down { end } else { 0 })
     } else if down {
         enter_from_below(mut d, last)
     } else {
@@ -116,19 +167,77 @@ priv fn go_edge(mut d: Document, down: bool, extend: bool) {
     }
 }
 
-/// Up and Down that leave the editor: at its first or last line they step to
-/// the neighbour block, or grow the selection over it. False when the caret
-/// stays inside.
-priv fn leave_vertically(mut d: Document, down: bool, extend: bool) -> bool {
+/// An arrow with Shift. Past the editor's edge it goes on into the neighbour
+/// block. False when there is nothing further that way.
+priv fn extend_by(mut d: Document, key: ui.KeyIn, mods: ui.Mods) -> bool {
     let .Some(e) = d.editor else { return false }
-    if e.is_gap() && !extend {
+    let before = e.start + e.sel.caret
+    let down = key is .Down | .Right
+    let vertical = key is .Up | .Down
+    let edge = if down { e.text.len() } else { 0 }
+    let to = before
+    if vertical && mods.opt {
+        to = paragraph_edge(d, e.start + e.sel.anchor, before, down)
+    } else if d.line_beside(down) is .Some(line) && (e.is_gap() || (if vertical { is_on_edge_line(e, down) } else { e.sel.caret == edge })) {
+        to = land(d, e, key, line)
+    } else {
+        let moved = e.clone()
+        let _ = moved.apply_key(key, mods)
+        to = moved.start + moved.sel.caret
+        if d.is_between(to) {
+            let ix = block_at(d, to)
+            to = land(d, e, key, edge_line(d, if down { ix + 1 } else { ix }, down))
+        }
+    }
+    if to == before { return false }
+    d.select_to(to)
+    true
+}
+
+/// Where `key` lands on `line` of another block: sideways at the near end, up
+/// and down in the same column.
+priv fn land(d: Document, e: barkdown.editor.Editor, key: ui.KeyIn, line: (u64, u64)) -> u64 {
+    match key {
+        .Right => line.0
+        .Left => line.1
+        _ => {
+            let text = d.text[line.0..line.1]
+            line.0 + ui.edit_snap(text, 0, text.len(), barkdown.source.column_offset(text, barkdown.source.column_at(e.text, e.sel.caret)))
+        }
+    }
+}
+
+/// The end of the paragraph around `at` going `down`, else its start; when `at`
+/// is there already, that of the next or previous one. Of the code block that
+/// holds the `anchor` only the code counts.
+priv fn paragraph_edge(d: Document, anchor: u64, at: u64, down: bool) -> u64 {
+    if d.blocks.is_empty() { return at }
+    let ix = block_at(d, at)
+    let (a, b) = if ix == block_at(d, anchor) { edit_range(d, ix) } else { (d.blocks[ix].start, content_end(d, ix)) }
+    if down {
+        if at < b { return b }
+        return if ix + 1 < d.blocks.len() { content_end(d, ix + 1) } else { at }
+    }
+    if at > a { return a }
+    if ix > 0 { d.blocks[ix - 1].start } else { at }
+}
+
+priv fn is_on_edge_line(e: barkdown.editor.Editor, down: bool) -> bool {
+    let line = barkdown.source.line_index(e.text, e.sel.caret)
+    if down { line + 1 >= barkdown.source.line_count(e.text) } else { line == 0 }
+}
+
+/// Up and Down that leave the editor: at its first or last line they step to
+/// the neighbour block. False when the caret stays inside.
+priv fn leave_vertically(mut d: Document, down: bool) -> bool {
+    let .Some(e) = d.editor else { return false }
+    if e.is_gap() {
         // The gap is one stop between two blocks.
         if down { d.step_block(true) } else { enter_from_below(mut d, e.block) }
         return true
     }
-    let line = barkdown.source.line_index(e.text, e.sel.caret)
-    if if down { line + 1 < barkdown.source.line_count(e.text) } else { line > 0 } { return false }
-    if extend { d.extend_block(down) } else { d.step_block(down) }
+    if !is_on_edge_line(e, down) { return false }
+    d.step_block(down)
     true
 }
 

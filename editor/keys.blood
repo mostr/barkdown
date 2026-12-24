@@ -67,19 +67,14 @@ priv fn delete(mut e: Editor, unit: ui.CaretUnit, right: bool) -> bool {
     e.insert("")
 }
 
-/// Up and Down keep the column, counted in characters: "ż" is one column but
-/// two bytes. Past the first or last line they go to the text's end.
+/// Up and Down keep the column, counted in characters. Past the first or last
+/// line they go to the text's end.
 priv fn move_line(mut e: Editor, down: bool, extend: bool) {
     let ix = barkdown.source.line_index(e.text, e.sel.caret)
     if !down && ix == 0 { return e.set_caret(0, extend) }
     if down && ix + 1 >= barkdown.source.line_count(e.text) { return e.set_caret(e.text.len(), extend) }
-    let col = std.text.char_count(e.text[barkdown.source.line_start(e.text, e.sel.caret)..e.sel.caret])
+    let col = barkdown.source.column_at(e.text, e.sel.caret)
     let to = barkdown.source.line_offset(e.text, if down { ix + 1 } else { ix - 1 })
-    let end = barkdown.source.line_end(e.text, to)
-    while to < end && col > 0 {
-        to += 1
-        while to < end && !e.text.is_char_boundary(to) { to += 1 }
-        col -= 1
-    }
+    to += barkdown.source.column_offset(e.text[to..barkdown.source.line_end(e.text, to)], col)
     e.set_caret(ui.edit_snap(e.text, 0, e.text.len(), to), extend)
 }

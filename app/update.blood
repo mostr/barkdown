@@ -73,6 +73,7 @@ priv fn on_file(mut f: barkdown.state.OpenFile, move msg: barkdown.view.Msg, mut
         return .None
     }
     let focus = f.doc.focus()
+    f.goal_x = .None
     let work: Option<barkdown.state.Work> = .None
     match move msg {
         .Typed { text } => {
@@ -118,6 +119,11 @@ priv fn on_file(mut f: barkdown.state.OpenFile, move msg: barkdown.view.Msg, mut
         .PrevBlock => step_block(mut f, false, mut cmds)
         .Caret { at, extend } => f.doc.set_caret(at, extend)
         .ExtendSpan { down } => f.doc.extend_block(down)
+        .SelectTo { at, goal_x } => {
+            f.doc.select_to(at)
+            f.goal_x = .Some(goal_x)
+            f.scroll.to_caret = true
+        }
         .DragEnd => f.dragging = false
         .SelectWord { at } => {
             f.doc.select_word(at)

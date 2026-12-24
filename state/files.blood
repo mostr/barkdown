@@ -20,6 +20,8 @@ pub struct OpenFile {
     pub pictures: Vec<barkdown.pictures.Picture> = []
     /// A press is held: moves extend the selection, plain hover does not.
     pub dragging: bool = false
+    /// The x that a selection made with Shift+Up and Shift+Down keeps.
+    pub goal_x: Option<f32> = .None
     /// The file on disk as it was last read in the background.
     pub seen: Option<barkdown.paths.Stamp> = .None
 }

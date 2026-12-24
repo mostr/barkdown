@@ -9,6 +9,26 @@ priv struct EditorLayout {
     serif: bool
     /// Laid out as code: every character as it is, no Markdown.
     plain: bool
+    /// The x that Shift+Up and Shift+Down keep, past shorter rows too.
+    goal_x: f32
+    /// Where they go from the last or first row: into the next block.
+    below: Option<u64> = .None
+    above: Option<u64> = .None
+}
+
+/// How much of a neighbour's line is laid out for that. Few are longer, and it
+/// is done for each frame.
+priv const NEAR: u64 = 4000
+
+/// The document offset at `x` on the row that follows the editor in the block
+/// below or above it.
+priv fn offset_beside(doc: barkdown.document.Document, down: bool, x: f32, look: barkdown.state.Look, width: f32, mut v: ui.View<Msg>) -> Option<u64> {
+    let .Some((start, end)) = doc.line_beside(down) else { return .None }
+    if end - start > NEAR {
+        if down { end = doc.text.floor_char_boundary(start + NEAR) } else { start = doc.text.floor_char_boundary(end - NEAR) }
+    }
+    let rows = barkdown.layout.source_rows(doc.text[start..end], width, look.scale, tight(look), false) { t, style, size => v.measure_text(t, font_for(style, look, size)) }
+    .Some(start + barkdown.layout.offset_on_row(rows, if down { 0 } else { rows.len() - 1 }, x, is_serif(look)))
 }
 
 priv fn lay_out(e: barkdown.editor.Editor, look: barkdown.state.Look, width: f32, plain: bool, mut v: ui.View<Msg>) -> EditorLayout {
@@ -30,7 +50,7 @@ priv fn lay_out(e: barkdown.editor.Editor, look: barkdown.state.Look, width: f32
         r.y += inset.h
     }
     let caret_x = x_of(rows[caret_row], e.sel.caret, look, mut v)
-    EditorLayout { rows, caret_row, caret_x, serif: is_serif(look), plain }
+    EditorLayout { rows, caret_row, caret_x, goal_x: caret_x, serif: is_serif(look), plain }
 }
 
 /// The x of offset `at` on row `r`, measured in each piece's own font.

@@ -51,6 +51,9 @@ priv fn apply_key(mut d: Document, key: ui.KeyIn, mods: ui.Mods) -> barkdown.edi
         go_edge(mut d, key is .Down, mods.shift)
         return .Changed
     }
+    if mods.shift && !mods.cmd && !mods.ctrl && (key is .Up | .Down | .Left | .Right) {
+        return if extend_by(mut d, key, mods) { .Changed } else { .None }
+    }
     match ui.edit_key(key, mods) {
         .SelectAll => {
             d.select_all()
@@ -66,7 +69,7 @@ priv fn apply_key(mut d: Document, key: ui.KeyIn, mods: ui.Mods) -> barkdown.edi
         if key is .Char { ch: 'i' } { return format(mut d, false) }
     }
     if !mods.cmd && !mods.opt && !mods.ctrl {
-        if (key is .Up || key is .Down) && leave_vertically(mut d, key is .Down, mods.shift) { return .Changed }
+        if (key is .Up || key is .Down) && leave_vertically(mut d, key is .Down) { return .Changed }
         if !mods.shift {
             let done = match key {
                 .Backspace => backspace_at_start(mut d)

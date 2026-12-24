@@ -47,9 +47,98 @@ test "the blank line after a block is one stop" {
     let _ = e.type_text("x")
     assert e.text.contains("```\nx\n```")
 }
-test "Shift+Up and Shift+Down select across blocks" {
-    assert after_with("o‸ne\n\ntwo\n\nx", .Down, SHIFT) == "o«ne\n\ntwo»\n\nx"
-    assert after_with("one\n\nt‸wo", .Up, SHIFT) == "«one\n\nt»wo"
+/// What the editor holds.
+fn edited(d: barkdown.document.Document) -> str { if d.editor is .Some(e) { e.text.clone() } else { "" } }
+/// `text` after pressing `key` with `mods` `times` times.
+fn after_times(text: str, key: ui.KeyIn, mods: ui.Mods, times: u64) -> str {
+    let d = doc(text)
+    for _ in 0..times { let _ = d.key(key, mods) }
+    drawn(d)
+}
+test "Shift+Up and Shift+Down select line by line across blocks, keeping the column" {
+    assert after_with("o‸ne\n\ntwo\n\nx", .Down, SHIFT) == "o«ne\n\nt»wo\n\nx"
+    assert after_with("one\n\nt‸wo", .Up, SHIFT) == "o«ne\n\nt»wo"
+    assert after_times("o‸ne\n\ntwo\nmore\n\nlast", .Down, SHIFT, 2) == "o«ne\n\ntwo\nm»ore\n\nlast"
+    assert after_times("o‸ne\n\ntwo\nmore\n\nlast", .Down, SHIFT, 3) == "o«ne\n\ntwo\nmore\n\nl»ast"
+    assert after_times("one\n\ntwo\nmore\n\nla‸st", .Up, SHIFT, 3) == "on«e\n\ntwo\nmore\n\nla»st"
+    // At the ends of the text the rest of the line is taken.
+    assert after_times("one\n\nt‸wo", .Down, SHIFT, 2) == "one\n\nt«wo»"
+    assert after_times("on‸e\n\ntwo", .Up, SHIFT, 2) == "«on»e\n\ntwo"
+}
+test "Shift+Right and Shift+Left go on into the neighbour block, its gap being one step" {
+    assert after_with("one‸\n\ntwo", .Right, SHIFT) == "one«\n\n»two"
+    assert after_times("on‸e\n\ntwo", .Right, SHIFT, 3) == "on«e\n\nt»wo"
+    assert after_with("one\n\n‸two", .Left, SHIFT) == "one«\n\n»two"
+    assert after_times("one\n\nt‸wo", .Left, SHIFT, 3) == "on«e\n\nt»wo"
+    assert after_with("one‸\n\n\n\n# two", .Right, SHIFT) == "one«\n\n\n\n»# two"
+    assert after_times("one\n\ntwo‸", .Right, SHIFT, 2) == "one\n\ntwo‸"
+    assert after_times("‸one", .Left, SHIFT, 2) == "‸one"
+    let words = ui.Mods { shift: true, opt: true }
+    assert after_times("one‸\n\ntwo x", .Right, words, 2) == "one«\n\ntwo» x"
+}
+test "what was selected too far is given back the same way, block by block" {
+    let d = doc("on‸e\n\ntwo\n\nthree")
+    for _ in 0..2 { let _ = d.key(.Down, SHIFT) }
+    assert drawn(d) == "on«e\n\ntwo\n\nth»ree"
+    for _ in 0..2 { let _ = d.key(.Up, SHIFT) }
+    assert drawn(d) == "on‸e\n\ntwo\n\nthree"
+    // Only the block with the caret is left in the editor.
+    assert d.focus() == .Some(0) && edited(d) == "one"
+    for _ in 0..3 { let _ = d.key(.Right, SHIFT) }
+    for _ in 0..4 { let _ = d.key(.Left, SHIFT) }
+    assert drawn(d) == "o«n»e\n\ntwo\n\nthree" && edited(d) == "one"
+}
+test "a selection goes through code blocks, lists and the empty line at the end" {
+    assert after_with("```\na\nb‸\n```\n\nx", .Right, SHIFT) == "```\na\nb«\n```\n\n»x"
+    assert after_with("a‸\n\n```\nb\n```", .Right, SHIFT) == "a«\n\n»```\nb\n```"
+    let d = doc("```\na‸b\n```\n\nx")
+    let _ = d.key(.Right, SHIFT)
+    let _ = d.key(.Left, SHIFT)
+    assert d.focus() == .Some(0) && edited(d) == "ab"
+    assert after_times("- a‸\n- b\n\nx", .Right, SHIFT, 2) == "- a«\n-» b\n\nx"
+    let e = doc("one")
+    e.enter_end()
+    let _ = e.key(.Up, SHIFT)
+    assert e.key(.Char { ch: 'c' }, CMD) == .Copied("one")
+}
+test "a selection that begins and ends inside a code block leaves its fences alone" {
+    let mods = ui.Mods { shift: true, opt: true }
+    let text = "```\na‸b\nc\n```\n\nx"
+    assert after_with(text, .Down, mods) == "```\na«b\nc»\n```\n\nx"
+    assert after_with(text, .Up, mods) == "```\n«a»b\nc\n```\n\nx"
+    assert after_times(text, .Down, mods, 2) == "```\na«b\nc\n```\n\nx»"
+    let d = doc("```\nab‸\n```\n\nx")
+    let _ = d.key(.Right, SHIFT)
+    let _ = d.key(.Left, SHIFT)
+    assert drawn(d) == "```\nab‸\n```\n\nx" && edited(d) == "ab"
+}
+test "the place a selection began at stays, also on a blank line and at a block's start" {
+    let d = doc("one‸\n\n\n\ntwo")
+    press(mut d, .Enter)
+    let (anchor, _) = d.selection() ?? (0, 0)
+    for key in [ui.KeyIn.Down, .Up, .Up, .Down] {
+        let _ = d.key(key, SHIFT)
+        assert (d.selection() ?? (0, 0)).0 == anchor
+    }
+    assert after_with("one\n\n‸two\n\nx", .Up, CMD_SHIFT) == "«one\n\n»two\n\nx"
+    assert after_with("ab‸\n\n👩‍👩‍👧‍👦x", .Down, SHIFT) == "ab«\n\n👩‍👩‍👧‍👦»x" || after_with("ab‸\n\n👩‍👩‍👧‍👦x", .Down, SHIFT) == "ab«\n\n»👩‍👩‍👧‍👦x"
+}
+test "Option+Shift with Up and Down selects paragraph by paragraph" {
+    let mods = ui.Mods { shift: true, opt: true }
+    assert after_with("o‸ne\n\ntwo\n\nx", .Down, mods) == "o«ne»\n\ntwo\n\nx"
+    assert after_times("o‸ne\n\ntwo\n\nx", .Down, mods, 2) == "o«ne\n\ntwo»\n\nx"
+    assert after_with("one\n\nt‸wo", .Up, mods) == "one\n\n«t»wo"
+    assert after_times("one\n\nt‸wo", .Up, mods, 2) == "«one\n\nt»wo"
+}
+test "typing and deleting replace a selection made across blocks" {
+    let d = doc("o‸ne\n\ntwo")
+    let _ = d.key(.Down, SHIFT)
+    let _ = d.type_text("X")
+    assert drawn(d) == "oX‸wo"
+    let e = doc("one‸\n\ntwo")
+    let _ = e.key(.Right, SHIFT)
+    press(mut e, .Backspace)
+    assert drawn(e) == "one‸two"
 }
 test "a selection across blocks survives a copy and keeps growing" {
     let d = doc("a «b\n\nc» d")

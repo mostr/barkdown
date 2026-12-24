@@ -141,6 +141,9 @@ priv fn draw_edited(app: barkdown.state.App, e: barkdown.editor.Editor, width: f
     // HTML, and code that is only indented, whose area is not a code editor.
     let plain = e.is_code() || !e.is_gap() && e.block == last && last < app.file().doc.blocks.len() && app.file().doc.blocks[last].node is .Code { .. } | .Raw { .. }
     let layout = lay_out(e, app.look, width, plain, mut v)
+    layout.goal_x = app.file().goal_x ?? layout.caret_x
+    if layout.caret_row + 1 == layout.rows.len() { layout.below = offset_beside(app.file().doc, true, layout.goal_x, app.look, width, mut v) }
+    if layout.caret_row == 0 { layout.above = offset_beside(app.file().doc, false, layout.goal_x, app.look, width, mut v) }
     if e.is_gap() {
         v.col("gap", area) { mut v => paint_editor(e, layout, app.look, width, mut v) }
     } else {

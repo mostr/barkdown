@@ -301,3 +301,75 @@ test "a quickly typed heading, quote and list look like one at once" {
         assert word_rect(d, "word").x >= 0.0
     }
 }
+test "Shift+Down goes one drawn row at a time, also from one wrapped paragraph into the next" {
+    let long = "word ".repeat(40).trim_end()
+    let d = open("${long}\n\n${long}\n\nend")
+    click_block(mut d, 0)
+    hit(mut d, .Right, PLAIN)
+    let shift = ui.Mods { shift: true }
+    let line = caret(d).h
+    let x = caret(d).x
+    let last: u64 = 0
+    let rows: u64 = 0
+    for _ in 0..12 {
+        let y = caret(d).y
+        hit(mut d, .Down, shift)
+        let (anchor, at) = d.app.file().doc.selection() ?? (0, 0)
+        assert anchor == 1 && at > last
+        last = at
+        rows += 1
+        if at >= d.app.file().doc.text.len() - 2 { break }
+        assert caret(d).y - y >= line - 1.0 && caret(d).y - y <= 2.0 * line + 1.0 && (caret(d).x - x).abs() < 6.0
+    }
+    // Several rows for each paragraph, one for the end.
+    assert rows >= 6 && rows <= 11
+    // And all the way back.
+    for _ in 0..rows { hit(mut d, .Up, shift) }
+    let (_, at) = d.app.file().doc.selection() ?? (0, 9)
+    assert at <= 2 && d.app.file().doc.focus() == .Some(0)
+}
+test "Option+Shift+Down takes the whole paragraph however many rows it is drawn in" {
+    let long = "word ".repeat(40).trim_end()
+    let d = open("${long}\n\nend")
+    click_block(mut d, 0)
+    hit(mut d, .Right, PLAIN)
+    let mods = ui.Mods { shift: true, opt: true }
+    hit(mut d, .Down, mods)
+    assert d.app.file().doc.selection() == .Some((1, long.len()))
+    hit(mut d, .Down, mods)
+    assert d.app.file().doc.selection() == .Some((1, long.len() + 5))
+    hit(mut d, .Up, mods)
+    hit(mut d, .Up, mods)
+    assert d.app.file().doc.selection() == .Some((1, 0))
+}
+test "Shift+Down stops on the first row of the next block even when that row is shorter" {
+    let d = open("${"i".repeat(60)}\n\n${"word ".repeat(12)}${"w".repeat(40)} ${"word ".repeat(12)}")
+    click_block(mut d, 0)
+    hit(mut d, .End, PLAIN)
+    let from = caret(d)
+    hit(mut d, .Down, ui.Mods { shift: true })
+    assert caret(d).y > from.y && caret(d).y - from.y <= 2.0 * from.h + 1.0 && caret(d).x > 0.7 * from.x
+}
+test "a selection from a blank line comes back to it" {
+    let d = open("one\n\ntwo")
+    click_block(mut d, 0)
+    hit(mut d, .End, PLAIN)
+    hit(mut d, .Enter, PLAIN)
+    let (start, _) = d.app.file().doc.selection() ?? (0, 0)
+    hit(mut d, .Down, ui.Mods { shift: true })
+    let (anchor, at) = d.app.file().doc.selection() ?? (0, 0)
+    assert anchor == start && at > start
+    hit(mut d, .Up, ui.Mods { shift: true })
+    assert d.app.file().doc.selection() == .Some((start, start))
+}
+test "Shift+Down and back up keep the column past short lines" {
+    let d = open("a line with some words\n\nab\n\nanother line with words")
+    click_block(mut d, 0)
+    for _ in 0..12 { hit(mut d, .Right, PLAIN) }
+    let from = d.app.file().doc.selection() ?? (0, 0)
+    let x = caret(d).x
+    for _ in 0..2 { hit(mut d, .Down, ui.Mods { shift: true }) }
+    assert (caret(d).x - x).abs() < 6.0
+    for _ in 0..2 { hit(mut d, .Up, ui.Mods { shift: true }) }
+    assert d.app.file().doc.selection() == .Some(from)
+}

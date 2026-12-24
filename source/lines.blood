@@ -73,3 +73,18 @@ pub fn is_only(text: str, set: str) -> bool {
 }
 
 pub fn is_one_of(b: u8, set: str) -> bool { std.bytes.find_byte_opt(set, b) is .Some(_) }
+
+/// The column of offset `at` in its line, in characters.
+pub fn column_at(text: str, at: u64) -> u64 { std.text.char_count(text[line_start(text, at)..at]) }
+
+/// The byte where column `col` of `line` starts, in characters: "ż" is one
+/// column but two bytes. The end of the line when it is shorter.
+pub fn column_offset(line: str, col: u64) -> u64 {
+    let at: u64 = 0
+    for _ in 0..col {
+        if at >= line.len() { break }
+        at += 1
+        while at < line.len() && !line.is_char_boundary(at) { at += 1 }
+    }
+    at
+}

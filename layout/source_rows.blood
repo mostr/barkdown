@@ -77,6 +77,16 @@ pub fn offset_at(rows: Vec<SourceRow>, x: f32, y: f32, serif: bool = false) -> u
     rows[k].offset_at_x(x, serif)
 }
 
+/// The offset drawn at `x` on row `k`. The end of a wrapped row is drawn at the
+/// start of the one below, so there it is the last place that is still on `k`.
+pub fn offset_on_row(rows: Vec<SourceRow>, k: u64, x: f32, serif: bool = false) -> u64 {
+    let r = rows[k]
+    let at = r.offset_at_x(x, serif)
+    if at < r.end || at == r.start || !is_soft_wrap(rows, k + 1) { return at }
+    let text = text_of(r.pieces)
+    r.start + ui.edit_step(text, 0, text.len(), text.len(), false, .Grapheme)
+}
+
 /// The offset drawn at `x` on this row, between two whole characters.
 pub fn SourceRow.offset_at_x(r: SourceRow, x: f32, serif: bool = false) -> u64 {
     let left = r.x
