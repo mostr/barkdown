@@ -158,6 +158,16 @@ test "cancelling a quit part-way keeps every file, also the ones already given u
         assert question(d) != "" && shown_text(d) == "one"
     }
 }
+test "a double click on Don't save answers only the question it was meant for" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let d = open("")
+        draft(mut d, "one")
+        draft(mut d, "two")
+        quit(mut d)
+        for _ in 0..2 { answer(mut d, "drop") }
+        assert !d.app.quit && shown_text(d) == "two" && question(d) != ""
+    }
+}
 test "text typed after giving a file up is asked about again" {
     provide { std.sys.MemFs, ui.desktop.Host.Memory } {
         let d = open("")

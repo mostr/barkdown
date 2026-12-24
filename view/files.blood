@@ -20,8 +20,6 @@ pub fn sidebar_id() -> ui.Id { ui.key("root").child("body").child("files") }
 /// The row of an open file in the sidebar.
 pub fn row_id(file: u64) -> ui.Id { sidebar_id().child("list").index(file) }
 
-pub fn tab_id(file: u64) -> ui.Id { ui.key("root").child("tabs").index(file) }
-
 /// What the sidebar leaves of a window `window_w` wide goes to the page.
 priv fn sidebar_width(app: vellum.state.App, window_w: f32) -> f32 {
     if app.has_sidebar() { std.num.clamp(window_w * 0.25, SIDEBAR_MIN, SIDEBAR_MAX) } else { 0.0 }
@@ -138,7 +136,10 @@ priv fn draw_leaving(app: vellum.state.App, leaving: vellum.state.Leaving, mut v
         v.text("what", ui.tokens.fit(text, cells, .Middle), v.style(ui.Style { color: .Some(paper(app.look.light)), font }))
         v.space()
         button("save", "Save…", Msg.SaveFirst, action, mut v)
-        button("drop", "Don't save", Msg.DropText, action, mut v)
+        // The next file's question comes up in the same place: the second half
+        // of a double click must not answer it.
+        v.text("drop", "Don't save", action)
+        v.on_input(|move ev| if ev.kind is .Down { clicks, .. } && clicks == 1 { .Send(Msg.DropText) } else { .Pass })
         button("cancel", "Cancel", Msg.StayOpen, action, mut v)
     }
 }

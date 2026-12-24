@@ -271,3 +271,35 @@ test "losing the window when the file cannot be written offers another place" {
         assert (std.sys.Fs.read_text("/vellum-quit-rescue.md") ?? "") == "rescued"
     }
 }
+test "a read-only file is not replaced, on a real disk" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs, ui.desktop.Host.Memory } {
+        let dir = std.r#test.TempDir.with_prefix("vellum")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let path = dir.join("a.md")?
+        let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .ReadWriteCreateNew, 292)?
+        defer std.sys.Fs.close_quiet(move fd)
+        std.sys.Fs.write_all(fd, std.bytes.of_str("theirs"))?
+        let m = vellum.state.App {}
+        vellum.app.open_all(mut m, [path.clone()])
+        edit(mut m, "mine ")
+        save(mut m)
+        assert read(path) == "theirs" && m.file().doc.file.dirty && m.status == "Could not save the file"
+        now(mut m, .Close)
+        assert m.leaving is .Some(_) && m.file().doc.text == "mine theirs"
+    }
+}
+test "saving through a link changes the file behind it, which is open just once" {
+    provide { std.sys.SystemEnv, std.sys.SystemFs, ui.desktop.Host.Memory } {
+        let dir = std.r#test.TempDir.with_prefix("vellum")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let (file, link) = (dir.join("a.md")?, dir.join("link.md")?)
+        std.sys.write_text(file, "one")?
+        std.sys.Fs.symlink(file, link)?
+        let m = vellum.state.App {}
+        vellum.app.open_all(mut m, [link.clone(), file.clone()])
+        assert m.files.len() == 1
+        edit(mut m, "my ")
+        save(mut m)
+        assert read(file) == "my one" && std.sys.Fs.lstat(link)?.kind is .Symlink
+    }
+}

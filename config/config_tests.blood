@@ -2,15 +2,19 @@
 namespace vellum.tests
 
 /// The shortcut of `name` in a config holding `text`.
-fn shortcut(text: str, name: str) -> str { vellum.config.parse(text).shortcut_text(name) }
+fn shortcut(text: str, name: str) -> str { keys_of(vellum.config.parse(text), name) }
+fn keys_of(c: vellum.config.Config, name: str) -> str {
+    for s in c.shortcuts { if s.name == name { return if s.keys is .Some(keys) { keys.text() } else { "none" } } }
+    "?"
+}
 fn problems(text: str) -> str { std.text.join(vellum.config.parse(text).problems, "; ") }
 
 test "without a config, or with an empty one, everything has its default" {
     provide { std.sys.MemFs } {
         for c in [vellum.config.load("/none/config"), vellum.config.parse(""), vellum.config.parse("# only a comment\n\n")] {
             assert !c.tabs && c.sidebar is .None && c.problems.is_empty()
-            assert c.shortcut_text("next_file") == "ctrl+tab" && c.shortcut_text("previous_file") == "ctrl+shift+tab"
-            assert c.shortcut_text("close_file") == "cmd+w"
+            assert keys_of(c, "next_file") == "ctrl+tab" && keys_of(c, "previous_file") == "ctrl+shift+tab"
+            assert keys_of(c, "close_file") == "cmd+w"
         }
     }
 }
@@ -18,8 +22,8 @@ test "a config sets what it names and leaves the rest" {
     let c = vellum.config.parse("tabs = on   # along the top\r\nsidebar=\"off\"\nnext_file = Cmd + Alt + Right\nclose_file = none\n")
     assert c.problems.is_empty()
     assert c.tabs && c.sidebar == .Some(false)
-    assert c.shortcut_text("next_file") == "cmd+opt+right" && c.shortcut_text("close_file") == "none"
-    assert c.shortcut_text("previous_file") == "ctrl+shift+tab"
+    assert keys_of(c, "next_file") == "cmd+opt+right" && keys_of(c, "close_file") == "none"
+    assert keys_of(c, "previous_file") == "ctrl+shift+tab"
 }
 test "every kind of key can be a shortcut" {
     for keys in ["cmd+plus", "cmd+#", "ctrl+=", "cmd+opt+left", "ctrl+pagedown", "f5", "cmd+shift+]", "opt+space", "ctrl+ż"] {
@@ -28,7 +32,7 @@ test "every kind of key can be a shortcut" {
 }
 test "a wrong line is named and skipped, the other lines count" {
     let c = vellum.config.parse("tabz = on\ntabs = maybe\nnonsense\nnext_file = hyper+x\nsidebar = on\n")
-    assert c.sidebar == .Some(true) && !c.tabs && c.shortcut_text("next_file") == "ctrl+tab"
+    assert c.sidebar == .Some(true) && !c.tabs && keys_of(c, "next_file") == "ctrl+tab"
     assert c.problems.len() == 4
     for (i, word) in [(0u64, "tabz"), (1, "maybe"), (2, "nonsense"), (3, "hyper")] {
         assert c.problems[i].contains("line ${i + 1}") && c.problems[i].contains(word)
@@ -42,17 +46,17 @@ test "a shortcut that would take a key away from typing or editing is refused" {
 }
 test "two commands on the same keys: the first keeps them, swapping works" {
     let c = vellum.config.parse("next_file = cmd+s")
-    assert c.shortcut_text("next_file") == "ctrl+tab" && c.shortcut_text("save") == "cmd+s" && c.problems.len() == 1
+    assert keys_of(c, "next_file") == "ctrl+tab" && keys_of(c, "save") == "cmd+s" && c.problems.len() == 1
     let swapped = vellum.config.parse("open_file = cmd+n\nnew_file = cmd+o")
-    assert swapped.problems.is_empty() && swapped.shortcut_text("open_file") == "cmd+n"
+    assert swapped.problems.is_empty() && keys_of(swapped, "open_file") == "cmd+n"
     let freed = vellum.config.parse("save = none\nnext_file = cmd+s")
-    assert freed.problems.is_empty() && freed.shortcut_text("next_file") == "cmd+s"
+    assert freed.problems.is_empty() && keys_of(freed, "next_file") == "cmd+s"
 }
 test "a config that is not text is reported and changes nothing" {
     provide { std.sys.MemFs } {
         std.sys.Fs.make_dir_all("/c")?
         std.sys.Fs.write("/c/config", [255u8, 254u8, 0u8])?
         let c = vellum.config.load("/c/config")
-        assert c.problems.len() == 1 && c.shortcut_text("next_file") == "ctrl+tab"
+        assert c.problems.len() == 1 && keys_of(c, "next_file") == "ctrl+tab"
     }
 }

@@ -19,7 +19,7 @@ A one-pane Markdown editor for macOS, written in Blood. Every block is rendered 
 ./vellum notes.md ideas.md "trips/plan.md"      # the first one is shown
 ```
 
-- A sidebar lists the open files once there is more than one. `●` marks unsaved edits, `!` a file that another program changed as well. Files with the same name show the folder that tells them apart. "3 files" in the footer, or Cmd+\\, hides and shows the list.
+- A sidebar lists the open files once there is more than one. `●` marks unsaved edits, `!` a file that another program changed as well. Files with the same name show the folder that tells them apart. "3 files" in the footer, or Cmd+\, hides and shows the list.
 - Ctrl+Tab and Ctrl+Shift+Tab go through the files in the order they are listed. A click on a name switches, its `×` closes it, and Cmd+W closes the file being shown. Cmd+Shift+W and the red button close the window.
 - Opening a file that is already open switches to it. Links to Markdown files open beside the file they are in.
 - Each file keeps its own text, selection, place on the page, undo, search and pictures.
@@ -44,7 +44,7 @@ zoom_reset = none          # no shortcut
 | `next_file`, `previous_file` | `ctrl+tab`, `ctrl+shift+tab` | |
 | `new_file`, `open_file`, `close_file` | `cmd+n`, `cmd+o`, `cmd+w` | |
 | `save`, `save_as` | `cmd+s`, `cmd+shift+s` | |
-| `toggle_sidebar` | `cmd+\\` | |
+| `toggle_sidebar` | `cmd+\` | |
 | `find` | `cmd+f` | |
 | `toggle_theme` | `cmd+shift+l` | |
 | `zoom_in`, `zoom_out`, `zoom_reset` | `cmd+=`, `cmd+-`, `cmd+0` | |

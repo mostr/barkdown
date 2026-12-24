@@ -56,12 +56,6 @@ priv fn default_shortcuts() -> Vec<Shortcut> {
     out
 }
 
-/// The shortcut of the command called `name`, as it is written in the file.
-pub fn Config.shortcut_text(c: Config, name: str) -> str {
-    let .Some(i) = c.shortcuts.find_index({ s => s.name == name }) else { return "" }
-    if c.shortcuts[i].keys is .Some(keys) { keys.text() } else { "none" }
-}
-
 priv const KEY_NAMES: [(str, ui.KeyIn); 15] = [
     ("tab", .Tab), ("enter", .Enter), ("escape", .Escape), ("space", .Space), ("backspace", .Backspace)
     ("delete", .Delete), ("home", .Home), ("end", .End), ("pageup", .PageUp), ("pagedown", .PageDown)

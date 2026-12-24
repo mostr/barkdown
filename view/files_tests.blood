@@ -13,6 +13,7 @@ fn listing(paths: Vec<str>, w: f32, config: str) -> Desk {
     app.switch_to(0)
     open_in(move app, w, 600.0)
 }
+fn tab_id(file: u64) -> ui.Id { ui.key("root").child("tabs").index(file) }
 fn body(d: Desk) -> ui.Rect { rect(d, vellum.view.sidebar_id()) }
 
 test "one file needs no list, a second one brings the sidebar" {
@@ -58,7 +59,7 @@ test "names of any length stay inside the sidebar, at any window width" {
             assert name.w > 0.0 && name.x + name.w <= side.x + side.w
             let close = rect(d, row.child("close"))
             assert close.x >= name.x + name.w - 0.5 && close.x + close.w <= side.x + side.w
-            let tab = rect(d, vellum.view.tab_id(f.id))
+            let tab = rect(d, tab_id(f.id))
             assert tab.x + tab.w <= w + 0.5
         }
         assert rect(d, vellum.view.column_id()).x >= side.w
@@ -66,9 +67,9 @@ test "names of any length stay inside the sidebar, at any window width" {
 }
 test "tabs along the top come from the config, name the files and switch" {
     let d = listing(["/a.md", "/b.md"], 900.0, "")
-    assert !is_drawn(d, vellum.view.tab_id(d.app.files[0].id))
+    assert !is_drawn(d, tab_id(d.app.files[0].id))
     let t = listing(["/a.md", "/b.md"], 900.0, "tabs = on\nsidebar = off")
-    let second = vellum.view.tab_id(t.app.files[1].id)
+    let second = tab_id(t.app.files[1].id)
     assert text_of(t, second.child("name")) == "b.md" && !is_drawn(t, vellum.view.sidebar_id())
     click(mut t, second)
     assert title(t) == "b.md"
@@ -87,7 +88,7 @@ test "with many files the active one is in sight, in the sidebar and in the tabs
         assert title(d) == "file ${k}.md"
         let row = rect(d, vellum.view.row_id(id))
         assert row.h > 0.0 && row.y >= side.y - 0.5 && row.y + row.h <= side.y + side.h + 0.5
-        let tab = rect(d, vellum.view.tab_id(id))
+        let tab = rect(d, tab_id(id))
         assert tab.w >= 60.0 && tab.x >= 0.0 && tab.x + tab.w <= 820.0
     }
 }
