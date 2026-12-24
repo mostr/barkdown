@@ -64,6 +64,7 @@ test "Enter on an empty item leaves the list" {
 test "Enter in a quote goes on with the quote, an empty line leaves it" {
     assert after("> a‸", .Enter) == "> a\n>\n> ‸"
     assert after("> a\n>\n> ‸", .Enter) == "> a\n\n‸"
+    assert after("> a\n>\n> > ‸", .Enter) == "> a\n>\n\n‸"
     assert after(">ż‸", .Enter) == ">ż\n>\n> ‸"
 }
 test "Tab nests list items and indents selected lines, Shift+Tab goes back" {

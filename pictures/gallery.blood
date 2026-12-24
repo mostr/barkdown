@@ -13,7 +13,7 @@ pub struct Picture {
 }
 
 /// The window has 256 picture slots.
-const MAX_PICTURES: u64 = 240
+priv const MAX_PICTURES: u64 = 240
 
 /// The size it takes on the page: its own, shrunk to the column.
 pub fn Picture.fit(p: Picture, max_w: f32, scale: f32) -> ui.Size {

@@ -15,7 +15,7 @@ priv fn enter(mut e: Editor) -> bool {
     let quote = vellum.source.quote_prefix(e.text, start, end)
     if !quote.is_empty() {
         let inner = vellum.source.quote_end(e.text, start, end)
-        if e.text[inner..end].trim().is_empty() { return end_quote(mut e, start, end) }
+        if e.text[inner..end].trim().is_empty() { return end_quote(mut e, start, end, quote.trim()) }
         // A new quoted paragraph: a bare `>` line, then the marker again.
         if vellum.source.list_mark(e.text, inner, end) is .None { return e.insert("\n${quote.trim()}\n${quote}") }
         return e.insert("\n")
@@ -49,11 +49,11 @@ priv fn next_marker(text: str, start: u64, mark: vellum.source.ListMark) -> str 
 
 /// Enter on an empty quote line leaves the quote, and takes the bare `>`
 /// paragraph break above it along.
-priv fn end_quote(mut e: Editor, start: u64, end: u64) -> bool {
+priv fn end_quote(mut e: Editor, start: u64, end: u64, marker: str) -> bool {
     let from = start
     if start > 0 {
         let above = vellum.source.line_start(e.text, start - 1)
-        if vellum.source.quote_end(e.text, above, start - 1) > above && vellum.source.is_only(e.text[above..start - 1], "> ") { from = above }
+        if e.text[above..start - 1].trim() == marker { from = above }
     }
     leave_blank(mut e, from, end)
 }

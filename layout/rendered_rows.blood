@@ -85,7 +85,7 @@ priv fn find_code_line(src: str, from: u64, drawn: str) -> u64 {
 }
 
 /// How much syntax may sit between two drawn words.
-const FAR: u64 = 48
+priv const FAR: u64 = 48
 
 /// The source span of piece `p`, looking from `from`. A piece the source spells
 /// differently (an entity) stays where the search began.

@@ -31,7 +31,7 @@ priv struct Turn {
     wanted: Vec<str> = []
 }
 
-pub fn run() -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, ui.desktop.Host } {
+priv fn run() -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, ui.desktop.Host } {
     let r = ui.app.Runner.open<ui.app.Main, vellum.view.Msg>()
     defer r.close()
     let app = vellum.state.App { doc: vellum.document.Document.new(WELCOME), home: std.sys.Env.var("HOME") ?? "" }

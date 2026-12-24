@@ -2,11 +2,11 @@
 /// its source in an editor.
 namespace vellum.view
 
-const BLOCK_GAP: f32 = 11.0
+priv const BLOCK_GAP: f32 = 11.0
 /// Extra space after a paragraph.
-const PARA_GAP: f32 = 8.0
-const TOP_PAD: f32 = 54.0
-const SIDE_PAD: f32 = 26.0
+priv const PARA_GAP: f32 = 8.0
+priv const TOP_PAD: f32 = 54.0
+priv const SIDE_PAD: f32 = 26.0
 
 pub fn scroll_id() -> ui.Id { ui.key("root").child("scroll") }
 

@@ -81,7 +81,7 @@ priv fn paint_row(r: vellum.layout.SourceRow, in_code: bool, look: vellum.state.
         let color = match p.ink {
             .Mark => faint(look.light)
             .Bullet => muted(look.light)
-            .Text | .Emoji => ink_for(p.style, false, look.light)
+            .Text | .Emoji => ink_for(p.style, false, look)
         }
         let shown = if p.ink is .Bullet { "•" } else { p.text }
         let _ = v.paint_text(shown, ui.PaintText { at, color, font: font_for(p.style, look.plex, r.size) })

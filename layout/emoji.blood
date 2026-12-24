@@ -3,7 +3,7 @@ namespace vellum.layout
 
 /// Scalars shown in colour on their own (Unicode Emoji_Presentation), as
 /// first/last pairs.
-const COLOR_RANGES: [u32; 130] = [
+priv const COLOR_RANGES: [u32; 130] = [
     0x231A, 0x231B, 0x23E9, 0x23EC, 0x23F0, 0x23F0, 0x23F3, 0x23F3, 0x25FD, 0x25FE
     0x2614, 0x2615, 0x2648, 0x2653, 0x267F, 0x267F, 0x2693, 0x2693, 0x26A1, 0x26A1
     0x26AA, 0x26AB, 0x26BD, 0x26BE, 0x26C4, 0x26C5, 0x26CE, 0x26CE, 0x26D4, 0x26D4
@@ -30,7 +30,7 @@ priv fn is_emoji(cluster: str) -> bool {
     if cluster.contains("\u{FE0E}") { return false }
     if cluster.contains("\u{FE0F}") || cluster.contains("\u{20E3}") { return true }
     // Two regional letters make a flag; one alone is a letter.
-    if first >= 0x1F1E6u32 && first <= 0x1F1FFu32 { return cluster.len() > n }
+    if first >= 0x1F1E6 && first <= 0x1F1FF { return cluster.len() > n }
     for i in 0..COLOR_RANGES.len() / 2 {
         if first >= COLOR_RANGES[2 * i] && first <= COLOR_RANGES[2 * i + 1] { return true }
     }

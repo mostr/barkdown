@@ -71,7 +71,7 @@ priv fn row_key_reply(layout: EditorLayout, key: ui.KeyIn, mods: ui.Mods) -> ui.
 
 /// Events on a rendered block: a click puts the caret there, Cmd+click follows
 /// a link.
-fn rendered_reply(block: u64, src: str, rows: Vec<vellum.layout.RenderedRow>, hover: str, move ev: ui.InputEvent) -> ui.Reply<Msg> {
+pub fn rendered_reply(block: u64, src: str, rows: Vec<vellum.layout.RenderedRow>, hover: str, move ev: ui.InputEvent) -> ui.Reply<Msg> {
     match ev.kind {
         .Down { .. } => {
             if ev.mods.cmd && vellum.layout.link_at_point(rows, ev.x, ev.y) is .Some(target) { return .Send(Msg.FollowLink { target }) }

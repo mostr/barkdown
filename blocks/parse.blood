@@ -7,7 +7,7 @@ namespace vellum.blocks
 pub fn parse_blocks(src: str) -> Vec<Block> {
     let out: Vec<Block> = []
     let head = front_matter_end(src)
-    if head > 0u64 { out.push(Block { start: 0u64, end: head, node: .Raw { text: src[0..head].clone() } }) }
+    if head > 0 { out.push(Block { start: 0, end: head, node: .Raw { text: src[0..head].clone() } }) }
     let at = head
     md.parse_events(src[head..], .Gfm, |batch, mut inlines| {
         let part = blocks_from_batch(batch, mut inlines)
@@ -17,17 +17,17 @@ pub fn parse_blocks(src: str) -> Vec<Block> {
             out.push(Block { start: head + b.start, end: head + b.end, ..b })
         }
     })
-    push_hidden(mut out, src, at, src.len)
+    push_hidden(mut out, src, at, src.len())
     out
 }
 
 /// Adds a raw block for the source in `from..to` unless it is all blank.
-fn push_hidden(mut out: Vec<Block>, src: str, from: u64, to: u64) {
+priv fn push_hidden(mut out: Vec<Block>, src: str, from: u64, to: u64) {
     if from >= to { return }
     let a = from
     let b = to
-    while a < b && std.text.is_ascii_space(src.byte(a)) { a += 1u64 }
-    while b > a && std.text.is_ascii_space(src.byte(b - 1u64)) { b -= 1u64 }
+    while a < b && std.text.is_ascii_space(src.byte(a)) { a += 1 }
+    while b > a && std.text.is_ascii_space(src.byte(b - 1)) { b -= 1 }
     if a == b { return }
     a = vellum.source.line_start(src, a)
     if a < from { a = from }
@@ -36,17 +36,17 @@ fn push_hidden(mut out: Vec<Block>, src: str, from: u64, to: u64) {
 
 /// End of a YAML front matter block at the top of `src`, 0 without one. The
 /// first line inside must be a `key:`, so two plain rules stay rules.
-fn front_matter_end(src: str) -> u64 {
-    if !src.starts_with("---\n") { return 0u64 }
+priv fn front_matter_end(src: str) -> u64 {
+    if !src.starts_with("---\n") { return 0 }
     let at: u64 = 4
-    while at < src.len {
+    while at < src.len() {
         let end = vellum.source.line_end(src, at)
         let line = src[at..end]
-        if line == "---" { return if at == 4u64 { 0u64 } else { end } }
-        if line.trim().len == 0u64 || (at == 4u64 && !line.contains(":")) { return 0u64 }
-        at = end + 1u64
+        if line == "---" { return if at == 4 { 0 } else { end } }
+        if line.trim().len() == 0 || (at == 4 && !line.contains(":")) { return 0 }
+        at = end + 1
     }
-    0u64
+    0
 }
 
 /// Flips the `n`-th task box of `src`, counting from zero. The parser says
@@ -54,14 +54,14 @@ fn front_matter_end(src: str) -> u64 {
 pub fn toggle_task(src: str, n: u64) -> str {
     let items: Vec<u64> = []
     md.parse_events(src, .Gfm, |batch, mut _inlines| {
-        for i in 0..batch.events.len {
+        for i in 0..batch.events.len() {
             if batch.events[i] is .Item { task, .. } && !(task is .None) { items.push(batch.sources[i].start) }
         }
     })
     if n >= items.len() { return src.clone() }
-    let at = src.find_from("[", items[n]) ?? src.len
-    if at + 1u64 >= src.len { return src.clone() }
-    "${src[0..at + 1u64]}${if src.byte(at + 1u64) == ' ' { "x" } else { " " }}${src[at + 2u64..]}"
+    let at = src.find_from("[", items[n]) ?? src.len()
+    if at + 1 >= src.len() { return src.clone() }
+    "${src[0..at + 1]}${if src.byte(at + 1) == ' ' { "x" } else { " " }}${src[at + 2..]}"
 }
 
 @derive(Copy)
@@ -78,22 +78,22 @@ struct Frame {
     task: Task = .None
 }
 
-fn pop_frame(mut stack: Vec<Frame>) -> Option<Frame> {
-    if stack.len() == 0u64 { return .None }
+priv fn pop_frame(mut stack: Vec<Frame>) -> Option<Frame> {
+    if stack.len() == 0 { return .None }
     .Some(stack.pop() ?? Frame { kind: .Quote })
 }
 
 /// Pops the top frame. Nested frames fold their node into the new top; a frame
 /// popped at depth zero returns its node for the caller to finish as a block.
-fn close_frame(mut stack: Vec<Frame>) -> Option<Node> {
+priv fn close_frame(mut stack: Vec<Frame>) -> Option<Node> {
     let .Some(frame) = pop_frame(mut stack) else { return .None }
     let node = match frame.kind {
         .Quote => Node.Quote { children: frame.children }
         .List => Node.List { ordered: frame.ordered, start: frame.first, items: frame.items, tight: frame.tight }
         .Item => Node.Para { runs: [], tight: true }
     }
-    if stack.len() > 0u64 {
-        let n = stack.len() - 1u64
+    if stack.len() > 0 {
+        let n = stack.len() - 1
         stack[n].children.push(node)
         .None
     } else {
@@ -101,14 +101,14 @@ fn close_frame(mut stack: Vec<Frame>) -> Option<Node> {
     }
 }
 
-fn close_item(mut stack: Vec<Frame>) {
-    if stack.len() < 2u64 { return }
+priv fn close_item(mut stack: Vec<Frame>) {
+    if stack.len() < 2 { return }
     let .Some(item) = pop_frame(mut stack) else { return }
-    let list_at = stack.len() - 1u64
+    let list_at = stack.len() - 1
     stack[list_at].items.push(Item { task: item.task, children: item.children })
 }
 
-fn task_of(task: md.TaskState) -> Task {
+priv fn task_of(task: md.TaskState) -> Task {
     match task {
         .None => Task.None
         .Unchecked => Task.Unchecked
@@ -116,18 +116,18 @@ fn task_of(task: md.TaskState) -> Task {
     }
 }
 
-fn blocks_from_batch(batch: md.Batch, mut inlines: md.Inlines) -> Vec<Block> {
+priv fn blocks_from_batch(batch: md.Batch, mut inlines: md.Inlines) -> Vec<Block> {
     let out: Vec<Block> = []
     let stack: Vec<Frame> = []
     let top_start: u64 = 0
     let last_end: u64 = 0
-    for i in 0..batch.events.len {
+    for i in 0..batch.events.len() {
         last_end = batch.sources[i].end
         let depth_before = stack.len()
         match batch.events[i] {
             .Quote { count } => {
-                if count > 0u64 {
-                    if depth_before == 0u64 { top_start = batch.sources[i].start }
+                if count > 0 {
+                    if depth_before == 0 { top_start = batch.sources[i].start }
                     for _ in 0..count { stack.push(Frame { kind: .Quote }) }
                 }
             }
@@ -146,8 +146,8 @@ fn blocks_from_batch(batch: md.Batch, mut inlines: md.Inlines) -> Vec<Block> {
             }
             .Item { kind, position, task } => {
                 if position is .First { fit } {
-                    if depth_before == 0u64 { top_start = batch.sources[i].start }
-                    let first = match kind { .Ordered { start } => start, .Bullet => 1u64 }
+                    if depth_before == 0 { top_start = batch.sources[i].start }
+                    let first = match kind { .Ordered { start } => start, .Bullet => 1 }
                     let frame = Frame { kind: .List, ordered: kind is .Ordered { .. }, first, tight: fit is .Tight }
                     stack.push(frame)
                 }
@@ -157,7 +157,7 @@ fn blocks_from_batch(batch: md.Batch, mut inlines: md.Inlines) -> Vec<Block> {
             .EndList { count, .. } => {
                 let closed: Option<Node> = .None
                 for _ in 0..count {
-                    if stack.len() > 0u64 && stack[stack.len() - 1u64].kind is .Item {
+                    if stack.len() > 0 && stack[stack.len() - 1].kind is .Item {
                         close_item(mut stack)
                     }
                     match close_frame(mut stack) {
@@ -197,7 +197,7 @@ fn blocks_from_batch(batch: md.Batch, mut inlines: md.Inlines) -> Vec<Block> {
         }
     }
     // Containers left open at EOF close at the last event's source end.
-    while stack.len() > 0u64 {
+    while stack.len() > 0 {
         match close_frame(mut stack) {
             .Some(node) => out.push(Block { start: top_start, end: last_end, node })
             .None => ()
@@ -206,9 +206,9 @@ fn blocks_from_batch(batch: md.Batch, mut inlines: md.Inlines) -> Vec<Block> {
     out
 }
 
-fn push_leaf(mut stack: Vec<Frame>, mut out: Vec<Block>, move node: Node, span: md.Span) {
-    if stack.len() > 0u64 {
-        let n = stack.len() - 1u64
+priv fn push_leaf(mut stack: Vec<Frame>, mut out: Vec<Block>, move node: Node, span: md.Span) {
+    if stack.len() > 0 {
+        let n = stack.len() - 1
         stack[n].children.push(node)
     } else {
         out.push(Block { start: span.start, end: span.end, node })

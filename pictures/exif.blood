@@ -2,28 +2,28 @@
 namespace vellum.pictures
 
 /// `im` turned the way its EXIF orientation (1-8) says to look at it.
-pub fn upright(im: image.Image, turn: u32) -> image.Image {
-    if turn < 2u32 || turn > 8u32 { return im.clone() }
+priv fn upright(im: image.Image, turn: u32) -> image.Image {
+    if turn < 2 || turn > 8 { return im.clone() }
     let w = im.w.to_u64()
     let h = im.h.to_u64()
-    let flat = turn >= 5u32
+    let flat = turn >= 5
     let nw = if flat { h } else { w }
     let nh = if flat { w } else { h }
     let out: Vec<u8> = []
-    out.reserve(nw * nh * 4u64)
+    out.reserve(nw * nh * 4)
     for y in 0..nh {
         for x in 0..nw {
             let (sx, sy) = match turn {
-                2u32 => (w - 1u64 - x, y)
-                3u32 => (w - 1u64 - x, h - 1u64 - y)
-                4u32 => (x, h - 1u64 - y)
-                5u32 => (y, x)
-                6u32 => (y, h - 1u64 - x)
-                7u32 => (w - 1u64 - y, h - 1u64 - x)
-                _ => (w - 1u64 - y, x)
+                2 => (w - 1 - x, y)
+                3 => (w - 1 - x, h - 1 - y)
+                4 => (x, h - 1 - y)
+                5 => (y, x)
+                6 => (y, h - 1 - x)
+                7 => (w - 1 - y, h - 1 - x)
+                _ => (w - 1 - y, x)
             }
-            let at = (sy * w + sx) * 4u64
-            for k in 0u64..4u64 { out.push(im.pixels[at + k]) }
+            let at = (sy * w + sx) * 4
+            for k in 0..4 { out.push(im.pixels[at + k]) }
         }
     }
     image.Image { w: nw.to_u32(), h: nh.to_u32(), pixels: out }
@@ -31,43 +31,43 @@ pub fn upright(im: image.Image, turn: u32) -> image.Image {
 
 /// The EXIF orientation of a JPEG (1 when it has none). Phones store photos
 /// sideways and note the turn here.
-pub fn exif_turn(b: [u8]) -> u32 {
-    if b.len < 4u64 || b[0] != 0xFFu8 || b[1] != 0xD8u8 { return 1u32 }
+priv fn exif_turn(b: [u8]) -> u32 {
+    if b.len() < 4 || b[0] != 0xFF || b[1] != 0xD8 { return 1 }
     let at: u64 = 2
-    while at + 4u64 <= b.len && b[at] == 0xFFu8 {
-        let size = num16(b, at + 2u64, true)
+    while at + 4 <= b.len() && b[at] == 0xFF {
+        let size = num16(b, at + 2, true)
         // The picture data starts here: no more headers.
-        if b[at + 1u64] == 0xDAu8 || size < 2u64 { return 1u32 }
-        if b[at + 1u64] == 0xE1u8 && at + 18u64 <= b.len && b[at + 4u64] == 'E' && b[at + 5u64] == 'x' && b[at + 6u64] == 'i' && b[at + 7u64] == 'f' {
-            return tiff_turn(b, at + 10u64)
+        if b[at + 1] == 0xDA || size < 2 { return 1 }
+        if b[at + 1] == 0xE1 && at + 18 <= b.len() && b[at + 4] == 'E' && b[at + 5] == 'x' && b[at + 6] == 'i' && b[at + 7] == 'f' {
+            return tiff_turn(b, at + 10)
         }
-        at += 2u64 + size
+        at += 2 + size
     }
-    1u32
+    1
 }
 
 /// Looks tag 0x0112 up in the first directory of the TIFF block at `t`.
-fn tiff_turn(b: [u8], t: u64) -> u32 {
+priv fn tiff_turn(b: [u8], t: u64) -> u32 {
     let big = b[t] == 'M'
-    let off = if big { num16(b, t + 4u64, true) * 65536u64 + num16(b, t + 6u64, true) }
-        else { num16(b, t + 6u64, false) * 65536u64 + num16(b, t + 4u64, false) }
+    let off = if big { num16(b, t + 4, true) * 65536 + num16(b, t + 6, true) }
+        else { num16(b, t + 6, false) * 65536 + num16(b, t + 4, false) }
     let dir = t + off
     let count = num16(b, dir, big)
     for i in 0..count {
-        let e = dir + 2u64 + i * 12u64
-        if e + 12u64 > b.len { return 1u32 }
-        if num16(b, e, big) == 0x0112u64 {
-            let v = num16(b, e + 8u64, big)
-            return if v >= 1u64 && v <= 8u64 { v.to_u32() } else { 1u32 }
+        let e = dir + 2 + i * 12
+        if e + 12 > b.len() { return 1 }
+        if num16(b, e, big) == 0x0112 {
+            let v = num16(b, e + 8, big)
+            return if v >= 1 && v <= 8 { v.to_u32() } else { 1 }
         }
     }
-    1u32
+    1
 }
 
 /// Two bytes as a number, 0 past the end.
-fn num16(b: [u8], at: u64, big: bool) -> u64 {
-    if at + 2u64 > b.len { return 0u64 }
+priv fn num16(b: [u8], at: u64, big: bool) -> u64 {
+    if at + 2 > b.len() { return 0 }
     let x = b[at].to_u64()
-    let y = b[at + 1u64].to_u64()
-    if big { x * 256u64 + y } else { y * 256u64 + x }
+    let y = b[at + 1].to_u64()
+    if big { x * 256 + y } else { y * 256 + x }
 }

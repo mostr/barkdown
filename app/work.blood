@@ -1,7 +1,7 @@
 /// Work queued by messages that needs the disk, a dialog or another app.
 namespace vellum.app
 
-const UNSAVED: str = "Unsaved changes - save first"
+priv const UNSAVED: str = "Unsaved changes - save first"
 
 /// Does one piece of queued work. Clipboard work needs the window and is done
 /// by the loop.
@@ -71,7 +71,7 @@ priv fn save_as(mut app: vellum.state.App) needs { std.sys.Fs, ui.desktop.Host }
         .None => "Untitled.md"
     }
     let picked = try { ui.desktop.save_file(ui.desktop.SaveFileOptions { default_name: .Some(suggested) })? } catch {
-        _ => {
+        ui.desktop.Error.Unsupported | ui.desktop.Error.InvalidInput { .. } | ui.desktop.Error.InvalidUrl { .. } | ui.desktop.Error.Failed { .. } => {
             app.status = "Save dialog failed"
             Option<str>.None
         }
@@ -86,7 +86,7 @@ priv fn save_as(mut app: vellum.state.App) needs { std.sys.Fs, ui.desktop.Host }
 
 priv fn ask_open(mut app: vellum.state.App) -> Option<str> needs { ui.desktop.Host } {
     let picked = try { ui.desktop.open_files(ui.desktop.OpenFileOptions {})? } catch {
-        _ => {
+        ui.desktop.Error.Unsupported | ui.desktop.Error.InvalidInput { .. } | ui.desktop.Error.InvalidUrl { .. } | ui.desktop.Error.Failed { .. } => {
             app.status = "Open dialog failed"
             Option<Vec<str>>.None
         }
@@ -120,14 +120,14 @@ priv fn open_outside(url: str) -> bool needs { ui.desktop.Host } {
     try {
         ui.desktop.open_url(url)?
         true
-    } catch { _ => false }
+    } catch { ui.desktop.Error.Unsupported | ui.desktop.Error.InvalidInput { .. } | ui.desktop.Error.InvalidUrl { .. } | ui.desktop.Error.Failed { .. } => false }
 }
 
 priv fn show_in_finder(path: str) -> bool needs { ui.desktop.Host } {
     try {
         ui.desktop.reveal_file(path)?
         true
-    } catch { _ => false }
+    } catch { ui.desktop.Error.Unsupported | ui.desktop.Error.InvalidInput { .. } | ui.desktop.Error.InvalidUrl { .. } | ui.desktop.Error.Failed { .. } => false }
 }
 
 /// The linked file takes this window, so this document must be safe first.

@@ -77,7 +77,7 @@ priv fn move_line(mut e: Editor, down: bool, extend: bool) {
     let to = vellum.source.line_offset(e.text, if down { ix + 1 } else { ix - 1 })
     let end = vellum.source.line_end(e.text, to)
     while to < end && col > 0 {
-        to = e.text.floor_char_boundary(to + 1)
+        to += 1
         while to < end && !e.text.is_char_boundary(to) { to += 1 }
         col -= 1
     }

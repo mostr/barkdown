@@ -2,8 +2,8 @@
 /// so a click finds the same text again.
 namespace vellum.view
 
-const CODE_PAD_X: f32 = 10.0
-const CODE_PAD_Y: f32 = 8.0
+priv const CODE_PAD_X: f32 = 10.0
+priv const CODE_PAD_Y: f32 = 8.0
 priv const QUOTE_PAD_X: f32 = 14.0
 priv const QUOTE_PAD_Y: f32 = 2.0
 /// Space between a list marker and its text.
@@ -145,12 +145,12 @@ priv fn render_line(line: Vec<vellum.layout.Piece>, box: ui.Rect, size: f32, qui
     let x = box.x
     for piece in line {
         if piece.style.code { fill(ui.Rect.new(x, box.y + 2.0, piece.w, box.h - 4.0), code_bg(look.light), mut v) }
-        if piece.style.strike { fill(ui.Rect.new(x, box.y + box.h / 2.0, piece.w, 1.0), ink_for(piece.style, quiet, look.light), mut v) }
+        if piece.style.strike { fill(ui.Rect.new(x, box.y + box.h / 2.0, piece.w, 1.0), ink_for(piece.style, quiet, look), mut v) }
         x += piece.w
     }
     if box.x > 0.0 { v.spacer("sh", .Fixed(box.x), .Fixed(box.h)) }
     for i in 0..line.len() {
-        let style = v.style(ui.Style { color: .Some(ink_for(line[i].style, quiet, look.light)), font: font_for(line[i].style, look.plex, size) })
+        let style = v.style(ui.Style { color: .Some(ink_for(line[i].style, quiet, look)), font: font_for(line[i].style, look.plex, size) })
         // Exactly the measured width: what a click is mapped with.
         v.row_ix(i, ui.Box { w: .Fixed(line[i].w), h: .Hug }) { mut v => render_piece(line[i], box.h, style, mut v) }
     }

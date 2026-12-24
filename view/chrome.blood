@@ -12,7 +12,7 @@ priv const FOOTER_FIXED: f32 = 345.0
 priv const MIN_CELLS: u64 = 6
 
 /// What is open: the file's name, then its folder.
-fn draw_title(app: vellum.state.App, mut v: ui.View<Msg>) {
+priv fn draw_title(app: vellum.state.App, mut v: ui.View<Msg>) {
     let (file, folder) = match app.doc.file.path {
         .Some(p) => (vellum.paths.basename(p), vellum.paths.short_folder(p, app.home))
         .None => ("Untitled", "not saved to a file")
@@ -30,7 +30,7 @@ fn draw_title(app: vellum.state.App, mut v: ui.View<Msg>) {
     }
 }
 
-fn draw_footer(app: vellum.state.App, mut v: ui.View<Msg>) {
+priv fn draw_footer(app: vellum.state.App, mut v: ui.View<Msg>) {
     let light = app.look.light
     let font = bar_font(app.look, STATUS_PT)
     v.row("footer", ui.Box { w: .Fill, h: .Hug, gap: 4.0, align: .Center, pad: ui.Insets.xy(SIDE_PAD - 10.0, 6.0) }) { mut v =>
@@ -61,7 +61,7 @@ fn draw_footer(app: vellum.state.App, mut v: ui.View<Msg>) {
 }
 
 /// The file changed elsewhere and this document has edits too.
-fn draw_conflict(look: vellum.state.Look, mut v: ui.View<Msg>) {
+priv fn draw_conflict(look: vellum.state.Look, mut v: ui.View<Msg>) {
     v.row("conflict", bar_box(look, mut v)) { mut v =>
         let action = action_style(look, mut v)
         v.text("what", "Another program changed this file.", v.style(ui.Style { color: .Some(paper(look.light)), font: bar_font(look, STATUS_PT) }))
@@ -74,7 +74,7 @@ fn draw_conflict(look: vellum.state.Look, mut v: ui.View<Msg>) {
 /// The find field's id, for keyboard focus.
 pub fn find_id() -> ui.Id { ui.key("root").child("find").child("q") }
 
-fn draw_find(look: vellum.state.Look, f: vellum.document.Find, mut v: ui.View<Msg>) {
+priv fn draw_find(look: vellum.state.Look, f: vellum.document.Find, mut v: ui.View<Msg>) {
     v.row("find", bar_box(look, mut v)) { mut v =>
         let ink = if f.query.is_empty() { faint(look.light) } else { paper(look.light) }
         let field = v.style(ui.Style { color: .Some(ink), font: bar_font(look, vellum.layout.BODY_PT) })

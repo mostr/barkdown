@@ -14,6 +14,7 @@ test "arrows, words, line ends" {
 }
 test "Up and Down keep the column in characters" {
     assert after("żółw‸ x\nabcdef", .Down) == "żółw x\nabcd‸ef"
+    assert after("abc‸\n日本語x", .Down) == "abc\n日本語‸x"
     assert after("ab\nabcd‸", .Up) == "ab‸\nabcd"
 }
 test "arrows go on into the neighbour block" {

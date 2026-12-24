@@ -60,6 +60,7 @@ priv fn prose_stretches(text: str, from: u64, to: u64, mut out: Vec<(u64, u64)>)
 
 /// Follows code inside a list or quote, line by line: the parser gives such
 /// nested blocks no source positions.
+@derive(Copy)
 priv struct NestedCode {
     /// The open fence's character and length (0 without one).
     fence: u8 = 0
