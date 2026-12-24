@@ -12,4 +12,12 @@ Package {
         Dep { name: "md", source: .Blood },
         Dep { name: "image", source: .Blood },
     ]
+    ffi: Ffi {
+        symbols: ["vellum_*"]
+        macos: Link {
+            c_sources: ["app/title_bar_mac.m"]
+            c_flags: ["-std=c23", "-fobjc-arc", "-Wall", "-Wextra"]
+            frameworks: ["AppKit"]
+        }
+    }
 }

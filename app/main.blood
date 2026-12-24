@@ -12,8 +12,13 @@ Click into this line to see its Markdown; leave it and it settles back. Save wit
 /// How often to look whether another program changed the file.
 priv const LOOK_EVERY_NS: u64 = 1_000_000_000
 
+/// What `ui` has no call for, see `title_bar_mac.m`.
+extern service TitleBar {
+    fn act_on_double_click() = "vellum_title_bar_double_click"
+}
+
 pub fn main() -> u8 {
-    provide { std.sys.SystemEnv, std.sys.SystemFs, ui.WindowHost, ui.desktop.DesktopSys } {
+    provide { TitleBar, std.sys.SystemEnv, std.sys.SystemFs, ui.WindowHost, ui.desktop.DesktopSys } {
         provide { ui.desktop.Host.Live } { run() }
     }
 }
@@ -34,7 +39,7 @@ struct Turn {
     wanted: Vec<str> = []
 }
 
-priv fn run() -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, ui.desktop.Host } {
+priv fn run() -> u8 needs { TitleBar, ui.WindowHost, std.sys.Fs, std.sys.Env, ui.desktop.Host } {
     let r = ui.app.Runner.open<ui.app.Main, vellum.view.Msg>()
     defer r.close()
     // Notice what other programs do while nobody touches the window.
@@ -52,7 +57,11 @@ priv fn run() -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, ui.desktop.H
     while !r.should_exit() {
         whole = false
         show_window(mut r, app)
-        if !t.has_fonts { t.has_fonts = load_fonts(mut r, mut app) }
+        if !t.has_fonts {
+            t.has_fonts = load_fonts(mut r, mut app)
+            // The window exists from here on.
+            if t.has_fonts { TitleBar.act_on_double_click() }
+        }
         let quit = pump(mut r, mut app, mut t)
         if !quit { finish_turn(mut r, mut app, mut t) }
         whole = true
