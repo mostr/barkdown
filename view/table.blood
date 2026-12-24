@@ -20,6 +20,7 @@ fn Pen.render_table(mut p: Pen, rows: Vec<Vec<Vec<barkdown.blocks.Run>>>, aligns
                 let x = at.x
                 for ci in 0..widths.len() {
                     v.col_ix(ci, ui.Box { w: .Fixed(widths[ci]), pad: ui.Insets { left: cell_left(ci), top: CELL_PAD_Y, right: CELL_PAD_X, bottom: CELL_PAD_Y, specified: true } }) { mut v =>
+                        let from = p.rows.len()
                         if ci < rows[ri].len() && !rows[ri][ci].is_empty() {
                             let spot = Spot { x: x + cell_left(ci), y: y + CELL_PAD_Y, width: widths[ci] - cell_left(ci) - CELL_PAD_X, align: aligns.get(ci) ?? .None, ..at }
                             // The header row is bold.
@@ -27,7 +28,9 @@ fn Pen.render_table(mut p: Pen, rows: Vec<Vec<Vec<barkdown.blocks.Run>>>, aligns
                             tallest = std.num.max(tallest, p.render_runs(runs, barkdown.layout.BODY_PT * look.scale, spot, mut v))
                         } else {
                             v.spacer("e", .Fill, .Fixed(line_h))
+                            p.rows.push(barkdown.layout.RenderedRow { x: x + cell_left(ci), y: y + CELL_PAD_Y, w: widths[ci] - cell_left(ci) - CELL_PAD_X, h: line_h, is_void: true })
                         }
+                        if ci > 0 { p.rows[from].follows = .Cell }
                     }
                     x += widths[ci]
                 }

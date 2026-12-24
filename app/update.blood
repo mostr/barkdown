@@ -4,16 +4,14 @@ namespace barkdown.app
 priv const ZOOM_STEP: f32 = 0.15
 
 pub fn on(mut app: barkdown.state.App, move msg: barkdown.view.Msg, mut cmds: ui.Cmds<barkdown.view.Msg>) {
+    // A clicked button or task has the keyboard now; copying needs it on the page.
+    if app.look.reading && msg is .ToggleTask { .. } | .ToggleSidebar | .ToggleTheme | .ToggleFont | .CycleMeasure | .ZoomIn | .ZoomOut | .ZoomReset { app.files[app.active].scroll.wait_for_focus() }
     if app.look.reading && !is_for_window(msg) && !is_for_reading(msg) {
         if msg is .Typed { .. } { app.status = reading_hint(app) }
-        // A press on the page takes the keyboard from the find box.
-        if msg is .Focus { .. } | .FocusEnd {
-            app.files[app.active].in_find = false
-            app.files[app.active].scroll.wait_for_focus()
+        if !(msg is .ReplaceOpen) {
+            if on_reading(mut app.files[app.active], move msg) is .Some(work) { app.queue(move work) }
+            return
         }
-        // What was found stays marked until Escape; the caret keeps its place.
-        if msg is .Blur { app.files[app.active].doc.unselect() }
-        if !(msg is .ReplaceOpen) { return }
         app.set_reading(false)
     }
     if !is_for_window(msg) {
@@ -36,7 +34,12 @@ pub fn on(mut app: barkdown.state.App, move msg: barkdown.view.Msg, mut cmds: ui
         .SwitcherQuery { text } => app.search_files(text)
         .SwitcherStep { down } => app.step_switcher(down)
         .SwitcherGo { at } => app.go_to_hit(at)
-        .FollowLink { target } => app.queue(.FollowLink(move target))
+        .FollowLink { target } => {
+            // The press that did it is over.
+            app.files[app.active].dragging = false
+            app.files[app.active].pressed = .None
+            app.queue(.FollowLink(move target))
+        }
         .Hover { target } => app.hover = move target
         .Save => app.queue(.Save)
         .SaveAs => app.queue(.SaveAs)
@@ -79,10 +82,44 @@ priv fn is_for_window(msg: barkdown.view.Msg) -> bool {
         | .DismissProblem | .ToggleReading | .ToggleTheme | .ToggleFont | .CycleMeasure | .ZoomIn | .ZoomOut | .ZoomReset
 }
 
+/// Messages about a page that is only read. The text stays as it is.
+priv fn on_reading(mut f: barkdown.state.OpenFile, move msg: barkdown.view.Msg) -> Option<barkdown.state.Work> {
+    f.pressed = .None
+    // A press on the page takes the keyboard from the find box.
+    if msg is .ReadFrom { .. } | .ReadTo { .. } | .ReadWord { .. } | .ReadBlock { .. } | .FocusEnd { f.in_find = false }
+    match move msg {
+        .ReadFrom { at, x, y } => {
+            f.doc.point_at(at)
+            f.dragging = true
+            f.pressed = .Some((x, y))
+        }
+        .ReadTo { at, x, y } => {
+            let anchor = (f.doc.selection() ?? (at, at)).0
+            if at == anchor { f.doc.point_at(at) } else { f.doc.select_to(at) }
+            f.dragging = true
+            f.scroll.drag = .Some((x, y))
+        }
+        .ReadWord { at } => {
+            f.doc.point_at(at)
+            if f.doc.editor is .Some(e) { f.doc.select_word(e.sel.caret) }
+        }
+        .ReadBlock { at } => {
+            f.doc.point_at(at)
+            f.doc.select_block()
+        }
+        .ReadAll => f.doc.select_all()
+        // Escape, or a press below the text.
+        .Blur | .FocusEnd => f.doc.unselect()
+        .DragEnd => f.dragging = false
+        .CopyText { text } => return .Some(.WriteClipboard(move text))
+        _ => ()
+    }
+    .None
+}
+
 /// Messages about the page that leave its text and caret alone, but for ticking
 /// a task.
 priv fn is_for_reading(msg: barkdown.view.Msg) -> bool {
-    if msg is .Key { key, mods } { return ui.edit_key(key, mods) is .Copy }
     msg is .Travel { .. } | .ToggleTask { .. } | .FindOpen | .FindQuery { .. } | .FindNext | .FindPrev | .FindClose
 }
 

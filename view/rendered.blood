@@ -165,7 +165,7 @@ fn Pen.render_runs(mut p: Pen, runs: Vec<barkdown.blocks.Run>, size: f32, at: Sp
         v.row_ix(i, ui.Box { h: .Fixed(h), align: if h > text_h { .End } else { .Start } }) { mut v =>
             render_line(lines[i], ui.Rect.new(inset, h - text_h, at.width, text_h), size, at.quiet, look, mut v)
         }
-        p.rows.push(barkdown.layout.RenderedRow { x: at.x, y, w: at.width, h, inset, pieces: lines[i].clone(), serif: is_serif(look) })
+        p.rows.push(barkdown.layout.RenderedRow { x: at.x, y, w: at.width, h, inset, pieces: lines[i].clone(), serif: is_serif(look), follows: if i == 0 { .Line } else { .Space } })
         y += h
     }
     y - at.y
@@ -249,7 +249,7 @@ priv fn Pen.render_rows(mut p: Pen, rows: Vec<barkdown.layout.SourceRow>, ink: u
                 v.text("t", if r.pieces.is_empty() { " " } else { barkdown.layout.text_of(r.pieces) }, style)
             }
         }
-        p.rows.push(barkdown.layout.RenderedRow { x: at.x, y: at.y + r.y, w: at.width, h: r.h, pieces: r.pieces.clone(), breaks: !barkdown.layout.is_soft_wrap(rows, i) })
+        p.rows.push(barkdown.layout.RenderedRow { x: at.x, y: at.y + r.y, w: at.width, h: r.h, pieces: r.pieces.clone(), breaks: !barkdown.layout.is_soft_wrap(rows, i), follows: if barkdown.layout.is_soft_wrap(rows, i) { .Direct } else { .Line } })
         end = r.y + r.h
     }
     end

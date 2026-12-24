@@ -150,3 +150,155 @@ test "what is marked can be copied" {
     hit(mut d, .Char { ch: 'c' }, CMD)
     assert d.app.work.any({ job => job.work is .WriteClipboard(_) })
 }
+
+fn press_at(mut d: Desk, x: f32, y: f32) { send(mut d, ui.Input.Down { x, y }) }
+fn release_at(mut d: Desk, x: f32, y: f32) { send(mut d, ui.Input.Up { x, y }) }
+/// Drags from the left edge of the first `from` to the right edge of the first `to`.
+fn drag(mut d: Desk, from: str, to: str) {
+    let (a, b) = (word_rect(d, from), word_rect(d, to))
+    press_at(mut d, a.x + 1.0, a.y + a.h / 2.0)
+    let (x, y) = (b.x + b.w + 1.0, b.y + b.h / 2.0)
+    send(mut d, ui.Input.Move { x: (a.x + x) / 2.0, y: (a.y + y) / 2.0 })
+    send(mut d, ui.Input.Move { x, y })
+    release_at(mut d, x, y)
+}
+/// What Cmd+C puts on the clipboard.
+fn copied(mut d: Desk) -> str {
+    d.app.work = []
+    hit(mut d, .Char { ch: 'c' }, CMD)
+    for job in d.app.work { if job.work is .WriteClipboard(text) { return text.clone() } }
+    "nothing"
+}
+test "text is selected with the mouse and copied as it is drawn, without Markdown" {
+    let d = reading(PAGE)
+    drag(mut d, "Some", "bold")
+    assert copied(mut d) == "Some bold" && !is_editing(d) && d.app.file().doc.text == PAGE
+    assert is_drawn(d, barkdown.view.mark_id(1, 0)) && !d.app.file().dragging
+    drag(mut d, "bold", "link")
+    assert copied(mut d) == "bold and a link"
+    // Backwards too.
+    let (a, b) = (word_rect(d, "here."), word_rect(d, "and"))
+    press_at(mut d, a.x + a.w + 2.0, a.y + 5.0)
+    send(mut d, ui.Input.Move { x: b.x + 0.5, y: b.y + 5.0 })
+    release_at(mut d, b.x + 0.5, b.y + 5.0)
+    assert copied(mut d) == "and a link here."
+    // A click takes the selection away, no link was opened by the drags.
+    let t = word_rect(d, "Title")
+    press_at(mut d, t.x + 2.0, t.y + 5.0)
+    release_at(mut d, t.x + 2.0, t.y + 5.0)
+    assert copied(mut d) == "nothing" && !d.app.work.any({ job => job.work is .FollowLink(_) })
+}
+test "a drag goes on through headings, lists, code and tables" {
+    let d = reading("# Top\n\npara *one*  \nbroken\n\n- first\n- second `x`\n\n```\nif a\n\n  b c\n```\n\n| k | v |\n|---|---|\n| 1 | 2 |\n\nend")
+    drag(mut d, "Top", "end")
+    assert copied(mut d) == "Top\n\npara one\nbroken\n\nfirst\nsecond x\n\nif a\n\n  b c\n\nk\tv\n1\t2\n\nend"
+    drag(mut d, "second", "1")
+    assert copied(mut d) == "second x\n\nif a\n\n  b c\n\nk\tv\n1"
+}
+test "wrapped lines are copied as one, wherever they broke" {
+    let text = "word ".repeat(60).trim_end()
+    let d = reading("${text}\n\n```\n${"abcdefghi ".repeat(20).trim_end()}\n```")
+    let first = rect(d, barkdown.view.block_id(0))
+    let last = rect(d, barkdown.view.block_id(1))
+    press_at(mut d, first.x + 1.0, first.y + 5.0)
+    send(mut d, ui.Input.Move { x: last.x + last.w - 2.0, y: last.y + last.h + 200.0 })
+    release_at(mut d, last.x + last.w - 2.0, last.y + last.h + 200.0)
+    assert copied(mut d) == "${text}\n\n${"abcdefghi ".repeat(20).trim_end()}"
+}
+test "double-click takes a word, triple-click the block, Shift+click up to there, Cmd+A all" {
+    let d = reading(PAGE)
+    let w = word_rect(d, "bold")
+    for _ in 0..2 {
+        press_at(mut d, w.x + 8.0, w.y + 8.0)
+        release_at(mut d, w.x + 8.0, w.y + 8.0)
+    }
+    assert copied(mut d) == "bold"
+    press_at(mut d, w.x + 8.0, w.y + 8.0)
+    release_at(mut d, w.x + 8.0, w.y + 8.0)
+    assert copied(mut d) == "Some bold and a link here."
+    hit(mut d, .Char { ch: 'a' }, CMD)
+    assert copied(mut d) == "Title\n\nSome bold and a link here.\n\ntask\n\ncode\n\nlast" && d.app.file().doc.text == PAGE
+}
+test "after a click while reading, editing goes on there; an empty code block stays as it is" {
+    let text = "one\n\ntwo words\n\n```\n```\n\nlast"
+    let d = reading(text)
+    let w = word_rect(d, "words")
+    press_at(mut d, w.x + 1.0, w.y + 8.0)
+    release_at(mut d, w.x + 1.0, w.y + 8.0)
+    hit(mut d, .Char { ch: 'e' }, CMD)
+    assert d.app.file().doc.selection() == .Some((9, 9))
+    hit(mut d, .Char { ch: 'e' }, CMD)
+    drag(mut d, "one", "last")
+    let code = rect(d, barkdown.view.block_id(2))
+    press_at(mut d, code.x + 20.0, code.y + 10.0)
+    release_at(mut d, code.x + 20.0, code.y + 10.0)
+    assert d.app.file().doc.text == text && !d.app.file().doc.file.dirty
+}
+test "an empty code block clicked while reading can be typed into afterwards" {
+    let d = reading("one\n\n```\n```\n\nlast")
+    let code = rect(d, barkdown.view.block_id(1))
+    press_at(mut d, code.x + 20.0, code.y + 10.0)
+    release_at(mut d, code.x + 20.0, code.y + 10.0)
+    hit(mut d, .Char { ch: 'e' }, CMD)
+    say(mut d, "x")
+    assert d.app.file().doc.text == "one\n\n```\nx\n```\n\nlast"
+}
+test "a link opens when the hand shakes a little, not after a drag" {
+    for (dx, back, opens) in [(2.0f32, false, true), (0.0, false, true), (60.0, true, false), (30.0, false, false)] {
+        let d = reading("go [docs](https://e.com) now")
+        let l = word_rect(d, "docs")
+        let (x, y) = (l.x + 3.0, l.y + 8.0)
+        press_at(mut d, x, y)
+        send(mut d, ui.Input.Move { x: x + dx, y })
+        if back { send(mut d, ui.Input.Move { x, y }) }
+        release_at(mut d, if back { x } else { x + dx }, y)
+        assert d.app.work.any({ job => job.work is .FollowLink(_) }) == opens
+    }
+}
+test "empty table cells keep their column when copied" {
+    let d = reading("| a | b |\n|---|---|\n|  | x |\n| y |  |")
+    hit(mut d, .Char { ch: 'a' }, CMD)
+    assert copied(mut d) == "a\tb\n\tx\ny\t"
+}
+test "after a button or a task the keyboard is back on the page" {
+    let d = reading(PAGE)
+    drag(mut d, "Some", "bold")
+    for key in ["theme", "zoom_in", "measure"] {
+        let r = rect(d, ui.key("root").child("footer").child(key))
+        press_at(mut d, r.x + 6.0, r.y + 8.0)
+        release_at(mut d, r.x + 6.0, r.y + 8.0)
+        assert copied(mut d) == "Some bold"
+    }
+    let r = word_rect(d, "task")
+    press_at(mut d, r.x - 14.0, r.y + r.h / 2.0)
+    release_at(mut d, r.x - 14.0, r.y + r.h / 2.0)
+    assert d.app.file().doc.text.contains("[x]") && copied(mut d) == "Some bold"
+}
+test "a drag past the edge scrolls on while it is held there, one along the last line does not" {
+    let d = reading("line of words\n\n".repeat(60))
+    let page = barkdown.view.scroll_id()
+    let view = rect(d, page)
+    press_at(mut d, view.x + 60.0, view.y + view.h - 12.0)
+    for k in 0..6u64 { send(mut d, ui.Input.Move { x: view.x + 70.0 + 4.0 * k.to_f32(), y: view.y + view.h - 6.0 }) }
+    assert d.w.scroll_of(page) < 1.0
+    send(mut d, ui.Input.Move { x: view.x + 90.0, y: view.y + view.h + 10.0 })
+    let (_, first) = d.app.file().doc.selection() ?? (0, 0)
+    for _ in 0..20 { settle(mut d) }
+    let (_, later) = d.app.file().doc.selection() ?? (0, 0)
+    assert d.w.scroll_of(page) > 40.0 && later > first
+    release_at(mut d, view.x + 90.0, view.y + view.h + 10.0)
+    let at = d.w.scroll_of(page)
+    for _ in 0..5 { settle(mut d) }
+    assert (d.w.scroll_of(page) - at).abs() < 1.0 && !d.app.is_scroll_pending()
+}
+test "a drag may start and end in the margins, a link is only clicked on its words" {
+    let d = reading("[one](https://e.com) two\n\nthree")
+    let (a, b) = (word_rect(d, "one"), word_rect(d, "three"))
+    press_at(mut d, a.x - 30.0, a.y + 5.0)
+    send(mut d, ui.Input.Move { x: b.x + 500.0, y: b.y + 5.0 })
+    release_at(mut d, b.x + 500.0, b.y + 5.0)
+    assert copied(mut d) == "one two\n\nthree"
+    press_at(mut d, a.x - 30.0, a.y + 5.0)
+    release_at(mut d, a.x - 30.0, a.y + 5.0)
+    assert !d.app.work.any({ job => job.work is .FollowLink(_) })
+}

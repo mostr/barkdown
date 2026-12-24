@@ -97,6 +97,7 @@ pub fn App.set_reading(mut app: App, reading: bool) {
     for f in mut app.files {
         f.dragging = false
         f.doc.compose("", 0)
+        if !reading { f.doc.make_typable() }
         // There is nothing to replace while reading.
         if reading && std.mem.replace(mut f.find, .None) is .Some(find) { f.find = .Some(barkdown.document.Find { replacing: false, in_with: false, ..find }) }
     }
@@ -150,6 +151,9 @@ pub struct Scroll {
     pub check_end: bool = false
     /// Move the page itself, whatever the caret does.
     pub travel: Option<Travel> = .None
+    /// The pointer of a drag that selects while reading. Past the edge of the
+    /// page it scrolls, for as long as it is held there.
+    pub drag: Option<(f32, f32)> = .None
     /// Turns left to hand the keyboard to the block with the caret.
     pub focus_turns: u64 = 0
 }
@@ -165,7 +169,7 @@ pub enum Stretch { Line, Page, All }
 pub fn App.is_scroll_pending(app: App) -> bool { app.reveal || app.file().scroll.is_pending() }
 
 pub fn Scroll.is_pending(s: Scroll) -> bool {
-    s.to_caret || s.check_end || s.focus_turns > 0 || s.travel is .Some(_)
+    s.to_caret || s.check_end || s.focus_turns > 0 || s.travel is .Some(_) || s.drag is .Some(_)
 }
 
 /// The keyboard should go to the block with the caret once that is drawn.

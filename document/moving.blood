@@ -84,6 +84,22 @@ pub fn Document.is_between(d: Document, at: u64) -> bool {
     ix + 1 < d.blocks.len() && at > content_end(d, ix)
 }
 
+/// Puts the caret at document offset `at` for looking only. Unlike `enter` it
+/// never touches the text; before any typing comes `make_typable`.
+pub fn Document.point_at(mut d: Document, at: u64) {
+    if d.blocks.is_empty() { return }
+    let ix = block_at(d, at)
+    let (a, b) = edit_range(d, ix)
+    d.editor = .Some(editor_on(d, ix, std.num.clamp(at, a, b) - a))
+    d.history.streak = .None
+}
+
+/// Gives an empty code block that the caret is in a line to type on: without one
+/// the text would run into its closing fence.
+pub fn Document.make_typable(mut d: Document) {
+    if d.editor is .Some(e) && e.is_code() && e.text.is_empty() { place(mut d, e.start) }
+}
+
 /// Selects nothing any more; the caret stays.
 pub fn Document.unselect(mut d: Document) { on_editor(mut d) { mut e => e.set_caret(e.sel.caret, false) } }
 

@@ -49,6 +49,7 @@ pub fn after_input(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.A
         let clear = if w.rect_of(barkdown.view.find_box()) is .Some(box) { box.y + box.h - view.y } else { 0.0 }
         show_caret(mut w, mut app, ui.Rect.new(view.x, view.y + clear, view.w, view.h - clear))
     }
+    if asked.drag is .Some((x, y)) && app.file().dragging { follow_drag(mut w, mut app, x, y, view, column) }
     if asked.travel is .Some(way) {
         let line = barkdown.layout.LINE_H * app.look.scale
         let step = match way.by {
@@ -62,13 +63,31 @@ pub fn after_input(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.A
     }
 }
 
+/// How far one turn scrolls at most while a drag is held past the edge.
+priv const DRAG_STEP: f32 = 14.0
+
+/// Scrolls towards a drag that is past the edge of the page, faster the further
+/// out it is, and has it select on from there. That asks for the next turn.
+priv fn follow_drag(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.App, x: f32, y: f32, view: ui.Rect, column: ui.Rect) {
+    let out = if y > view.y + view.h { y - view.y - view.h } else { std.num.min(y - view.y, 0.0) }
+    // What is left of the text that way.
+    let left = if out > 0.0 { std.num.max(column.y + column.h - view.y - view.h, 0.0) } else { std.num.min(column.y - view.y, 0.0) }
+    let step = std.num.clamp(out / 3.0, -DRAG_STEP, DRAG_STEP)
+    if out > 0.0 { step = std.num.min(step, left) } else { step = std.num.max(step, left) }
+    if step.abs() < 0.1 { return }
+    let page = barkdown.view.scroll_id()
+    scroll_by(mut w, mut app, view, step)
+    scroll_to(mut w, page, w.scroll_of(page))
+    w.input_with(mut app, ui.Input.Move { x, y }, barkdown.view.draw, on_cmd)
+}
+
 /// Waits for what should have the keyboard to be drawn, a few turns at most, and
 /// hands it over.
 priv fn retry_focus(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.App, view: ui.Rect) {
     if app.file().scroll.focus_turns == 0 { return }
     app.files[app.active].scroll.focus_turns -= 1
     let f = app.file()
-    let id = if app.switcher is .Some(_) { barkdown.view.switcher_field() } else if f.in_find && f.find is .Some(find) { barkdown.view.find_field(find) } else if f.doc.focus() is .Some(block) { barkdown.view.block_id(block) } else { ui.Id.none() }
+    let id = if app.look.reading && app.switcher is .None && !(f.in_find && f.find is .Some(_)) { barkdown.view.column_id() } else if app.switcher is .Some(_) { barkdown.view.switcher_field() } else if f.in_find && f.find is .Some(find) { barkdown.view.find_field(find) } else if f.doc.focus() is .Some(block) { barkdown.view.block_id(block) } else { ui.Id.none() }
     let settled = w.focused() == id
     if settled || !id.is_none() && w.control(id) is .Some(_) {
         app.files[app.active].scroll.focus_turns = 0

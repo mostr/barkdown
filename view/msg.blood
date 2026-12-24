@@ -46,6 +46,15 @@ pub enum Msg {
     SelectTo { at: u64, goal_x: f32 }
     /// Footer toggle: narrow, wide, full column.
     CycleMeasure
+    /// Selecting while reading, all in document offsets: a press, a drag, a
+    /// word, a block, everything. `x` and `y` are where the pointer is, for the
+    /// press in the column, for the drag in the window.
+    ReadFrom { at: u64, x: f32, y: f32 }
+    ReadTo { at: u64, x: f32, y: f32 }
+    ReadWord { at: u64 }
+    ReadBlock { at: u64 }
+    ReadAll
+    CopyText { text: str }
     /// Moves the page, not the caret.
     Travel { by: barkdown.state.Stretch, down: bool }
     /// Find bar.

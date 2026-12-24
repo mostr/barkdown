@@ -54,6 +54,11 @@ priv fn link(light: bool) -> ui.Color {
     if light { ui.Color.srgb(62, 99, 155, 1.0) } else { ui.Color.srgb(120, 152, 200, 1.0) }
 }
 
+/// Laid over text selected while reading.
+priv fn select_tint(light: bool) -> ui.Color {
+    if light { ui.Color.srgb(70, 90, 130, 0.16) } else { ui.Color.srgb(170, 190, 230, 0.09) }
+}
+
 /// Laid over what was found while reading.
 priv fn mark_tint(light: bool) -> ui.Color {
     if light { ui.Color.srgb(255, 200, 0, 0.18) } else { ui.Color.srgb(255, 200, 60, 0.07) }

@@ -1,0 +1,109 @@
+/// Reading mode: selecting on the finished page, and showing what is selected.
+/// The selection is the document's own, in source offsets, so that a search uses
+/// it as well and editing goes on from there.
+namespace barkdown.view
+
+/// A hand is never quite still: a press that moves less than this is a click.
+priv const SHAKE: f32 = 4.0
+
+/// Block `ix` as drawn, `top` below the upper end of the column.
+priv struct PageBlock {
+    ix: u64
+    top: f32
+    rows: Vec<barkdown.layout.RenderedRow>
+}
+
+/// Box `k` of what is marked in block `ix`.
+pub fn mark_id(ix: u64, k: u64) -> ui.Id { block_id(ix).child("marked").child("marks").index(k).child("m") }
+
+/// Events on the column, whose text starts `margin` from its left.
+priv fn reading_reply(app: barkdown.state.App, pages: Vec<PageBlock>, margin: f32, move ev: ui.InputEvent) -> ui.Reply<Msg> {
+    let doc = app.file().doc
+    let left = ev.x - margin
+    if pages.is_empty() { return .Pass }
+    let k = pages.find_index({ p => p.top > ev.y }) ?? pages.len()
+    let page = pages[std.num.max(k, 1) - 1]
+    let link = barkdown.layout.link_at_point(page.rows, left, ev.y - page.top)
+    match ev.kind {
+        .Down { button, clicks } => {
+            // Else the page behind would take it for a press beside the text.
+            if !(button is .Left) { return .Take }
+            let at = offset_in(doc, page, left, ev.y)
+            if ev.mods.shift { return .Send(Msg.ReadTo { at, x: ev.rect.x + ev.x, y: ev.rect.y + ev.y }) }
+            if clicks == 2 { return .Send(Msg.ReadWord { at }) }
+            .Send(if clicks > 2 { Msg.ReadBlock { at } } else { Msg.ReadFrom { at, x: ev.x, y: ev.y } })
+        }
+        .Move if app.file().dragging => {
+            if app.file().pressed is .Some((x, y)) && (ev.x - x).abs() < SHAKE && (ev.y - y).abs() < SHAKE { return .Take }
+            .Send(Msg.ReadTo { at: offset_in(doc, page, left, ev.y), x: ev.rect.x + ev.x, y: ev.rect.y + ev.y })
+        }
+        .Move => hover_reply(app.hover, link)
+        .Leave => hover_reply(app.hover, .None)
+        // A press that never moved is a click.
+        .Up { .. } => {
+            if app.file().pressed is .Some(_) && link is .Some(target) { return .Send(Msg.FollowLink { target: target.clone() }) }
+            .Send(Msg.DragEnd)
+        }
+        .Cancel => .Send(Msg.DragEnd)
+        // Text gets a word on why nothing happens.
+        .Text { text } => .Send(Msg.Typed { text: text.clone() })
+        .Key { key, .. } => match ui.edit_key(key, ev.mods) {
+            .Copy if has_selection(doc) => .Send(Msg.CopyText { text: selected_text(doc, pages) })
+            .SelectAll => .Send(Msg.ReadAll)
+            _ => .Pass
+        }
+        _ => .Pass
+    }
+}
+
+priv fn has_selection(doc: barkdown.document.Document) -> bool { if doc.selection() is .Some((a, b)) { a != b } else { false } }
+
+/// The document offset of what is drawn at a point of the column.
+priv fn offset_in(doc: barkdown.document.Document, page: PageBlock, x: f32, y: f32) -> u64 {
+    doc.source_start(page.ix) + barkdown.layout.source_at_point(doc.block_source(page.ix), page.rows, x, y - page.top)
+}
+
+/// The selected part of block `ix` within its source; `.None` without any.
+priv fn selected_in(doc: barkdown.document.Document, ix: u64) -> Option<(u64, u64)> {
+    let .Some((anchor, caret)) = doc.selection() else { return .None }
+    let (lo, hi) = (std.num.min(anchor, caret), std.num.max(anchor, caret))
+    if lo == hi || lo >= doc.blocks[ix].end || hi <= doc.blocks[ix].start { return .None }
+    let start = doc.source_start(ix)
+    .Some((std.num.max(lo, start) - start, std.num.max(hi, start) - start))
+}
+
+/// What is selected, as it is drawn; blocks are a blank line apart.
+priv fn selected_text(doc: barkdown.document.Document, pages: Vec<PageBlock>) -> str {
+    let parts: Vec<str> = []
+    for page in pages {
+        let .Some((lo, hi)) = selected_in(doc, page.ix) else { continue }
+        let text = barkdown.layout.drawn_text(doc.block_source(page.ix), page.rows, lo, hi)
+        if !text.is_empty() { parts.push(text) }
+    }
+    std.text.join(parts, "\n\n")
+}
+
+/// Whether block `ix` has something to mark.
+priv fn is_marked(app: barkdown.state.App, ix: u64) -> bool {
+    if !app.look.reading || selected_in(app.file().doc, ix) is .None { return false }
+    // Not the match of an earlier search, while this one finds nothing.
+    if app.file().find is .Some(find) { find.has_match() || !find.is_showing(app.file().doc) } else { true }
+}
+
+/// Over the text, so see-through: where its rows are is known only once drawn.
+/// A match gets an outline, a selection the usual shade.
+priv fn draw_marks(app: barkdown.state.App, ix: u64, rows: Vec<barkdown.layout.RenderedRow>, mut v: ui.View<Msg>) {
+    let doc = app.file().doc
+    let light = app.look.light
+    let .Some((lo, hi)) = selected_in(doc, ix) else { return }
+    let is_match = if app.file().find is .Some(find) { find.is_showing(doc) } else { false }
+    let style = v.style(if is_match { ui.Style { bg: .Some(mark_tint(light)), border: .Some(mark_edge(light)), border_w: 1.0, radius: 4.0 } } else { ui.Style { bg: .Some(select_tint(light)) } })
+    let boxes = barkdown.layout.marked(doc.block_source(ix), rows, lo, hi, is_match)
+    v.stack("marks", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+        for k in 0..boxes.len() {
+            // The outline stands a little off the letters.
+            let b = if is_match { ui.Rect.new(boxes[k].x - 2.0, boxes[k].y + 1.0, boxes[k].w + 4.0, boxes[k].h - 2.0) } else { boxes[k] }
+            v.col_ix(k, ui.Box { w: .Hug, h: .Hug, pad: top_left(b.x, b.y) }) { mut v => v.rect("m", ui.Box { w: .Fixed(b.w), h: .Fixed(b.h), style }) }
+        }
+    }
+}

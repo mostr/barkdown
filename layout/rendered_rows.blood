@@ -14,8 +14,24 @@ pub struct RenderedRow {
     pub pieces: Vec<Piece> = []
     /// Code rows: this one starts a new source line (not a soft wrap).
     pub breaks: bool = false
+    pub follows: Follows = .Line
+    /// An empty table cell: there for copying, nothing to click on.
+    pub is_void: bool = false
     /// Its text is in the serif, whose letters differ in width.
     pub serif: bool = false
+}
+
+/// How a row goes on from the one above.
+@derive(Copy, Eq, Show)
+pub enum Follows {
+    /// A line of its own: a new paragraph, item, table row or line of code.
+    Line
+    /// The next cell of the table row.
+    Cell
+    /// The same text, a space being left out where it wrapped.
+    Space
+    /// The same line of code, which keeps its spaces.
+    Direct
 }
 
 /// The link target drawn at a point.
@@ -53,9 +69,10 @@ pub fn source_at_point(src: str, rows: Vec<RenderedRow>, x: f32, y: f32) -> u64 
     at
 }
 
-/// Where the source `lo..hi` is drawn: one box for each stretch of a row. What
-/// is not drawn, like the address of a link, is where the word before it is.
-pub fn marked(src: str, rows: Vec<RenderedRow>, lo: u64, hi: u64) -> Vec<ui.Rect> {
+/// Where the source `lo..hi` is drawn: one box for each stretch of a row. With
+/// `or_near`, what is not drawn, like the address of a link, is where the word
+/// before it is.
+pub fn marked(src: str, rows: Vec<RenderedRow>, lo: u64, hi: u64, or_near: bool = false) -> Vec<ui.Rect> {
     let out: Vec<ui.Rect> = []
     let nearest: Option<ui.Rect> = .None
     let spans = source_spans(src, rows, rows.len())
@@ -78,7 +95,46 @@ pub fn marked(src: str, rows: Vec<RenderedRow>, lo: u64, hi: u64) -> Vec<ui.Rect
         }
         if to > from { out.push(ui.Rect.new(from, r.y, to - from, r.h)) }
     }
-    if out.is_empty() && nearest is .Some(word) { out.push(word) }
+    if or_near && out.is_empty() && nearest is .Some(word) { out.push(word) }
+    out
+}
+
+/// The source `lo..hi` as it is drawn: without Markdown, wrapped lines in one,
+/// the cells of a table apart by tabs.
+pub fn drawn_text(src: str, rows: Vec<RenderedRow>, lo: u64, hi: u64) -> str {
+    let out = ""
+    let spans = source_spans(src, rows, rows.len())
+    // Where in the source the last row taken ended.
+    let above: Option<u64> = .None
+    for i in 0..rows.len() {
+        let line = ""
+        let first: Option<u64> = .None
+        let last = spans[i].start
+        for k in 0..rows[i].pieces.len() {
+            let p = rows[i].pieces[k]
+            let (a, b) = spans[i].pieces[k]
+            let taken = if a == b { a >= lo && a < hi } else { a < hi && b > lo }
+            if !taken || !p.picture.is_none() { continue }
+            let whole = b - a != p.text.len()
+            line.push(if whole { p.text } else { p.text[std.num.max(lo, a) - a..std.num.min(hi, b) - a] })
+            if first is .None { first = .Some(a) }
+            last = b
+        }
+        // An empty cell or line of code has nothing to take but itself.
+        let is_empty_line = (rows[i].is_void || rows[i].pieces.is_empty() && rows[i].breaks) && spans[i].start >= lo && spans[i].start < hi
+        if first is .None && !is_empty_line { continue }
+        if above is .Some(end) {
+            let between = src[std.num.min(end, src.len())..std.num.clamp(first ?? end, end, src.len())]
+            out.push(match rows[i].follows {
+                .Direct => ""
+                .Space => if between.contains("  \n") || between.contains("\\\n") { "\n" } else { " " }
+                .Line => "\n"
+                .Cell => "\t"
+            })
+        }
+        out.push(line)
+        above = .Some(last)
+    }
     out
 }
 
@@ -116,6 +172,7 @@ priv fn nearest(rows: Vec<RenderedRow>, x: f32, y: f32) -> u64 {
     let best = std.f32.MAX
     for i in 0..rows.len() {
         let r = rows[i]
+        if r.is_void { continue }
         let dy: f32 = if y < r.y { r.y - y } else if y >= r.y + r.h { y - r.y - r.h + 0.5 } else { 0.0 }
         let dx: f32 = if x < r.x { r.x - x } else if x > r.x + r.w { x - r.x - r.w } else { 0.0 }
         let far = dy * 10000.0 + dx

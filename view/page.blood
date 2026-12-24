@@ -19,9 +19,6 @@ priv fn page_number(f: barkdown.state.OpenFile) -> u64 { f.id * 3 + if f.find is
 /// Block `ix`, edited or rendered: both forms share the id.
 pub fn block_id(ix: u64) -> ui.Id { column_id().index(ix) }
 
-/// Box `k` of what is marked in block `ix` while reading.
-pub fn mark_id(ix: u64, k: u64) -> ui.Id { block_id(ix).child("marked").child("marks").index(k).child("m") }
-
 /// The node around the focused editor.
 pub fn editor_id(e: barkdown.editor.Editor) -> ui.Id { if e.is_gap() { column_id().child("gap") } else { block_id(e.block) } }
 
@@ -41,8 +38,15 @@ pub fn draw(app: barkdown.state.App, mut v: ui.View<Msg>) {
         v.row("body", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             if side > 0.0 { draw_sidebar(app, side, mut v) }
             v.stack("page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-                v.scroll("scroll", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy((page_w - width) / 2.0, 0.0) }) { mut v =>
-                    v.col("blocks", ui.Box { w: .Fixed(width), h: .Hug, pad: ui.Insets { left: 0.0, top: TOP_PAD + find_room(app.file()), right: 0.0, bottom: TOP_PAD, specified: true } }) { mut v => draw_blocks(app, width, mut v) }
+                let pages: Vec<PageBlock> = []
+                let margin = (page_w - width) / 2.0
+                // While reading, the margins belong to the column: a drag often
+                // starts a little beside the text.
+                let (w, side) = if app.look.reading { (page_w, margin) } else { (width, 0.0f32) }
+                v.scroll("scroll", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(if app.look.reading { 0.0 } else { margin }, 0.0) }) { mut v =>
+                    v.col("blocks", ui.Box { w: .Fixed(w), h: .Hug, pad: ui.Insets { left: side, top: TOP_PAD + find_room(app.file()), right: side, bottom: TOP_PAD, specified: true } }) { mut v => pages = draw_blocks(app, width, TOP_PAD + find_room(app.file()), mut v) }
+                    // A drag may go on into any block.
+                    if app.look.reading { v.on_input(|move ev| reading_reply(app, pages, margin, move ev)) }
                     // The empty space under the text: clicking it starts a new line.
                     v.col("tail", ui.Box { w: .Fill, h: .Fixed(v.vp().h * 0.6) }) { mut v => v.col_ix(page_number(app.file()), ui.Box { w: .Fill, h: .Fill }) { mut v => v.spacer("pad", .Fill, .Fill) } }
                     v.on_input(|move ev| if ev.kind is .Down { .. } { .Send(Msg.FocusEnd) } else { .Pass })
@@ -108,26 +112,36 @@ priv fn command_msg(app: barkdown.state.App, command: barkdown.config.Command) -
     }
 }
 
-priv fn draw_blocks(app: barkdown.state.App, width: f32, mut v: ui.View<Msg>) {
+/// Draws every block. Answers where each is in the column, the first one `top`
+/// from its upper end, while reading.
+priv fn draw_blocks(app: barkdown.state.App, width: f32, top: f32, mut v: ui.View<Msg>) -> Vec<PageBlock> {
+    let pages: Vec<PageBlock> = []
+    let y = top
     let i: u64 = 0
     while i < app.file().doc.blocks.len() {
         if !app.look.reading && app.file().doc.editor is .Some(e) && e.block == i {
             // The gap is the space after its block, which itself renders.
-            if e.is_gap() { draw_rendered(app, i, width, mut v) }
+            if e.is_gap() { let _ = draw_rendered(app, i, width, mut v) }
             draw_edited(app, e, width, mut v)
             // A selection across blocks draws as one editor over all of them.
             i = e.last_block() + 1
         } else {
-            draw_rendered(app, i, width, mut v)
+            let (rows, h) = draw_rendered(app, i, width, mut v)
+            if app.look.reading { pages.push(PageBlock { ix: i, top: y, rows: move rows }) }
+            y += h
             i += 1
         }
     }
-    if !app.file().doc.blocks.is_empty() { return }
-    if !app.look.reading && app.file().doc.editor is .Some(e) { return draw_edited(app, e, width, mut v) }
+    if !app.file().doc.blocks.is_empty() { return pages }
+    if !app.look.reading && app.file().doc.editor is .Some(e) {
+        draw_edited(app, e, width, mut v)
+        return pages
+    }
     v.col_ix(0, ui.Box { w: .Fill, h: .Fixed(64.0) }) { mut v =>
         v.text("hint", if app.look.reading { "Nothing to read yet" } else { "Start writing…" }, v.style(ui.Style { color: .Some(faint(app.look.light)) }))
     }
     v.on_input(|move ev| if ev.kind is .Down { .. } { .Send(Msg.Focus { block: 0, at: 0 }) } else { .Pass })
+    pages
 }
 
 /// The space under block `ix`, the same whether it is rendered or edited.
@@ -140,48 +154,26 @@ priv fn space_after(app: barkdown.state.App, ix: u64) -> f32 {
 }
 
 /// Block `ix` rendered; a click focuses it at the character under the pointer.
-priv fn draw_rendered(app: barkdown.state.App, ix: u64, width: f32, mut v: ui.View<Msg>) {
+/// While reading, it answers its rows and height, and the column takes clicks.
+priv fn draw_rendered(app: barkdown.state.App, ix: u64, width: f32, mut v: ui.View<Msg>) -> (Vec<barkdown.layout.RenderedRow>, f32) {
     let ink = Pen { app, block: ix }
+    let space = space_after(app, ix)
+    let h: f32 = 0.0
     // The space between blocks is the block's own bottom padding, so a click
     // there lands in the block above instead of in a dead strip.
-    v.col_ix(ix, ui.Box { w: .Fill, pad: bottom_pad(space_after(app, ix)) }) { mut v =>
+    v.col_ix(ix, ui.Box { w: .Fill, pad: bottom_pad(space) }) { mut v =>
         if !is_marked(app, ix) {
-            let _ = ink.render(app.file().doc.blocks[ix].node, Spot { width }, mut v)
+            h = ink.render(app.file().doc.blocks[ix].node, Spot { width }, mut v)
         } else {
             v.stack("marked", ui.Box { w: .Fill, h: .Hug }) { mut v =>
-                v.col("body", ui.Box { w: .Fill }) { mut v => let _ = ink.render(app.file().doc.blocks[ix].node, Spot { width }, mut v) }
+                v.col("body", ui.Box { w: .Fill }) { mut v => h = ink.render(app.file().doc.blocks[ix].node, Spot { width }, mut v) }
                 draw_marks(app, ix, ink.rows, mut v)
             }
         }
     }
-    v.on_input(|move ev| rendered_reply(ix, app.file().doc.block_source(ix), ink.rows, app.hover, app.look.reading, move ev))
-}
-
-/// While reading, the selection shows on the rendered text: it is how a match is
-/// pointed out. This tells whether block `ix` has some of it.
-priv fn is_marked(app: barkdown.state.App, ix: u64) -> bool {
-    if !app.look.reading { return false }
-    // Of an earlier search, while this one finds nothing.
-    if app.file().find is .Some(find) && !find.has_match() { return false }
-    let .Some((anchor, caret)) = app.file().doc.selection() else { return false }
-    let b = app.file().doc.blocks[ix]
-    anchor != caret && std.num.min(anchor, caret) < b.end && std.num.max(anchor, caret) > b.start
-}
-
-/// Over the text, so see-through: where its rows are is known only once drawn.
-priv fn draw_marks(app: barkdown.state.App, ix: u64, rows: Vec<barkdown.layout.RenderedRow>, mut v: ui.View<Msg>) {
-    let .Some((anchor, caret)) = app.file().doc.selection() else { return }
-    let start = app.file().doc.source_start(ix)
-    let lo = std.num.max(std.num.min(anchor, caret), start) - start
-    let hi = std.num.max(std.num.max(anchor, caret), start) - start
-    let boxes = barkdown.layout.marked(app.file().doc.block_source(ix), rows, lo, hi)
-    let style = v.style(ui.Style { bg: .Some(mark_tint(app.look.light)), border: .Some(mark_edge(app.look.light)), border_w: 1.0, radius: 4.0 })
-    v.stack("marks", ui.Box { w: .Fill, h: .Hug }) { mut v =>
-        for k in 0..boxes.len() {
-            let b = boxes[k]
-            v.col_ix(k, ui.Box { w: .Hug, h: .Hug, pad: top_left(b.x - 2.0, b.y + 1.0) }) { mut v => v.rect("m", ui.Box { w: .Fixed(b.w + 4.0), h: .Fixed(b.h - 2.0), style }) }
-        }
-    }
+    if app.look.reading { return (std.mem.take(mut ink.rows), h + space) }
+    v.on_input(|move ev| rendered_reply(ix, app.file().doc.block_source(ix), ink.rows, app.hover, move ev))
+    ([], h + space)
 }
 
 priv fn draw_edited(app: barkdown.state.App, e: barkdown.editor.Editor, width: f32, mut v: ui.View<Msg>) {
