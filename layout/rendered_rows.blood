@@ -35,23 +35,79 @@ pub fn link_at_point(rows: Vec<RenderedRow>, x: f32, y: f32) -> Option<str> {
 pub fn source_at_point(src: str, rows: Vec<RenderedRow>, x: f32, y: f32) -> u64 {
     if rows.is_empty() { return src.len() }
     let target = nearest(rows, x, y)
-    let at: u64 = 0
-    for i in 0..target + 1 {
-        let left = rows[i].x + rows[i].inset
-        if rows[i].breaks { at = find_code_line(src, at, text_of(rows[i].pieces)) }
-        for p in rows[i].pieces {
-            let (a, b) = locate(src, at, p)
-            if i == target && x < left + p.w {
-                if x <= left || a == b { return a }
-                if b - a == p.text.len() { return a + cut_at(p, x - left, rows[i].serif) }
-                let guess = a + ((x - left) / p.w * (b - a).to_f32() + 0.5).to_u64()
-                return ui.edit_snap(src, 0, src.len(), guess)
-            }
-            left += p.w
-            at = b
+    let spans = source_spans(src, rows, target + 1)
+    let left = rows[target].x + rows[target].inset
+    let at = spans[target].start
+    for k in 0..rows[target].pieces.len() {
+        let p = rows[target].pieces[k]
+        let (a, b) = spans[target].pieces[k]
+        if x < left + p.w {
+            if x <= left || a == b { return a }
+            if b - a == p.text.len() { return a + cut_at(p, x - left, rows[target].serif) }
+            let guess = a + ((x - left) / p.w * (b - a).to_f32() + 0.5).to_u64()
+            return ui.edit_snap(src, 0, src.len(), guess)
         }
+        left += p.w
+        at = b
     }
     at
+}
+
+/// Where the source `lo..hi` is drawn: one box for each stretch of a row. What
+/// is not drawn, like the address of a link, is where the word before it is.
+pub fn marked(src: str, rows: Vec<RenderedRow>, lo: u64, hi: u64) -> Vec<ui.Rect> {
+    let out: Vec<ui.Rect> = []
+    let nearest: Option<ui.Rect> = .None
+    let spans = source_spans(src, rows, rows.len())
+    for i in 0..rows.len() {
+        let r = rows[i]
+        let left = r.x + r.inset
+        let from: f32 = 0.0
+        let to: f32 = -1.0
+        for k in 0..r.pieces.len() {
+            let p = r.pieces[k]
+            let (a, b) = spans[i].pieces[k]
+            // A space has no span of its own: it counts between marked words.
+            let (x0, x1) = if a == b { if a > lo && a < hi { (0.0f32, p.w) } else { (0.0f32, 0.0f32) } } else { (x_in(p, a, b, lo, r.serif), x_in(p, a, b, hi, r.serif)) }
+            if x1 > x0 {
+                if to < 0.0 { from = left + x0 }
+                to = left + x1
+            }
+            if b > a && (b <= lo || nearest is .None) { nearest = .Some(ui.Rect.new(left, r.y, p.w, r.h)) }
+            left += p.w
+        }
+        if to > from { out.push(ui.Rect.new(from, r.y, to - from, r.h)) }
+    }
+    if out.is_empty() && nearest is .Some(word) { out.push(word) }
+    out
+}
+
+/// How far into `p`, the source `a..b`, offset `at` is drawn.
+priv fn x_in(p: Piece, a: u64, b: u64, at: u64, serif: bool) -> f32 {
+    if at <= a { return 0.0 }
+    if at >= b { return p.w }
+    if b - a == p.text.len() { width_until(p, at - a, serif) } else { p.w * (at - a).to_f32() / (b - a).to_f32() }
+}
+
+/// Where a row is in the source: its start, and the span of each piece.
+priv struct RowSpan { start: u64, pieces: Vec<(u64, u64)> }
+
+/// The first `count` rows in the source. Drawn words are looked up one after the
+/// other.
+priv fn source_spans(src: str, rows: Vec<RenderedRow>, count: u64) -> Vec<RowSpan> {
+    let out: Vec<RowSpan> = []
+    let at: u64 = 0
+    for i in 0..count {
+        if rows[i].breaks { at = find_code_line(src, at, text_of(rows[i].pieces)) }
+        let row = RowSpan { start: at, pieces: [] }
+        for p in rows[i].pieces {
+            let span = locate(src, at, p)
+            row.pieces.push(span)
+            at = span.1
+        }
+        out.push(move row)
+    }
+    out
 }
 
 /// The row closest to a point: first by height, then by side (table cells).
@@ -98,9 +154,22 @@ priv fn locate(src: str, from: u64, p: Piece) -> (u64, u64) {
     let end = barkdown.source.line_end(src, at)
     let hit = src.find_from(p.text, at) ?? src.len()
     // Too far on it is more likely the same word again than this one.
-    if hit < src.len() && hit - at <= FAR + (if hit > end { p.text.len() } else { 0 }) { return (hit, hit + p.text.len()) }
+    if hit < src.len() && is_near(src, at, hit, FAR + (if hit > end { p.text.len() } else { 0 })) { return (hit, hit + p.text.len()) }
     if hit < src.len() && hit > end { return (at, at) }
     locate_escaped(src, at, end, p.text)
+}
+
+/// Whether there is no more than `far` from `at` to `hit`. The lines and the
+/// padding of a table do not count, however wide it is.
+priv fn is_near(src: str, at: u64, hit: u64, far: u64) -> bool {
+    let n: u64 = 0
+    for i in at..hit {
+        let b = src.byte(i)
+        if b == '|' || b == '-' || b == ':' || b == ' ' && i > 0 && (src.byte(i - 1) == ' ' || src.byte(i - 1) == '|') { continue }
+        n += 1
+        if n > far { return false }
+    }
+    true
 }
 
 /// Past the `](target)` of a link or picture that ends at `from`.

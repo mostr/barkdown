@@ -22,6 +22,8 @@ pub enum Msg {
     Open
     NewDoc
     ToggleTask { block: u64, task: u64 }
+    /// Reading mode on or off.
+    ToggleReading
     /// Switches the light/dark palette.
     ToggleTheme
     /// Switches the text between mono and serif.
@@ -44,8 +46,8 @@ pub enum Msg {
     SelectTo { at: u64, goal_x: f32 }
     /// Footer toggle: narrow, wide, full column.
     CycleMeasure
-    /// Page Up / Page Down: scroll, the caret stays.
-    Page { down: bool }
+    /// Moves the page, not the caret.
+    Travel { by: barkdown.state.Stretch, down: bool }
     /// Find bar.
     FindOpen
     FindQuery { text: str }

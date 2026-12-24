@@ -1,0 +1,152 @@
+// Reading mode: the finished page only, with nothing that edits it by accident.
+namespace barkdown.tests
+
+const PAGE: str = "# Title\n\nSome **bold** and a [link](https://e.com) here.\n\n- [ ] task\n\n```\ncode\n```\n\nlast"
+
+fn reading(text: str) -> Desk {
+    let d = open(text)
+    hit(mut d, .Char { ch: 'e' }, CMD)
+    d
+}
+/// Whether any block shows its source.
+fn is_editing(d: Desk) -> bool { !d.w.slab.v.decl.paint_texts.is_empty() }
+fn mode(d: Desk) -> str { text_of(d, ui.key("root").child("footer").child("mode")) }
+
+test "Cmd+E shows the finished page and goes back to the caret, the footer says which" {
+    let d = open(PAGE)
+    click_word(mut d, "bold")
+    let caret = d.app.file().doc.selection()
+    assert is_editing(d) && mode(d) == "edit"
+    hit(mut d, .Char { ch: 'e' }, CMD)
+    assert !is_editing(d) && mode(d) == "read" && word_rect(d, "bold").x >= 0.0
+    hit(mut d, .Char { ch: 'e' }, CMD)
+    assert is_editing(d) && mode(d) == "edit" && d.app.file().doc.selection() == caret
+    say(mut d, "X")
+    assert d.app.file().doc.text.contains("**Xbold**")
+    let r = rect(d, ui.key("root").child("footer").child("mode"))
+    send(mut d, ui.Input.Down { x: r.x + 5.0, y: r.y + 5.0 })
+    send(mut d, ui.Input.Up { x: r.x + 5.0, y: r.y + 5.0 })
+    assert mode(d) == "read"
+}
+test "while reading nothing edits: clicks, typing, Enter, Backspace, paste, bold" {
+    let d = open(PAGE)
+    click_word(mut d, "bold")
+    hit(mut d, .Char { ch: 'e' }, CMD)
+    click_word(mut d, "Title")
+    say(mut d, "abc")
+    for (key, mods) in [(ui.KeyIn.Enter, PLAIN), (.Backspace, PLAIN), (.Delete, PLAIN), (.Tab, PLAIN), (.Space, PLAIN), (.Char { ch: 'v' }, CMD), (.Char { ch: 'x' }, CMD), (.Char { ch: 'b' }, CMD), (.Char { ch: 'z' }, CMD)] { hit(mut d, key, mods) }
+    assert d.app.file().doc.text == PAGE && !d.app.file().doc.file.dirty && !is_editing(d)
+    assert !d.app.work.any({ job => job.work is .ReadClipboard })
+    // Typing says how to go back.
+    say(mut d, "x")
+    assert d.app.status.contains("cmd+e")
+}
+test "a task can be ticked while reading, and a link opens with a plain click" {
+    let d = reading(PAGE)
+    let r = word_rect(d, "task")
+    send(mut d, ui.Input.Down { x: r.x - 14.0, y: r.y + r.h / 2.0 })
+    send(mut d, ui.Input.Up { x: r.x - 14.0, y: r.y + r.h / 2.0 })
+    assert d.app.file().doc.text.contains("- [x] task") && !is_editing(d)
+    let l = word_rect(d, "link")
+    send(mut d, ui.Input.Down { x: l.x + 3.0, y: l.y + 3.0 })
+    send(mut d, ui.Input.Up { x: l.x + 3.0, y: l.y + 3.0 })
+    assert d.app.work.any({ job => job.work == .FollowLink("https://e.com") })
+}
+test "finding marks the match on the finished page and scrolls there" {
+    let d = reading("${"word\n\n".repeat(60)}a line with **needle** in it\n\nend")
+    hit(mut d, .Char { ch: 'f' }, CMD)
+    say(mut d, "needle")
+    assert !is_editing(d) && is_visible(d, 60)
+    let (mark, word) = (rect(d, barkdown.view.mark_id(60, 0)), word_rect(d, "needle"))
+    assert (mark.x - word.x).abs() < 3.0 && (mark.w - word.w).abs() < 11.0 && (mark.y - word.y).abs() < 12.0
+    // A space goes into the field, it does not turn the page.
+    let before = d.w.scroll_of(barkdown.view.scroll_id())
+    hit(mut d, .Space, PLAIN)
+    assert d.app.file().find is .Some(f) && f.query == "needle " && (d.w.scroll_of(barkdown.view.scroll_id()) - before).abs() < 40.0
+    // Nor does a search without a match leave the old one marked.
+    say(mut d, "zzz")
+    assert rect(d, barkdown.view.mark_id(60, 0)).x < 0.0
+    hit(mut d, .Escape, PLAIN)
+    hit(mut d, .Escape, PLAIN)
+    assert rect(d, barkdown.view.mark_id(60, 0)).x < 0.0
+}
+test "a match over a wrap, in bold and in a heading is marked as it is drawn" {
+    let src = "one **two** three"
+    let rows: Vec<barkdown.layout.RenderedRow> = [
+        barkdown.layout.RenderedRow { x: 10.0, y: 0.0, w: 80.0, h: 20.0, pieces: [barkdown.layout.Piece { text: "one", w: 30.0 }, barkdown.layout.Piece { text: " ", w: 10.0, is_space: true }, barkdown.layout.Piece { text: "two", w: 30.0 }] }
+        barkdown.layout.RenderedRow { x: 10.0, y: 20.0, w: 80.0, h: 20.0, pieces: [barkdown.layout.Piece { text: "three", w: 50.0 }] }
+    ]
+    let marks = barkdown.layout.marked(src, rows, 2, 14)
+    assert marks == [ui.Rect.new(30.0, 0.0, 50.0, 20.0), ui.Rect.new(10.0, 20.0, 20.0, 20.0)]
+}
+test "Space, arrows, Home and End move the page while reading" {
+    let d = reading("line\n\n".repeat(80))
+    let page = barkdown.view.scroll_id()
+    let top = d.w.scroll_of(page)
+    hit(mut d, .Down, PLAIN)
+    let line = d.w.scroll_of(page)
+    hit(mut d, .Space, PLAIN)
+    let full = d.w.scroll_of(page)
+    assert line > top && full - line > 3.0 * (line - top)
+    hit(mut d, .Space, ui.Mods { shift: true })
+    assert d.w.scroll_of(page) < full
+    hit(mut d, .End, PLAIN)
+    assert is_visible(d, 79)
+    hit(mut d, .Home, PLAIN)
+    assert d.w.scroll_of(page) < 1.0
+}
+test "replacing and a new file go back to editing, switching files keeps reading" {
+    let d = reading(PAGE)
+    hit(mut d, .Char { ch: 'r' }, CMD)
+    assert mode(d) == "edit"
+    hit(mut d, .Escape, PLAIN)
+    hit(mut d, .Char { ch: 'e' }, CMD)
+    hit(mut d, .Char { ch: 'n' }, CMD)
+    assert mode(d) == "edit"
+    say(mut d, "new")
+    assert d.app.file().doc.text == "new"
+    hit(mut d, .Char { ch: 'e' }, CMD)
+    hit(mut d, .Tab, ui.Mods { ctrl: true })
+    assert mode(d) == "read" && !is_editing(d)
+}
+test "the search fields keep Space, Home and the arrows while reading; after a click the page has them" {
+    let d = reading("${"word one\n\n".repeat(80)}")
+    let page = barkdown.view.scroll_id()
+    hit(mut d, .Char { ch: 'p' }, CMD)
+    say(mut d, "word")
+    hit(mut d, .Space, PLAIN)
+    say(mut d, "one")
+    assert d.app.switcher is .Some(s) && s.query == "word one"
+    hit(mut d, .Escape, PLAIN)
+    hit(mut d, .Char { ch: 'f' }, CMD)
+    say(mut d, "ord")
+    hit(mut d, .Home, PLAIN)
+    say(mut d, "w")
+    assert d.app.file().find is .Some(f) && f.query == "word"
+    let before = d.w.scroll_of(page)
+    click_block(mut d, 5)
+    hit(mut d, .Space, PLAIN)
+    hit(mut d, .Space, PLAIN)
+    assert d.w.scroll_of(page) > before + 600.0 && d.app.file().find is .Some(f) && f.query == "word"
+}
+test "a match in a wide table, or in the address of a link, still shows where it is" {
+    let wide = "| a${" ".repeat(70)}| b |\n|${"-".repeat(72)}|---|\n| x${" ".repeat(70)}| needle |"
+    let d = reading("${"line\n\n".repeat(50)}${wide}\n\n- [first](https://e.com/zebra)\n${"- item\n".repeat(90)}")
+    hit(mut d, .Char { ch: 'f' }, CMD)
+    say(mut d, "needle")
+    assert (rect(d, barkdown.view.mark_id(50, 0)).x - word_rect(d, "needle").x).abs() < 3.0
+    hit(mut d, .Escape, PLAIN)
+    hit(mut d, .Char { ch: 'f' }, CMD)
+    for _ in 0..6 { hit(mut d, .Backspace, PLAIN) }
+    say(mut d, "zebra")
+    let mark = rect(d, barkdown.view.mark_id(51, 0))
+    assert (mark.x - word_rect(d, "first").x).abs() < 3.0 && mark.y > 0.0 && mark.y < 600.0
+}
+test "what is marked can be copied" {
+    let d = open(PAGE)
+    click_block(mut d, 1)
+    hit(mut d, .Char { ch: 'a' }, CMD)
+    hit(mut d, .Char { ch: 'e' }, CMD)
+    hit(mut d, .Char { ch: 'c' }, CMD)
+    assert d.app.work.any({ job => job.work is .WriteClipboard(_) })
+}

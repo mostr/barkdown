@@ -84,6 +84,9 @@ pub fn Document.is_between(d: Document, at: u64) -> bool {
     ix + 1 < d.blocks.len() && at > content_end(d, ix)
 }
 
+/// Selects nothing any more; the caret stays.
+pub fn Document.unselect(mut d: Document) { on_editor(mut d) { mut e => e.set_caret(e.sel.caret, false) } }
+
 /// Selects everything, front matter to the last block.
 pub fn Document.select_all(mut d: Document) {
     if d.blocks.is_empty() { return }

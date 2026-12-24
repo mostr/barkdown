@@ -19,6 +19,9 @@ priv fn page_number(f: barkdown.state.OpenFile) -> u64 { f.id * 3 + if f.find is
 /// Block `ix`, edited or rendered: both forms share the id.
 pub fn block_id(ix: u64) -> ui.Id { column_id().index(ix) }
 
+/// Box `k` of what is marked in block `ix` while reading.
+pub fn mark_id(ix: u64, k: u64) -> ui.Id { block_id(ix).child("marked").child("marks").index(k).child("m") }
+
 /// The node around the focused editor.
 pub fn editor_id(e: barkdown.editor.Editor) -> ui.Id { if e.is_gap() { column_id().child("gap") } else { block_id(e.block) } }
 
@@ -62,8 +65,19 @@ priv fn bind_keys(app: barkdown.state.App, mut v: ui.View<Msg>) {
     let cmd_shift = ui.Mods { cmd: true, shift: true }
     v.key(.Up, ui.Mods { opt: true }, Msg.PrevBlock)
     v.key(.Down, ui.Mods { opt: true }, Msg.NextBlock)
-    v.key(.PageUp, ui.Mods {}, Msg.Page { down: false })
-    v.key(.PageDown, ui.Mods {}, Msg.Page { down: true })
+    v.key(.PageUp, ui.Mods {}, Msg.Travel { by: .Page, down: false })
+    v.key(.PageDown, ui.Mods {}, Msg.Travel { by: .Page, down: true })
+    let in_field = app.switcher is .Some(_) || app.file().in_find && app.file().find is .Some(_)
+    if app.look.reading && !in_field {
+        // Without a caret these are free, as in a browser. Here they would win
+        // over a field with the keyboard.
+        for (key, by, down) in [(ui.KeyIn.Up, barkdown.state.Stretch.Line, false), (.Down, .Line, true), (.Space, .Page, true), (.Home, .All, false), (.End, .All, true)] {
+            v.key(key, ui.Mods {}, Msg.Travel { by, down })
+        }
+        v.key(.Space, ui.Mods { shift: true }, Msg.Travel { by: .Page, down: false })
+        v.key(.Up, cmd, Msg.Travel { by: .All, down: false })
+        v.key(.Down, cmd, Msg.Travel { by: .All, down: true })
+    }
     v.key(.Escape, ui.Mods {}, if app.leaving is .Some(_) { Msg.StayOpen } else if app.file().find is .Some(_) { Msg.FindClose } else { Msg.Blur })
     if app.file().find is .Some(_) {
         v.key(.Char { ch: 'g' }, cmd, Msg.FindNext)
@@ -85,6 +99,7 @@ priv fn command_msg(app: barkdown.state.App, command: barkdown.config.Command) -
         .SearchFiles => Msg.ToggleSwitcher
         .Find => Msg.FindOpen
         .Replace => Msg.ReplaceOpen
+        .ToggleReading => Msg.ToggleReading
         .ToggleTheme => Msg.ToggleTheme
         .ToggleFont => Msg.ToggleFont
         .ZoomIn => Msg.ZoomIn
@@ -96,7 +111,7 @@ priv fn command_msg(app: barkdown.state.App, command: barkdown.config.Command) -
 priv fn draw_blocks(app: barkdown.state.App, width: f32, mut v: ui.View<Msg>) {
     let i: u64 = 0
     while i < app.file().doc.blocks.len() {
-        if app.file().doc.editor is .Some(e) && e.block == i {
+        if !app.look.reading && app.file().doc.editor is .Some(e) && e.block == i {
             // The gap is the space after its block, which itself renders.
             if e.is_gap() { draw_rendered(app, i, width, mut v) }
             draw_edited(app, e, width, mut v)
@@ -108,9 +123,9 @@ priv fn draw_blocks(app: barkdown.state.App, width: f32, mut v: ui.View<Msg>) {
         }
     }
     if !app.file().doc.blocks.is_empty() { return }
-    if app.file().doc.editor is .Some(e) { return draw_edited(app, e, width, mut v) }
+    if !app.look.reading && app.file().doc.editor is .Some(e) { return draw_edited(app, e, width, mut v) }
     v.col_ix(0, ui.Box { w: .Fill, h: .Fixed(64.0) }) { mut v =>
-        v.text("hint", "Start writing…", v.style(ui.Style { color: .Some(faint(app.look.light)) }))
+        v.text("hint", if app.look.reading { "Nothing to read yet" } else { "Start writing…" }, v.style(ui.Style { color: .Some(faint(app.look.light)) }))
     }
     v.on_input(|move ev| if ev.kind is .Down { .. } { .Send(Msg.Focus { block: 0, at: 0 }) } else { .Pass })
 }
@@ -120,7 +135,7 @@ priv fn space_after(app: barkdown.state.App, ix: u64) -> f32 {
     let usual = barkdown.layout.SPACE * app.look.scale
     if ix + 1 >= app.file().doc.blocks.len() { return usual }
     // The caret stands on an empty line there.
-    if app.file().doc.editor is .Some(e) && e.is_gap() && e.block == ix { return usual }
+    if !app.look.reading && app.file().doc.editor is .Some(e) && e.is_gap() && e.block == ix { return usual }
     barkdown.layout.space_between(app.file().doc.blocks[ix].node, app.file().doc.blocks[ix + 1].node, app.look.scale)
 }
 
@@ -130,9 +145,43 @@ priv fn draw_rendered(app: barkdown.state.App, ix: u64, width: f32, mut v: ui.Vi
     // The space between blocks is the block's own bottom padding, so a click
     // there lands in the block above instead of in a dead strip.
     v.col_ix(ix, ui.Box { w: .Fill, pad: bottom_pad(space_after(app, ix)) }) { mut v =>
-        let _ = ink.render(app.file().doc.blocks[ix].node, Spot { width }, mut v)
+        if !is_marked(app, ix) {
+            let _ = ink.render(app.file().doc.blocks[ix].node, Spot { width }, mut v)
+        } else {
+            v.stack("marked", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                v.col("body", ui.Box { w: .Fill }) { mut v => let _ = ink.render(app.file().doc.blocks[ix].node, Spot { width }, mut v) }
+                draw_marks(app, ix, ink.rows, mut v)
+            }
+        }
     }
-    v.on_input(|move ev| rendered_reply(ix, app.file().doc.block_source(ix), ink.rows, app.hover, move ev))
+    v.on_input(|move ev| rendered_reply(ix, app.file().doc.block_source(ix), ink.rows, app.hover, app.look.reading, move ev))
+}
+
+/// While reading, the selection shows on the rendered text: it is how a match is
+/// pointed out. This tells whether block `ix` has some of it.
+priv fn is_marked(app: barkdown.state.App, ix: u64) -> bool {
+    if !app.look.reading { return false }
+    // Of an earlier search, while this one finds nothing.
+    if app.file().find is .Some(find) && !find.has_match() { return false }
+    let .Some((anchor, caret)) = app.file().doc.selection() else { return false }
+    let b = app.file().doc.blocks[ix]
+    anchor != caret && std.num.min(anchor, caret) < b.end && std.num.max(anchor, caret) > b.start
+}
+
+/// Over the text, so see-through: where its rows are is known only once drawn.
+priv fn draw_marks(app: barkdown.state.App, ix: u64, rows: Vec<barkdown.layout.RenderedRow>, mut v: ui.View<Msg>) {
+    let .Some((anchor, caret)) = app.file().doc.selection() else { return }
+    let start = app.file().doc.source_start(ix)
+    let lo = std.num.max(std.num.min(anchor, caret), start) - start
+    let hi = std.num.max(std.num.max(anchor, caret), start) - start
+    let boxes = barkdown.layout.marked(app.file().doc.block_source(ix), rows, lo, hi)
+    let style = v.style(ui.Style { bg: .Some(mark_tint(app.look.light)), border: .Some(mark_edge(app.look.light)), border_w: 1.0, radius: 4.0 })
+    v.stack("marks", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+        for k in 0..boxes.len() {
+            let b = boxes[k]
+            v.col_ix(k, ui.Box { w: .Hug, h: .Hug, pad: top_left(b.x - 2.0, b.y + 1.0) }) { mut v => v.rect("m", ui.Box { w: .Fixed(b.w + 4.0), h: .Fixed(b.h - 2.0), style }) }
+        }
+    }
 }
 
 priv fn draw_edited(app: barkdown.state.App, e: barkdown.editor.Editor, width: f32, mut v: ui.View<Msg>) {

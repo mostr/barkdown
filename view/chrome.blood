@@ -7,7 +7,7 @@ priv const TITLE_H: f32 = 30.0
 /// title stays centered.
 priv const TITLE_SIDE: f32 = 84.0
 /// Footer width taken by its controls, gaps and padding.
-priv const FOOTER_FIXED: f32 = 490.0
+priv const FOOTER_FIXED: f32 = 478.0
 /// A shortened text says nothing below this many characters.
 priv const MIN_CELLS: u64 = 6
 
@@ -32,26 +32,30 @@ priv fn draw_title(app: barkdown.state.App, mut v: ui.View<Msg>) {
 priv fn draw_footer(app: barkdown.state.App, mut v: ui.View<Msg>) {
     let light = app.look.light
     let font = bar_font(app.look, STATUS_PT)
-    v.row("footer", ui.Box { w: .Fill, h: .Hug, gap: 4.0, align: .Center, pad: ui.Insets.xy(SIDE_PAD - 10.0, 6.0) }) { mut v =>
-        let control = v.style(ui.Style {
+    v.row("footer", ui.Box { w: .Fill, h: .Hug, gap: 2.0, align: .Center, pad: ui.Insets.xy(SIDE_PAD - 7.0, 6.0) }) { mut v =>
+        let look = ui.Style {
             color: .Some(muted(light))
             font
-            pad: ui.Insets.xy(10.0, 6.0)
+            pad: ui.Insets.xy(7.0, 6.0)
             radius: 6.0
             hover_color: .Some(paper(light))
             hover_bg: .Some(code_bg(light))
-        })
+        }
+        let control = v.style(look)
+        // A single sign is hard to hit without more around it.
+        let sign = v.style(ui.Style { pad: ui.Insets.xy(10.0, 6.0), ..look })
         button("files", "${app.files.len()} file${if app.files.len() == 1 { "" } else { "s" }}", Msg.ToggleSidebar, control, mut v)
+        button("mode", if app.look.reading { "read" } else { "edit" }, Msg.ToggleReading, control, mut v)
         button("theme", if light { "light" } else { "dark" }, Msg.ToggleTheme, control, mut v)
         button("font", if app.look.face == .Serif { "serif" } else { "mono" }, Msg.ToggleFont, control, mut v)
         button("measure", measure_label(app.look.measure), Msg.CycleMeasure, control, mut v)
         // Zoom: smaller, the level (click resets), larger.
-        button("zoom_out", "−", Msg.ZoomOut, control, mut v)
+        button("zoom_out", "−", Msg.ZoomOut, sign, mut v)
         button("zoom", "${(app.look.scale * 100.0 + 0.5).to_u64()}%", Msg.ZoomReset, control, mut v)
-        button("zoom_in", "+", Msg.ZoomIn, control, mut v)
+        button("zoom_in", "+", Msg.ZoomIn, sign, mut v)
         v.space()
         let words = "${app.file().doc.words()} words"
-        let message = if app.hover.is_empty() { app.status.clone() } else { "Cmd+click: ${app.hover}" }
+        let message = if app.hover.is_empty() { app.status.clone() } else if app.look.reading { app.hover.clone() } else { "Cmd+click: ${app.hover}" }
         let meta = v.style(ui.Style { color: .Some(muted(light)), font, pad: ui.Insets.xy(10.0, 0.0) })
         // The message gets what the controls and the word count leave.
         let cells = cells_in(v.vp().w - FOOTER_FIXED, font, mut v)

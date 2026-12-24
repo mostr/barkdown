@@ -49,10 +49,16 @@ pub fn after_input(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.A
         let clear = if w.rect_of(barkdown.view.find_box()) is .Some(box) { box.y + box.h - view.y } else { 0.0 }
         show_caret(mut w, mut app, ui.Rect.new(view.x, view.y + clear, view.w, view.h - clear))
     }
-    if asked.page is .Some(down) {
-        // Two lines stay in sight to read on from.
-        let step = view.h - 2.0 * barkdown.layout.LINE_H * app.look.scale
-        scroll_by(mut w, mut app, view, if down { step } else { -step })
+    if asked.travel is .Some(way) {
+        let line = barkdown.layout.LINE_H * app.look.scale
+        let step = match way.by {
+            .Line => 2.0 * line
+            // Two lines stay in sight to read on from.
+            .Page => view.h - 2.0 * line
+            .All => column.h + view.h
+        }
+        scroll_by(mut w, mut app, view, if way.down { step } else { -step })
+        if way.by is .All { scroll_to(mut w, page, w.scroll_of(page)) }
     }
 }
 
@@ -88,8 +94,12 @@ priv fn block_in_sight(w: ui.Scene<barkdown.view.Msg>, view: ui.Rect, blocks: u6
 /// Scrolls just enough to show the caret's line, and its whole block if that
 /// fits the window.
 priv fn show_caret(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.App, view: ui.Rect) {
-    let .Some(id) = (match app.file().doc.editor { .Some(e) => Option.Some(barkdown.view.editor_id(e)), .None => Option<ui.Id>.None }) else { return }
+    let .Some(id) = (match app.file().doc.editor { .Some(e) => Option.Some(if app.look.reading { barkdown.view.block_id(e.block) } else { barkdown.view.editor_id(e) }), .None => Option<ui.Id>.None }) else { return }
     let .Some(target) = w.rect_of(id) else { return }
+    // While reading, what was found is marked instead.
+    if w.rect_of(barkdown.view.mark_id(app.file().doc.focus() ?? 0, 0)) is .Some(mark) { target = mark }
+    // Of a block too tall to show whole, its start.
+    if app.look.reading { target.h = std.num.min(target.h, view.h / 2.0) }
     if target.h + 2.0 * MARGIN > view.h && w.rect_of(barkdown.view.caret_id(id)) is .Some(line) { target = line }
     let dy = distance_into(view, target, MARGIN)
     scroll_by(mut w, mut app, view, dy)

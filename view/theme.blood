@@ -54,6 +54,16 @@ priv fn link(light: bool) -> ui.Color {
     if light { ui.Color.srgb(62, 99, 155, 1.0) } else { ui.Color.srgb(120, 152, 200, 1.0) }
 }
 
+/// Laid over what was found while reading.
+priv fn mark_tint(light: bool) -> ui.Color {
+    if light { ui.Color.srgb(255, 200, 0, 0.18) } else { ui.Color.srgb(255, 200, 60, 0.07) }
+}
+
+/// Its outline, which does the pointing out: the words stay easy to read.
+priv fn mark_edge(light: bool) -> ui.Color {
+    if light { ui.Color.srgb(214, 158, 20, 1.0) } else { ui.Color.srgb(196, 152, 58, 1.0) }
+}
+
 /// The line under a link, fainter than its words.
 priv fn link_line(light: bool) -> ui.Color {
     if light { ui.Color.srgb(178, 194, 218, 1.0) } else { ui.Color.srgb(62, 76, 98, 1.0) }

@@ -88,6 +88,21 @@ pub fn App.check_font(mut app: App) {
     if app.look.face == .Serif && !app.look.literata { app.status = "The serif font is missing from assets/fonts" }
 }
 
+/// Reading mode on or off. The caret keeps its place meanwhile, out of sight.
+pub fn App.set_reading(mut app: App, reading: bool) {
+    if app.look.reading == reading { return }
+    app.look.reading = reading
+    app.hover = ""
+    app.status = ""
+    for f in mut app.files {
+        f.dragging = false
+        f.doc.compose("", 0)
+        // There is nothing to replace while reading.
+        if reading && std.mem.replace(mut f.find, .None) is .Some(find) { f.find = .Some(barkdown.document.Find { replacing: false, in_with: false, ..find }) }
+    }
+    app.files[app.active].scroll.wait_for_focus()
+}
+
 /// Queues `work` for the file being shown.
 pub fn App.queue(mut app: App, move work: Work) {
     let file = app.files[app.active].id
@@ -97,6 +112,8 @@ pub fn App.queue(mut app: App, move work: Work) {
 /// How the page looks.
 @derive(Copy)
 pub struct Look {
+    /// Reading mode: every block is rendered and nothing edits.
+    pub reading: bool = false
     pub light: bool = false
     /// Text size multiplier.
     pub scale: f32 = 1.0
@@ -131,17 +148,24 @@ pub struct Scroll {
     pub to_caret: bool = false
     /// The text may have become shorter than the scroll position.
     pub check_end: bool = false
-    /// Page Down (true) or Page Up.
-    pub page: Option<bool> = .None
+    /// Move the page itself, whatever the caret does.
+    pub travel: Option<Travel> = .None
     /// Turns left to hand the keyboard to the block with the caret.
     pub focus_turns: u64 = 0
 }
+
+/// A way down the page, or up it.
+@derive(Copy, Eq, Show)
+pub struct Travel { pub by: Stretch, pub down: bool }
+
+@derive(Copy, Eq, Show)
+pub enum Stretch { Line, Page, All }
 
 /// Whether anything waits for the page to be laid out.
 pub fn App.is_scroll_pending(app: App) -> bool { app.reveal || app.file().scroll.is_pending() }
 
 pub fn Scroll.is_pending(s: Scroll) -> bool {
-    s.to_caret || s.check_end || s.focus_turns > 0 || s.page is .Some(_)
+    s.to_caret || s.check_end || s.focus_turns > 0 || s.travel is .Some(_)
 }
 
 /// The keyboard should go to the block with the caret once that is drawn.

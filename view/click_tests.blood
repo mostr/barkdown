@@ -60,3 +60,12 @@ test "ticking a nested task ticks that one" {
     send(mut d, ui.Input.Up { x: r.x - 12.0, y: r.y + r.h / 2.0 })
     assert d.app.files[0].doc.text == "- [x] aa\n  - [ ] bb\n  - [x] cc\n- [ ] dd"
 }
+test "a click on an empty line of code goes to that line, one in a wide table to its word" {
+    let d = open("```\naa\n\nbb\n```")
+    let (a, b) = (word_rect(d, "aa"), word_rect(d, "bb"))
+    let y = (a.y + b.y + b.h) / 2.0
+    send(mut d, ui.Input.Down { x: a.x + 40.0, y })
+    send(mut d, ui.Input.Up { x: a.x + 40.0, y })
+    assert d.app.file().doc.selection() == .Some((7, 7))
+    assert lands("| a${" ".repeat(70)}| b |\n|${"-".repeat(72)}|---|\n| x${" ".repeat(70)}| needle |", "needle")
+}

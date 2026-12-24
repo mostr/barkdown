@@ -66,6 +66,19 @@ priv fn letter_width(c: u32) -> f32 {
     if c >= 0x2e80 { 100.0 } else { USUAL }
 }
 
+/// How far from its start the byte `at` of `p` is drawn.
+priv fn width_until(p: Piece, at: u64, serif: bool) -> f32 {
+    let (left, total) = (0.0f32, 0.0f32)
+    let i: u64 = 0
+    for c in p.text.chars() {
+        let w: f32 = if !serif || p.style.is_mono() { 1.0 } else { letter_width(c) }
+        if i < at { left += w }
+        total += w
+        i += std.text.from_scalar(c).len()
+    }
+    if total > 0.0 { p.w * left / total } else { 0.0 }
+}
+
 /// The byte of `p` that `x` points at, between two whole characters. With
 /// `serif` its letters have Literata's widths, unless it is set in mono.
 priv fn cut_at(p: Piece, x: f32, serif: bool) -> u64 {

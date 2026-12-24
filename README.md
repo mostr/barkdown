@@ -22,6 +22,7 @@ Created in [T3 Code](https://t3.codes).
 - A sidebar lists the open files once there is more than one. `●` marks unsaved edits, `!` a file that another program changed as well. Files with the same name show the folder that tells them apart. "3 files" in the footer, or Cmd+1, hides and shows the list; its edge can be dragged.
 - Ctrl+Tab and Ctrl+Shift+Tab go through the files in the order they are listed. A click on a name switches, its `×` closes it, and Cmd+W closes the file being shown. Cmd+Shift+W and the red button close the window.
 - Cmd+P finds an open file by its name, or by what it says: type, choose with the arrows, Enter goes there. Cmd+F finds in the file being shown, and Cmd+R replaces there: Enter one match after the other, Cmd+Enter all of them.
+- Cmd+E, or "edit" in the footer, goes to reading mode and back: only the finished page, no Markdown. A plain click opens a link there; Space, the arrows, Home and End move the page; tasks can be ticked.
 - Opening a file that is already open switches to it. Links to Markdown files open beside the file they are in.
 - Each file keeps its own text, selection, place on the page, undo, search and pictures.
 - Edits are saved when you move on to another file or another app. Closing and quitting never save by themselves: with unsaved edits the window asks to save, not to save, or to cancel. Cancelling a quit keeps every file.
@@ -51,6 +52,7 @@ zoom_reset = none          # no shortcut
 | `toggle_sidebar` | `cmd+1` | |
 | `search_files` | `cmd+p` | |
 | `find`, `replace` | `cmd+f`, `cmd+r` | |
+| `toggle_reading` | `cmd+e` | |
 | `toggle_theme`, `toggle_font` | `cmd+shift+l`, `cmd+shift+f` | |
 | `zoom_in`, `zoom_out`, `zoom_reset` | `cmd+=`, `cmd+-`, `cmd+0` | |
 

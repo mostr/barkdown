@@ -4,6 +4,18 @@ namespace barkdown.app
 priv const ZOOM_STEP: f32 = 0.15
 
 pub fn on(mut app: barkdown.state.App, move msg: barkdown.view.Msg, mut cmds: ui.Cmds<barkdown.view.Msg>) {
+    if app.look.reading && !is_for_window(msg) && !is_for_reading(msg) {
+        if msg is .Typed { .. } { app.status = reading_hint(app) }
+        // A press on the page takes the keyboard from the find box.
+        if msg is .Focus { .. } | .FocusEnd {
+            app.files[app.active].in_find = false
+            app.files[app.active].scroll.wait_for_focus()
+        }
+        // What was found stays marked until Escape; the caret keeps its place.
+        if msg is .Blur { app.files[app.active].doc.unselect() }
+        if !(msg is .ReplaceOpen) { return }
+        app.set_reading(false)
+    }
     if !is_for_window(msg) {
         // One box at a time.
         if msg is .FindOpen | .ReplaceOpen { app.switcher = .None }
@@ -32,6 +44,7 @@ pub fn on(mut app: barkdown.state.App, move msg: barkdown.view.Msg, mut cmds: ui
         .LoadTheirs => app.queue(.LoadTheirs)
         .Open => app.queue(.Open)
         .NewDoc => {
+            app.set_reading(false)
             let page = barkdown.document.Document.new("")
             let _ = page.enter(0, 0)
             app.add(move page)
@@ -44,6 +57,7 @@ pub fn on(mut app: barkdown.state.App, move msg: barkdown.view.Msg, mut cmds: ui
         .DropText => app.queue(.DropText)
         .StayOpen => app.leaving = .None
         .DismissProblem => if !app.config.problems.is_empty() { app.config.problems.drop_front(1) }
+        .ToggleReading => app.set_reading(!app.look.reading)
         .ToggleTheme => app.look.light = !app.look.light
         .ToggleFont => {
             app.look.face = app.look.face.other()
@@ -62,7 +76,19 @@ priv fn is_for_window(msg: barkdown.view.Msg) -> bool {
     msg is .FollowLink { .. } | .Hover { .. } | .Save | .SaveAs | .KeepMine | .LoadTheirs | .Open | .NewDoc
         | .SwitchTo { .. } | .NextFile | .PreviousFile | .CloseFile { .. } | .ToggleSidebar | .ResizeSidebar { .. } | .ToggleSwitcher
         | .SwitcherQuery { .. } | .SwitcherStep { .. } | .SwitcherGo { .. } | .Quit | .SaveFirst | .DropText | .StayOpen
-        | .DismissProblem | .ToggleTheme | .ToggleFont | .CycleMeasure | .ZoomIn | .ZoomOut | .ZoomReset
+        | .DismissProblem | .ToggleReading | .ToggleTheme | .ToggleFont | .CycleMeasure | .ZoomIn | .ZoomOut | .ZoomReset
+}
+
+/// Messages about the page that leave its text and caret alone, but for ticking
+/// a task.
+priv fn is_for_reading(msg: barkdown.view.Msg) -> bool {
+    if msg is .Key { key, mods } { return ui.edit_key(key, mods) is .Copy }
+    msg is .Travel { .. } | .ToggleTask { .. } | .FindOpen | .FindQuery { .. } | .FindNext | .FindPrev | .FindClose
+}
+
+priv fn reading_hint(app: barkdown.state.App) -> str {
+    for s in app.config.shortcuts { if s.command == .ToggleReading && s.keys is .Some(keys) { return "Reading mode, ${keys.text()} to edit" } }
+    "Reading mode, click \"read\" to edit"
 }
 
 /// What a message about the page does to the file on it. Answers work for the
@@ -133,7 +159,7 @@ priv fn on_file(mut f: barkdown.state.OpenFile, move msg: barkdown.view.Msg, mut
             f.doc.select_block()
             f.dragging = false
         }
-        .Page { down } => f.scroll.page = .Some(down)
+        .Travel { by, down } => f.scroll.travel = .Some(barkdown.state.Travel { by, down })
         // The rest is about the window, see `is_for_window`.
         _ => ()
     }
