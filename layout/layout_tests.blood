@@ -35,6 +35,9 @@ test "a heading grows as soon as its marker is complete" {
     assert size_of("# a") > size_of("## a") && size_of("## a") > size_of("a")
     assert size_of("#a") == size_of("a") && size_of("#######  a") == size_of("a")
 }
+test "headings are bold, their marker is not" {
+    assert live("# a") == "‹#›‹ ›${styled("a", vellum.blocks.RunStyle { bold: true })}"
+}
 test "source wraps at words and keeps every byte" {
     assert wrapped("aa bb cc", 5.0) == "aa bb |cc"
     assert wrapped("a\n\nb\n", 5.0) == "a||b|"

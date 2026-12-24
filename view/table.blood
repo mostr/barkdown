@@ -1,8 +1,12 @@
 /// Rendered tables.
 namespace vellum.view
 
-priv const CELL_PAD_X: f32 = 6.0
-priv const CELL_PAD_Y: f32 = 4.0
+/// Half the space between two columns.
+priv const CELL_PAD_X: f32 = 12.0
+priv const CELL_PAD_Y: f32 = 7.0
+
+/// The first column starts at the margin, with the rest of the text.
+priv fn cell_left(column: u64) -> f32 { if column == 0 { 0.0 } else { CELL_PAD_X } }
 
 fn Pen.render_table(mut p: Pen, rows: Vec<Vec<Vec<vellum.blocks.Run>>>, aligns: Vec<md.Align>, at: Spot, mut v: ui.View<Msg>) -> f32 {
     let look = p.app.look
@@ -15,9 +19,9 @@ fn Pen.render_table(mut p: Pen, rows: Vec<Vec<Vec<vellum.blocks.Run>>>, aligns: 
             v.row_ix(ri, ui.Box { w: .Fill, align: .Start }) { mut v =>
                 let x = at.x
                 for ci in 0..widths.len() {
-                    v.col_ix(ci, ui.Box { w: .Fixed(widths[ci]), pad: ui.Insets.xy(CELL_PAD_X, CELL_PAD_Y) }) { mut v =>
+                    v.col_ix(ci, ui.Box { w: .Fixed(widths[ci]), pad: ui.Insets { left: cell_left(ci), top: CELL_PAD_Y, right: CELL_PAD_X, bottom: CELL_PAD_Y, specified: true } }) { mut v =>
                         if ci < rows[ri].len() && !rows[ri][ci].is_empty() {
-                            let spot = Spot { x: x + CELL_PAD_X, y: y + CELL_PAD_Y, width: widths[ci] - 2.0 * CELL_PAD_X, align: aligns.get(ci) ?? .None, ..at }
+                            let spot = Spot { x: x + cell_left(ci), y: y + CELL_PAD_Y, width: widths[ci] - cell_left(ci) - CELL_PAD_X, align: aligns.get(ci) ?? .None, ..at }
                             // The header row is bold.
                             let runs = if ri == 0 { in_bold(rows[ri][ci]) } else { rows[ri][ci].clone() }
                             tallest = std.num.max(tallest, p.render_runs(runs, vellum.layout.BODY_PT * look.scale, spot, mut v))
@@ -29,8 +33,9 @@ fn Pen.render_table(mut p: Pen, rows: Vec<Vec<Vec<vellum.blocks.Run>>>, aligns: 
                 }
             }
             y += tallest + 2.0 * CELL_PAD_Y
-            if ri == 0 {
-                v.rect("hd", ui.Box { w: .Fill, h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(hairline(look.light)) }) })
+            if ri + 1 < rows.len() {
+                let ink = if ri == 0 { quote_bar(look.light) } else { hairline(look.light) }
+                v.rect("ln${ri}", ui.Box { w: .Fill, h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(ink) }) })
                 y += 1.0
             }
         }
@@ -45,7 +50,7 @@ priv fn Pen.column_widths(p: Pen, rows: Vec<Vec<Vec<vellum.blocks.Run>>>, avail:
     let widths: Vec<f32> = []
     for row in rows {
         for ci in 0..row.len() {
-            let w = 2.0 * CELL_PAD_X + 1.0
+            let w = cell_left(ci) + CELL_PAD_X + 1.0
             for run in in_bold(row[ci]) {
                 w += if run.image is .Some(target) && p.picture(target) is .Some(pic) {
                     pic.fit(avail, look.scale).w

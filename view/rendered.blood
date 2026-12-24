@@ -2,21 +2,16 @@
 /// so a click finds the same text again.
 namespace vellum.view
 
-priv const CODE_PAD_X: f32 = 10.0
-priv const CODE_PAD_Y: f32 = 8.0
+priv const CODE_PAD_X: f32 = 16.0
+priv const CODE_PAD_Y: f32 = 13.0
+priv const CODE_CORNER: f32 = 6.0
 /// The bar beside a quote.
 priv const QUOTE_BAR: f32 = 3.0
 /// Stands for a bullet among the marks of a list, and gives it its room.
 priv const BULLET: str = "•"
 /// How wide a list bullet is.
-priv const DOT: f32 = 5.0
-/// The middle of lowercase letters, from the top of a rendered line: its text
-/// stands at the top of the row, not in the middle as in the editor.
-priv const LETTER_MID: f32 = 9.5
-/// Space between a list marker and its text.
-priv const LIST_GAP: f32 = 8.0
+priv const DOT: f32 = 5.5
 priv const TASK_W: f32 = 17.0
-priv const RULE_GAP: f32 = 6.0
 
 /// Draws one block, keeping count of its tasks and rows on the way.
 struct Pen {
@@ -41,48 +36,52 @@ struct Spot {
 fn Pen.render(mut p: Pen, node: vellum.blocks.Node, at: Spot, mut v: ui.View<Msg>) -> f32 {
     let scale = p.app.look.scale
     match node {
-        .Heading { level, runs } => p.render_runs(runs, vellum.layout.text_size(level, scale), at, mut v)
-        .Para { runs, tight } => {
-            let h = p.render_runs(runs, vellum.layout.text_size(0, scale), at, mut v)
-            if tight { return h }
-            v.spacer("sp", .Fill, .Fixed(PARA_GAP))
-            h + PARA_GAP
-        }
-        .Code { text } | .Raw { text } => p.render_code(text, at, mut v)
+        .Heading { level, runs } => p.render_runs(in_bold(runs), vellum.layout.text_size(level, scale), at, mut v)
+        .Para { runs, .. } => p.render_runs(runs, vellum.layout.text_size(0, scale), at, mut v)
+        .Code { text } => p.render_code(text, at, mut v)
+        .Raw { text } => p.render_raw(text, at, mut v)
         .Rule => {
-            v.spacer("g1", .Fill, .Fixed(RULE_GAP))
-            v.rect("rule", ui.Box { w: .Fill, h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(hairline(p.app.look.light)) }) })
-            v.spacer("g2", .Fill, .Fixed(RULE_GAP))
-            2.0 * RULE_GAP + 1.0
+            // As tall as the line it is written on.
+            let h = vellum.layout.LINE_H * scale
+            v.row("rule", ui.Box { w: .Fill, h: .Fixed(h), align: .Center }) { mut v =>
+                v.rect("line", ui.Box { w: .Fill, h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(quote_bar(p.app.look.light)) }) })
+            }
+            h
         }
         .Quote { children } => {
             let inner = Spot { x: at.x + vellum.layout.QUOTE_INDENT, width: at.width - vellum.layout.QUOTE_INDENT, quiet: true, ..at }
             let h: f32 = 0.0
             v.stack("q", ui.Box { w: .Fixed(at.width), h: .Hug }) { mut v =>
-                v.col("in", ui.Box { w: .Fill, pad: top_left(vellum.layout.QUOTE_INDENT, 0.0) }) { mut v => h = p.render_quoted(children, inner, mut v) }
+                v.col("in", ui.Box { w: .Fill, pad: top_left(vellum.layout.QUOTE_INDENT, 0.0) }) { mut v => h = p.render_all(children, .None, inner, mut v) }
                 // One with nothing in it is a line tall.
                 h = std.num.max(h, vellum.layout.LINE_H * scale)
                 draw_bar(h, p.app.look.light, mut v)
             }
-            // Below the bar, not beside it. Inside a quote the outer one spaces.
-            if at.quiet { return h }
-            v.spacer("sp", .Fill, .Fixed(PARA_GAP))
-            h + PARA_GAP
+            h
         }
         .List { ordered, start, items, tight } => {
+            let gap = if tight { vellum.layout.ITEM_SPACE } else { vellum.layout.SPACE }
             let marks = [if ordered { "${start + i}." } else { BULLET.clone() } for i in 0..items.len()]
-            p.render_list(items, marks, if tight { 1.0 } else { 3.0 }, at, mut v)
+            p.render_list(items, marks, gap * scale, at, mut v)
         }
         .Table { rows, aligns } => p.render_table(rows, aligns, at, mut v)
     }
 }
 
-/// Draws `nodes` below each other and returns their height.
-priv fn Pen.render_all(mut p: Pen, nodes: Vec<vellum.blocks.Node>, at: Spot, mut v: ui.View<Msg>) -> f32 {
+/// Draws `nodes` below each other and returns their height. Between them is
+/// `gap`, or what each two ask for.
+priv fn Pen.render_all(mut p: Pen, nodes: Vec<vellum.blocks.Node>, gap: Option<f32>, at: Spot, mut v: ui.View<Msg>) -> f32 {
     let y = at.y
     for i in 0..nodes.len() {
         // Its own group: two paragraphs side by side must not share ids.
-        v.col_ix(i, ui.Box { w: .Fill }) { mut v => y += p.render(nodes[i], Spot { y, ..at }, mut v) }
+        v.col_ix(i, ui.Box { w: .Fill }) { mut v =>
+            y += p.render(nodes[i], Spot { y, ..at }, mut v)
+            if i + 1 < nodes.len() {
+                let space = gap ?? vellum.layout.space_between(nodes[i], nodes[i + 1], p.app.look.scale)
+                v.spacer("after", .Fill, .Fixed(space))
+                y += space
+            }
+        }
     }
     y - at.y
 }
@@ -91,55 +90,44 @@ priv fn draw_bar(h: f32, light: bool, mut v: ui.View<Msg>) {
     v.rect("bar", ui.Box { w: .Fixed(QUOTE_BAR), h: .Fixed(h), style: v.style(ui.Style { bg: .Some(quote_bar(light)), radius: QUOTE_BAR / 2.0 }) })
 }
 
-/// A list bullet around the point `x`, `y`. Drawn, because the font's own is tiny.
+/// A list bullet around `x` in a line with its middle at `y`. Drawn, because the
+/// font's own is tiny.
 priv fn draw_dot(x: f32, y: f32, look: vellum.state.Look, mut v: ui.View<Msg>) {
     let side = DOT * look.scale
-    let at = ui.Rect.new(x - side / 2.0, y - side / 2.0, side, side)
+    // Lowercase letters sit a little below the middle of their line.
+    let at = ui.Rect.new(x - side / 2.0, y + (look.scale - side) / 2.0, side, side)
     let _ = v.paint_rect(ui.PaintRect { at, fill: muted(look.light), radius: side / 2.0 })
 }
 
-/// The blocks of a quote: evenly spaced, and nothing after the last one, so the
-/// bar ends with the text.
-priv fn Pen.render_quoted(mut p: Pen, nodes: Vec<vellum.blocks.Node>, at: Spot, mut v: ui.View<Msg>) -> f32 {
-    let y = at.y
-    for i in 0..nodes.len() {
-        v.col_ix(i, ui.Box { w: .Fill }) { mut v =>
-            y += if nodes[i] is .Para { runs, .. } { p.render_runs(runs, vellum.layout.text_size(0, p.app.look.scale), Spot { y, ..at }, mut v) } else { p.render(nodes[i], Spot { y, ..at }, mut v) }
-            if i + 1 < nodes.len() {
-                v.spacer("after", .Fill, .Fixed(PARA_GAP))
-                y += PARA_GAP
-            }
-        }
-    }
-    y - at.y
-}
-
-/// `marks` are the items' numbers or bullets, `pad` the space around each item.
-priv fn Pen.render_list(mut p: Pen, items: Vec<vellum.blocks.Item>, marks: Vec<str>, pad: f32, at: Spot, mut v: ui.View<Msg>) -> f32 {
+/// `marks` are the items' numbers or bullets, `gap` the space between items.
+priv fn Pen.render_list(mut p: Pen, items: Vec<vellum.blocks.Item>, marks: Vec<str>, gap: f32, at: Spot, mut v: ui.View<Msg>) -> f32 {
     let look = p.app.look
-    let line_h = vellum.layout.line_height(vellum.layout.BODY_PT * look.scale, look.scale)
+    let line_h = vellum.layout.LINE_H * look.scale
     let font = bar_font(look, vellum.layout.BODY_PT * look.scale)
-    // The widest marker sets the indent, so item texts line up.
-    let indent = LIST_GAP + v.measure_text(marks[marks.len() - 1], font)
-    if items.any({ item => !(item.task is .None) }) { indent = std.num.max(indent, LIST_GAP + TASK_W) }
+    // The widest marker sets the indent, so item texts line up, and a space
+    // follows it: just where the text stands in the source.
+    let space = v.measure_text(" ", font)
+    let indent = space + v.measure_text(marks[marks.len() - 1], font)
+    if items.any({ item => !(item.task is .None) }) { indent = std.num.max(indent, space + TASK_W) }
     let y = at.y
     for i in 0..items.len() {
         let h = line_h
-        v.row_ix(i, ui.Box { w: .Fixed(at.width), align: .Start, pad: ui.Insets.xy(0.0, pad) }) { mut v =>
-            v.row("k", ui.Box { w: .Fixed(indent), h: .Fixed(line_h), align: if items[i].task is .None { .Start } else { .Center } }) { mut v =>
-                if items[i].task is .None && marks[i] == BULLET {
-                    draw_dot(v.measure_text(BULLET, font) / 2.0, LETTER_MID * look.scale, look, mut v)
-                } else if items[i].task is .None {
-                    v.text("m", marks[i], v.style(ui.Style { color: .Some(muted(look.light)), font }))
-                } else {
+        let after = if i + 1 < items.len() { gap } else { 0.0 }
+        v.row_ix(i, ui.Box { w: .Fixed(at.width), align: .Start, pad: bottom_pad(after) }) { mut v =>
+            v.row("k", ui.Box { w: .Fixed(indent), h: .Fixed(line_h), align: .Center }) { mut v =>
+                if !(items[i].task is .None) {
                     p.render_task_box(items[i].task is .Checked, mut v)
+                } else if marks[i] == BULLET {
+                    draw_dot(v.measure_text(BULLET, font) / 2.0, line_h / 2.0, look, mut v)
+                } else {
+                    v.text("m", marks[i], v.style(ui.Style { color: .Some(muted(look.light)), font }))
                 }
             }
             v.col("c", ui.Box { w: .Fixed(at.width - indent), min_h: line_h }) { mut v =>
-                h = std.num.max(h, p.render_all(items[i].children, Spot { x: at.x + indent, y: y + pad, width: at.width - indent, ..at }, mut v))
+                h = std.num.max(h, p.render_all(items[i].children, .Some(gap), Spot { x: at.x + indent, y, width: at.width - indent, ..at }, mut v))
             }
         }
-        y += h + 2.0 * pad
+        y += h + after
     }
     y - at.y
 }
@@ -184,18 +172,28 @@ fn Pen.render_runs(mut p: Pen, runs: Vec<vellum.blocks.Run>, size: f32, at: Spot
 
 /// The pieces of one line; `box` is where its text sits in the row.
 priv fn render_line(line: Vec<vellum.layout.Piece>, box: ui.Rect, size: f32, quiet: bool, look: vellum.state.Look, mut v: ui.View<Msg>) {
-    // Code boxes and strike lines go behind the words, spaces included.
-    let x = box.x
-    for piece in line {
-        if piece.style.code { fill(ui.Rect.new(x, box.y + 2.0, piece.w, box.h - 4.0), code_bg(look.light), mut v) }
-        if piece.style.strike { fill(ui.Rect.new(x, box.y + box.h / 2.0, piece.w, 1.0), ink_for(piece.style, quiet, look), mut v) }
-        x += piece.w
-    }
+    paint_marks(line, box, size, quiet, look, mut v)
     if box.x > 0.0 { v.spacer("sh", .Fixed(box.x), .Fixed(box.h)) }
     for i in 0..line.len() {
         let style = v.style(ui.Style { color: .Some(ink_for(line[i].style, quiet, look)), font: font_for(line[i].style, look.plex, size) })
         // Exactly the measured width: what a click is mapped with.
-        v.row_ix(i, ui.Box { w: .Fixed(line[i].w), h: .Hug }) { mut v => render_piece(line[i], box.h, style, mut v) }
+        v.row_ix(i, ui.Box { w: .Fixed(line[i].w), h: .Fixed(std.num.max(box.h, line[i].h)), align: .Center }) { mut v => render_piece(line[i], box.h, style, mut v) }
+    }
+}
+
+/// What goes behind the words of a line, spaces between them included: the
+/// box of code, the line under a link, the one through struck text.
+priv fn paint_marks(line: Vec<vellum.layout.Piece>, box: ui.Rect, size: f32, quiet: bool, look: vellum.state.Look, mut v: ui.View<Msg>) {
+    let mid = box.y + box.h / 2.0
+    for (x, w) in vellum.layout.stretches(line, { s => s.code }) {
+        let h = vellum.layout.letter_height(size)
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(box.x + x - 2.0, mid - h / 2.0, w + 4.0, h), fill: code_bg(look.light), radius: 4.0 })
+    }
+    for (x, w) in vellum.layout.stretches(line, { s => s.link }) {
+        fill(ui.Rect.new(box.x + x, mid + size * 0.55, w, 1.0), link_line(look.light), mut v)
+    }
+    for (x, w) in vellum.layout.stretches(line, { s => s.strike }) {
+        fill(ui.Rect.new(box.x + x, mid + 1.0, w, 1.0), ink_for(vellum.blocks.RunStyle {}, quiet, look), mut v)
     }
 }
 
@@ -216,26 +214,43 @@ priv fn Pen.render_code(mut p: Pen, text: str, at: Spot, mut v: ui.View<Msg>) ->
     let width = at.width - 2.0 * CODE_PAD_X
     let body = if text.ends_with("\n") { text[0..text.len() - 1] } else { text }
     let rows = vellum.layout.source_rows(body, width, look.scale, true) { t, style, size => v.measure_text(t, font_for(style, look.plex, size)) }
-    let shell = v.style(ui.Style { bg: .Some(code_bg(look.light)), radius: 4.0, pad: ui.Insets.xy(CODE_PAD_X, CODE_PAD_Y), clip_children: true })
-    let mono = v.style(ui.Style { color: .Some(paper(look.light)), font: bar_font(look, vellum.layout.BODY_PT * look.scale) })
-    let top = at.y + CODE_PAD_Y
-    v.col("code", ui.Box { w: .Fixed(at.width), style: shell }) { mut v =>
-        for i in 0..rows.len() {
-            let r = rows[i]
-            v.row_ix(i, ui.Box { h: .Fixed(r.h), align: .Center }) { mut v =>
-                if r.pieces.any({ piece => piece.ink is .Emoji }) {
-                    for k in 0..r.pieces.len() {
-                        v.row_ix(k, ui.Box { w: .Fixed(r.pieces[k].w), h: .Hug }) { mut v => render_piece(r.pieces[k], r.h, mono, mut v) }
-                    }
-                } else {
-                    v.text("t", if r.pieces.is_empty() { " " } else { vellum.layout.text_of(r.pieces) }, mono)
+    let shell = v.style(ui.Style { bg: .Some(code_bg(look.light)), radius: CODE_CORNER, pad: ui.Insets.xy(CODE_PAD_X, CODE_PAD_Y), clip_children: true })
+    let inner = Spot { x: at.x + CODE_PAD_X, y: at.y + CODE_PAD_Y, width, ..at }
+    let h: f32 = 0.0
+    v.col("code", ui.Box { w: .Fixed(at.width), style: shell }) { mut v => h = p.render_rows(rows, paper(look.light), inner, mut v) }
+    h + 2.0 * CODE_PAD_Y
+}
+
+/// HTML, which is not carried out: its source, out of the way and where the
+/// editor has it.
+priv fn Pen.render_raw(mut p: Pen, text: str, at: Spot, mut v: ui.View<Msg>) -> f32 {
+    let look = p.app.look
+    let rows = vellum.layout.source_rows(text.trim_end(), at.width, look.scale, false) { t, style, size => v.measure_text(t, font_for(style, look.plex, size)) }
+    let h: f32 = 0.0
+    v.col("raw", ui.Box { w: .Fixed(at.width) }) { mut v => h = p.render_rows(rows, muted(look.light), at, mut v) }
+    h
+}
+
+/// Draws source rows in one plain ink and returns their height.
+priv fn Pen.render_rows(mut p: Pen, rows: Vec<vellum.layout.SourceRow>, ink: ui.Color, at: Spot, mut v: ui.View<Msg>) -> f32 {
+    let end: f32 = 0.0
+    for i in 0..rows.len() {
+        let r = rows[i]
+        let style = v.style(ui.Style { color: .Some(ink), font: bar_font(p.app.look, r.size) })
+        if r.y > end { v.spacer("s${i}", .Fill, .Fixed(r.y - end)) }
+        v.row_ix(i, ui.Box { h: .Fixed(r.h), align: .Center }) { mut v =>
+            if r.pieces.any({ piece => piece.ink is .Emoji }) {
+                for k in 0..r.pieces.len() {
+                    v.row_ix(k, ui.Box { w: .Fixed(r.pieces[k].w), h: .Hug }) { mut v => render_piece(r.pieces[k], r.h, style, mut v) }
                 }
+            } else {
+                v.text("t", if r.pieces.is_empty() { " " } else { vellum.layout.text_of(r.pieces) }, style)
             }
-            p.rows.push(vellum.layout.RenderedRow { x: at.x + CODE_PAD_X, y: top + r.y, w: width, h: r.h, pieces: r.pieces.clone(), breaks: !vellum.layout.is_soft_wrap(rows, i) })
         }
+        p.rows.push(vellum.layout.RenderedRow { x: at.x, y: at.y + r.y, w: at.width, h: r.h, pieces: r.pieces.clone(), breaks: !vellum.layout.is_soft_wrap(rows, i) })
+        end = r.y + r.h
     }
-    let last = rows[rows.len() - 1]
-    last.y + last.h + 2.0 * CODE_PAD_Y
+    end
 }
 
 /// The loaded picture for `target`, if there is one.

@@ -1,24 +1,59 @@
-/// Type sizes in points. One family, one size for the body; weight and a little
-/// scale carry all the structure.
+/// Type sizes and the space between things, in points at the normal text size.
+/// Size, weight and space carry all the structure; nothing is boxed but code.
 namespace vellum.layout
 
-pub const LINE_H: f32 = 22.0
-pub const BODY_PT: f32 = 14.0
+/// Body text and its line: 1.7 times the size, as mono faces need more air.
+pub const BODY_PT: f32 = 15.0
+pub const LINE_H: f32 = 26.0
+pub const CODE_PT: f32 = 13.5
+pub const CODE_LINE_H: f32 = 21.0
 
 /// How far a quote's text sits from the left of its bar.
 pub const QUOTE_INDENT: f32 = 20.0
 
+/// Between paragraphs, and between any two blocks that ask for nothing else.
+pub const SPACE: f32 = 20.0
+/// Between the items of a list.
+pub const ITEM_SPACE: f32 = 6.0
+
+/// How tall the letters of text at `size` points are, tails included: the caret
+/// and the box behind inline code.
+pub fn letter_height(size: f32) -> f32 { size * 1.45 }
+
 /// Line height for text at `size` points: the body line, or more for headings.
-pub fn line_height(size: f32, scale: f32) -> f32 { std.num.max(size * 1.45, LINE_H * scale) }
+pub fn line_height(size: f32, scale: f32) -> f32 { std.num.max(size * 1.35, LINE_H * scale) }
 
 /// Text size of a heading level, or of the body at level 0.
 pub fn text_size(level: u64, scale: f32) -> f32 {
     let pt: f32 = match level {
-        0 => BODY_PT
-        1 => 19.0
-        2 => 16.5
-        3 => 14.5
-        _ => 13.0
+        1 => 28.0
+        2 => 21.0
+        3 => 17.0
+        5 | 6 => 13.5
+        _ => BODY_PT
     }
     pt * scale
 }
+
+/// The space between two blocks that follow each other. A heading belongs to
+/// what comes after it, so it stands well apart from what came before.
+pub fn space_between(above: vellum.blocks.Node, below: vellum.blocks.Node, scale: f32) -> f32 {
+    let pt = if below is .Heading { level, .. } && !(above is .Heading { level: over, .. } && over < level) {
+        match level { 1 => 52.0, 2 => 44.0, 3 => 36.0, _ => 30.0 }
+    } else if above is .Heading { level, .. } {
+        // A subheading right under its heading needs no full break.
+        under_heading(level) + if below is .Heading { .. } { 8.0 } else if is_set_apart(below) { 4.0 } else { 0.0 }
+    } else if is_set_apart(above) || is_set_apart(below) {
+        SPACE + 4.0
+    } else {
+        SPACE
+    }
+    pt * scale
+}
+
+priv fn under_heading(level: u64) -> f32 {
+    match level { 1 => 20.0, 2 => 16.0, 3 => 12.0, _ => 10.0 }
+}
+
+/// Blocks with lines or a box of their own.
+priv fn is_set_apart(node: vellum.blocks.Node) -> bool { node is .Code { .. } | .Table { .. } }

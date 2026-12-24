@@ -2,9 +2,6 @@
 /// its source in an editor.
 namespace vellum.view
 
-priv const BLOCK_GAP: f32 = 11.0
-/// Extra space after a paragraph.
-priv const PARA_GAP: f32 = 8.0
 priv const TOP_PAD: f32 = 54.0
 priv const SIDE_PAD: f32 = 26.0
 
@@ -34,7 +31,7 @@ pub fn draw(app: vellum.state.App, mut v: ui.View<Msg>) {
     let side = sidebar_width(app, window_w)
     // The column is centered: equal side margins around the chosen measure.
     let page_w = window_w - side
-    let width = column_width(app.look.measure, page_w)
+    let width = column_width(app.look, page_w)
     v.col("root", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(bg(app.look.light)) }) }) { mut v =>
         draw_title(app, mut v)
         if app.has_tabs() { draw_tabs(app, mut v) }
@@ -117,12 +114,21 @@ priv fn draw_blocks(app: vellum.state.App, width: f32, mut v: ui.View<Msg>) {
     v.on_input(|move ev| if ev.kind is .Down { .. } { .Send(Msg.Focus { block: 0, at: 0 }) } else { .Pass })
 }
 
+/// The space under block `ix`, the same whether it is rendered or edited.
+priv fn space_after(app: vellum.state.App, ix: u64) -> f32 {
+    let usual = vellum.layout.SPACE * app.look.scale
+    if ix + 1 >= app.file().doc.blocks.len() { return usual }
+    // The caret stands on an empty line there.
+    if app.file().doc.editor is .Some(e) && e.is_gap() && e.block == ix { return usual }
+    vellum.layout.space_between(app.file().doc.blocks[ix].node, app.file().doc.blocks[ix + 1].node, app.look.scale)
+}
+
 /// Block `ix` rendered; a click focuses it at the character under the pointer.
 priv fn draw_rendered(app: vellum.state.App, ix: u64, width: f32, mut v: ui.View<Msg>) {
     let ink = Pen { app, block: ix }
     // The space between blocks is the block's own bottom padding, so a click
     // there lands in the block above instead of in a dead strip.
-    v.col_ix(ix, ui.Box { w: .Fill, pad: bottom_pad(BLOCK_GAP) }) { mut v =>
+    v.col_ix(ix, ui.Box { w: .Fill, pad: bottom_pad(space_after(app, ix)) }) { mut v =>
         let _ = ink.render(app.file().doc.blocks[ix].node, Spot { width }, mut v)
     }
     v.on_input(|move ev| rendered_reply(ix, app.file().doc.block_source(ix), ink.rows, app.hover, move ev))
@@ -130,18 +136,14 @@ priv fn draw_rendered(app: vellum.state.App, ix: u64, width: f32, mut v: ui.View
 
 priv fn draw_edited(app: vellum.state.App, e: vellum.editor.Editor, width: f32, mut v: ui.View<Msg>) {
     let last = e.last_block()
-    let para = !e.is_gap() && last < app.file().doc.blocks.len() && app.file().doc.blocks[last].node is .Para { .. }
-    // Keep the space a rendered paragraph or quote ends with, so entering one does not
-    // pull up everything below it.
-    let spaced = para || !e.is_gap() && last < app.file().doc.blocks.len() && app.file().doc.blocks[last].node is .Quote { .. }
-    let area = ui.Box { w: .Fill, pad: bottom_pad(BLOCK_GAP + if spaced { PARA_GAP } else { 0.0 }) }
+    let area = ui.Box { w: .Fill, pad: bottom_pad(space_after(app, last)) }
     let layout = lay_out(e, app.look, width, mut v)
     if e.is_gap() {
         v.col("gap", area) { mut v => paint_editor(e, layout, app.look, width, mut v) }
     } else {
         v.col_ix(e.block, area) { mut v =>
             paint_editor(e, layout, app.look, width, mut v)
-            if para && last == e.block { draw_own_pictures(app, last, width, mut v) }
+            if last == e.block && last < app.file().doc.blocks.len() { draw_own_pictures(app, last, width, mut v) }
         }
     }
     v.on_input(|move ev| editor_reply(app, e, layout, move ev))

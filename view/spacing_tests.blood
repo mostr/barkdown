@@ -1,0 +1,85 @@
+// The rhythm of the page: what belongs together sits together, and moving the
+// caret through it moves nothing.
+namespace vellum.tests
+
+/// The empty room between the blocks showing `above` and `below`, in points.
+fn room(d: Desk, above: str, below: str) -> f32 {
+    let (a, b) = (word_rect(d, above), word_rect(d, below))
+    b.y - a.y - a.h
+}
+test "a heading stands apart from what it follows and close to what it names" {
+    for mark in ["##", "###", "####"] {
+        let d = open("before\n\n${mark} title\n\nafter")
+        let (over, under) = (room(d, "before", "title"), room(d, "title", "after"))
+        assert over >= 1.6 * under && over > room(open("one\n\ntwo"), "one", "two")
+    }
+    // A new section after an empty one keeps its distance, a subheading does not.
+    assert room(open("### a\n\n## b"), "a", "b") > 1.5 * room(open("## a\n\n### b"), "a", "b")
+    // Larger ones more so, and none at all over the first line of the file.
+    assert room(open("a\n\n## b"), "a", "b") > room(open("a\n\n### b"), "a", "b")
+    assert (word_rect(open("## b"), "b").y - word_rect(open("b"), "b").y).abs() < 6.0
+}
+test "lines and paragraphs have air, and the space grows with the text" {
+    let d = open("one\n\ntwo\n\nthree")
+    let size = vellum.layout.text_size(0, 1.0)
+    assert vellum.layout.line_height(size, 1.0) >= 1.6 * size
+    let step = word_rect(d, "two").y - word_rect(d, "one").y
+    assert step >= 2.6 * size
+    let app = vellum.state.App.new(vellum.document.Document.new("one\n\ntwo"))
+    app.look.scale = 2.0
+    let big = open_in(move app, 800.0, 600.0)
+    assert (word_rect(big, "two").y - word_rect(big, "one").y - 2.0 * step).abs() < 1.5
+}
+test "list items are apart from each other, but closer than paragraphs" {
+    let usual = word_rect(open("one\n\ntwo"), "two").y - word_rect(open("one\n\ntwo"), "one").y
+    let line = vellum.layout.line_height(vellum.layout.text_size(0, 1.0), 1.0)
+    let d = open("- one\n- two\n  - three\n- four")
+    for (a, b) in [("one", "two"), ("two", "three"), ("three", "four")] {
+        let step = word_rect(d, b).y - word_rect(d, a).y
+        assert step >= line + 3.0 && step < usual
+    }
+}
+test "entering a block moves neither its text nor what follows" {
+    for (text, word) in [
+        ("some text\n\nnext", "some"), ("# title\n\nnext", "title"), ("## title\n\nnext", "title"),
+        ("- one\n- two\n  - three\n- four\n\nnext", "one"), ("1. one\n2. two\n\nnext", "one"), ("- one\n\n- two\n\n- three\n\nnext", "one"), ("> quoted\n>\n> more\n\nnext", "quoted"),
+        ("```\ncode\nmore\n```\n\nnext", "code"), ("> quoted\n\nnext", "quoted"), ("<div>x</div>\n\nnext", "<div>x</div>"),
+    ] {
+        let d = open("${text}")
+        let below = rect(d, vellum.view.block_id(1)).y
+        let line = word_rect(d, word)
+        click_word(mut d, word)
+        assert d.app.file().doc.focus() == .Some(0)
+        assert (rect(d, vellum.view.block_id(1)).y - below).abs() < 0.6
+        let at = caret(d)
+        assert (at.y + at.h / 2.0 - line.y - line.h / 2.0).abs() < 1.1
+    }
+    let d = open("a\n\n---\n\nnext")
+    let below = rect(d, vellum.view.block_id(2)).y
+    click_block(mut d, 1)
+    assert d.app.file().doc.focus() == .Some(1) && (rect(d, vellum.view.block_id(2)).y - below).abs() < 0.6
+}
+test "HTML is a quiet line at the margin, code is in a box" {
+    let d = open("text\n\n<img src=x>\n\n```\ncode\n```")
+    let left = word_rect(d, "text").x
+    assert (word_rect(d, "<img src=x>").x - left).abs() < 0.5 && word_rect(d, "code").x - left >= 12.0
+}
+test "a table starts at the margin and has a line under each row but the last" {
+    let d = open("text\n\n| aa | bb |\n|---|---|\n| cc | dd |\n| ee | ff |")
+    assert (word_rect(d, "aa").x - word_rect(d, "text").x).abs() < 0.5
+    let table = vellum.view.block_id(1).child("tbl")
+    for (line, above, below) in [("ln0", "aa", "cc"), ("ln1", "cc", "ee")] {
+        let y = rect(d, table.child(line)).y
+        assert y >= word_rect(d, above).y + word_rect(d, above).h + 4.0 && y + 4.0 <= word_rect(d, below).y
+    }
+    assert !is_drawn(d, table.child("ln2"))
+}
+test "a line of text is easy to follow: some 60 to 80 characters on a laptop, at any text size" {
+    for scale in [1.0f32, 1.3] {
+        let app = vellum.state.App.new(vellum.document.Document.new("x"))
+        app.look.scale = scale
+        let d = open_in(move app, 1440.0, 900.0)
+        let chars = rect(d, vellum.view.column_id()).w / (0.6 * vellum.layout.text_size(0, scale))
+        assert chars >= 60.0 && chars <= 80.0
+    }
+}

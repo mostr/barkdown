@@ -30,7 +30,7 @@ pub struct Item {
 
 pub enum Node {
     Heading { level: u64, runs: Vec<Run> }
-    Para { runs: Vec<Run>, tight: bool }
+    Para { runs: Vec<Run> }
     Code { text: str }
     Rule
     Quote { children: Vec<Node> }

@@ -206,7 +206,7 @@ test "clicking into a quote leaves its text where it was" {
     let d = open(text)
     let before = word_rect(d, "target")
     assert click_word(mut d, "target").starts_with("target")
-    assert (caret(d).x - before.x).abs() < 1.5 && (caret(d).y - before.y).abs() < 3.0
+    assert (caret(d).x - before.x).abs() < 1.5 && (caret(d).y + caret(d).h / 2.0 - before.y - before.h / 2.0).abs() < 1.5
 }
 test "an empty quote still shows its bar after the caret has left" {
     let d = open("> \n\nbelow")

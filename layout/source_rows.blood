@@ -23,9 +23,15 @@ pub struct SourceRow {
 pub fn source_rows(text: str, max_w: f32, scale: f32, code: bool, measure: (str, vellum.blocks.RunStyle, f32) -> f32) -> Vec<SourceRow> {
     let rows: Vec<SourceRow> = []
     let y: f32 = 0.0
+    let after_blank = true
     for line in move source_lines(text, code) {
-        let size = text_size(line.level, scale)
-        let h = line_height(size, scale)
+        let size = if code { CODE_PT * scale } else { text_size(line.level, scale) }
+        let h = if code { CODE_LINE_H * scale } else { line_height(size, scale) }
+        // Spaced as on the rendered page: items stand apart, and an empty line
+        // is the space between what it separates.
+        if line.is_item && !after_blank { y += ITEM_SPACE * scale }
+        if line.is_blank && line.start > 0 && line.start < text.len() { h = SPACE * scale }
+        after_blank = line.is_blank
         for p in mut line.pieces { p.w = measure(p.text, p.style, size) }
         let start = line.start
         for p in mut line.quotes { p.w = QUOTE_INDENT }

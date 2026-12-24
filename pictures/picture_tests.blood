@@ -46,10 +46,10 @@ test "a picture beside the document is drawn at its size, a wide one shrinks to 
         png("/d/w.png", 1120, 200)?
         let app = in_folder("![alt](img/a%20b.png)\n\n![wide](w.png)")
         load(mut app)
-        assert drawn_sizes(app) == "40x30 560x100"
+        assert drawn_sizes(app) == "40x30 648x115"
         // It stays while its line is edited.
         let _ = app.files[0].doc.enter(0, 0)
-        assert drawn_sizes(app) == "40x30 560x100"
+        assert drawn_sizes(app) == "40x30 648x115"
     }
 }
 test "pictures in lists, quotes, tables and links are found, web ones are not loaded" {

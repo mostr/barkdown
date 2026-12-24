@@ -90,7 +90,7 @@ priv fn close_frame(mut stack: Vec<Frame>) -> Option<Node> {
     let node = match frame.kind {
         .Quote => Node.Quote { children: frame.children }
         .List => Node.List { ordered: frame.ordered, start: frame.first, items: frame.items, tight: frame.tight }
-        .Item => Node.Para { runs: [], tight: true }
+        .Item => Node.Para { runs: [] }
     }
     if stack.len() > 0 {
         let n = stack.len() - 1
@@ -178,8 +178,7 @@ priv fn blocks_from_batch(batch: md.Batch, mut inlines: md.Inlines) -> Vec<Block
             .Para { text, .. } => {
                 let runs: Vec<Run> = []
                 inline_runs(mut inlines, batch.text, text, mut runs)
-                let tight = md.is_tight_para(batch.events, i)
-                push_leaf(mut stack, mut out, Node.Para { runs, tight }, batch.sources[i])
+                push_leaf(mut stack, mut out, Node.Para { runs }, batch.sources[i])
             }
             .Rule => push_leaf(mut stack, mut out, Node.Rule, batch.sources[i]),
             .Code { text, .. } => {

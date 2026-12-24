@@ -8,6 +8,10 @@ priv struct SourceLine {
     start: u64
     /// ATX heading level, 0 for body text.
     level: u64 = 0
+    /// It starts a list item.
+    is_item: bool = false
+    /// Nothing is on it: it only separates.
+    is_blank: bool = false
     /// Its quote markers, one piece each; they stand before `pieces`.
     quotes: Vec<Piece> = []
     pieces: Vec<Piece> = []
@@ -33,8 +37,11 @@ priv fn source_lines(text: str, code: bool) -> Vec<SourceLine> {
             let body = vellum.source.text_start(text, at, end)
             // Past the space that belongs to the last `>`.
             let quoted = push_quotes(mut line.quotes, text, at, end)
-            push_marker(mut line.pieces, text, quoted, std.num.max(body, quoted), end)
-            push_styled(mut line.pieces, text, std.num.max(body, quoted), end, vellum.blocks.RunStyle {})
+            let mark = vellum.source.list_mark(text, vellum.source.quote_end(text, at, end), end)
+            line.is_item = mark is .Some(_)
+            push_marker(mut line.pieces, text, mark, quoted, std.num.max(body, quoted), end)
+            push_styled(mut line.pieces, text, std.num.max(body, quoted), end, vellum.blocks.RunStyle { bold: line.level > 0 })
+            line.is_blank = line.pieces.is_empty()
         }
         out.push(move line)
         at = end + 1
@@ -57,10 +64,10 @@ priv fn push_quotes(mut out: Vec<Piece>, text: str, at: u64, end: u64) -> u64 {
 }
 
 /// The other markers before the line's own text, its bullet apart from the rest.
-priv fn push_marker(mut out: Vec<Piece>, text: str, at: u64, body: u64, end: u64) {
+priv fn push_marker(mut out: Vec<Piece>, text: str, mark: Option<vellum.source.ListMark>, at: u64, body: u64, end: u64) {
     let faint = Piece { text: "", ink: .Mark }
     let rest = at
-    if vellum.source.list_mark(text, vellum.source.quote_end(text, at, end), end) is .Some(mark) && mark.number is .None {
+    if mark is .Some(mark) && mark.number is .None {
         push_words(mut out, text[at..mark.at], faint)
         out.push(Piece { text: text[mark.at..mark.at + 1].clone(), ink: .Bullet })
         rest = mark.at + 1

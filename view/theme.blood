@@ -22,8 +22,14 @@ priv fn bg(light: bool) -> ui.Color {
     if light { ui.Color.srgb(250, 250, 248, 1.0) } else { ui.Color.srgb(24, 24, 26, 1.0) }
 }
 
+/// Text.
 priv fn paper(light: bool) -> ui.Color {
-    if light { ui.Color.srgb(34, 34, 36, 1.0) } else { ui.Color.srgb(214, 214, 212, 1.0) }
+    if light { ui.Color.srgb(58, 60, 64, 1.0) } else { ui.Color.srgb(200, 200, 197, 1.0) }
+}
+
+/// Headings and bold words: darker than the text, so weight is not all they have.
+priv fn strong(light: bool) -> ui.Color {
+    if light { ui.Color.srgb(22, 22, 24, 1.0) } else { ui.Color.srgb(240, 240, 237, 1.0) }
 }
 
 priv fn muted(light: bool) -> ui.Color {
@@ -36,6 +42,11 @@ priv fn faint(light: bool) -> ui.Color {
 
 priv fn link(light: bool) -> ui.Color {
     if light { ui.Color.srgb(62, 99, 155, 1.0) } else { ui.Color.srgb(120, 152, 200, 1.0) }
+}
+
+/// The line under a link, fainter than its words.
+priv fn link_line(light: bool) -> ui.Color {
+    if light { ui.Color.srgb(178, 194, 218, 1.0) } else { ui.Color.srgb(62, 76, 98, 1.0) }
 }
 
 /// Text in quotes: a step back from the rest, still easy to read.
@@ -52,7 +63,7 @@ priv fn sel(light: bool) -> ui.Color {
 }
 
 priv fn code_bg(light: bool) -> ui.Color {
-    if light { ui.Color.srgb(243, 243, 239, 1.0) } else { ui.Color.srgb(31, 31, 34, 1.0) }
+    if light { ui.Color.srgb(241, 241, 237, 1.0) } else { ui.Color.srgb(33, 33, 36, 1.0) }
 }
 
 priv fn hairline(light: bool) -> ui.Color {
@@ -88,19 +99,21 @@ priv fn bar_font(look: vellum.state.Look, size: f32) -> ui.Font { font_for(vellu
 
 /// Ink of one inline style; `quiet` text (quotes) is dimmed.
 priv fn ink_for(style: vellum.blocks.RunStyle, quiet: bool, look: vellum.state.Look) -> ui.Color {
-    if style.link { link(look.light) } else if quiet { quoted(look.light) } else { paper(look.light) }
+    if style.link { link(look.light) } else if quiet { quoted(look.light) } else if style.bold { strong(look.light) } else { paper(look.light) }
 }
 
 /// Column width in a window `window_w` points wide, never wider than the window
 /// without its side margins.
-priv fn column_width(m: vellum.state.Measure, window_w: f32) -> f32 {
+priv fn column_width(look: vellum.state.Look, window_w: f32) -> f32 {
     let avail = window_w - 2.0 * SIDE_PAD
-    let want = match m {
-        // About half the window: a reading width on a laptop, a broad column
-        // on a big or panoramic screen, never edge to edge.
-        .Auto => std.num.clamp(window_w * 0.55, 560.0, 1400.0)
-        .Narrow => 560.0
-        .Wide => 880.0
+    // Counted in characters, so that larger text keeps its line breaks.
+    let char_w = 0.6 * vellum.layout.BODY_PT * look.scale
+    let want = match look.measure {
+        // A reading line on a laptop, a broader column on a big or panoramic
+        // screen, never edge to edge.
+        .Auto => std.num.clamp(window_w * 0.4, 72.0 * char_w, 100.0 * char_w)
+        .Narrow => 62.0 * char_w
+        .Wide => 110.0 * char_w
         .Full => avail
     }
     std.num.min(want, avail)

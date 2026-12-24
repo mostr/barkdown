@@ -124,3 +124,21 @@ pub fn text_of(pieces: Vec<Piece>) -> str {
     for p in pieces { out.push(p.text) }
     out
 }
+
+/// Where the text whose style `picks` chooses runs on, markers and pictures aside: how far from the
+/// start of the line each stretch begins, and how wide it is.
+pub fn stretches(line: Vec<Piece>, picks: (vellum.blocks.RunStyle) -> bool) -> Vec<(f32, f32)> {
+    let out: Vec<(f32, f32)> = []
+    let x: f32 = 0.0
+    let from: f32 = 0.0
+    let inside = false
+    for p in line {
+        let hit = p.ink is .Text | .Emoji && p.picture.is_none() && picks(p.style)
+        if hit && !inside { from = x }
+        if !hit && inside { out.push((from, x - from)) }
+        inside = hit
+        x += p.w
+    }
+    if inside { out.push((from, x - from)) }
+    out
+}
