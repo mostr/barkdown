@@ -1,6 +1,6 @@
 /// The editor of the focused block: its source, selection and basic edits.
 /// It knows one stretch of text; the document splices it back after each edit.
-namespace vellum.editor
+namespace barkdown.editor
 
 /// IME text being composed at the caret.
 pub struct Preedit {
@@ -108,12 +108,12 @@ pub fn Editor.replace(mut e: Editor, lo: u64, hi: u64, text: str) {
     e.set_caret(lo + text.len(), false)
 }
 
-pub fn Editor.paste(mut e: Editor, text: str) -> bool { e.insert(vellum.source.unix_lines(text)) }
+pub fn Editor.paste(mut e: Editor, text: str) -> bool { e.insert(barkdown.source.unix_lines(text)) }
 
 priv fn word_around(text: str, at: u64) -> (u64, u64) {
     let lo = at
     let hi = at
-    while lo > 0 && vellum.source.is_word_byte(text.byte(lo - 1)) { lo -= 1 }
-    while hi < text.len() && vellum.source.is_word_byte(text.byte(hi)) { hi += 1 }
+    while lo > 0 && barkdown.source.is_word_byte(text.byte(lo - 1)) { lo -= 1 }
+    while hi < text.len() && barkdown.source.is_word_byte(text.byte(hi)) { hi += 1 }
     (lo, hi)
 }

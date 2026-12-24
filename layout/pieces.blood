@@ -1,10 +1,10 @@
 /// Text cut into the pieces lines are laid out from: words, spaces, emoji and
 /// pictures. Both the rendered page and the source editor use them.
-namespace vellum.layout
+namespace barkdown.layout
 
 pub struct Piece {
     pub text: str
-    pub style: vellum.blocks.RunStyle = vellum.blocks.RunStyle {}
+    pub style: barkdown.blocks.RunStyle = barkdown.blocks.RunStyle {}
     /// The target of the link it belongs to.
     pub link: Option<str> = .None
     pub w: f32 = 0.0
@@ -34,7 +34,7 @@ pub enum Ink {
 }
 
 /// Pieces of parsed runs. A hard break becomes a forced line break.
-pub fn run_pieces(runs: Vec<vellum.blocks.Run>) -> Vec<Piece> {
+pub fn run_pieces(runs: Vec<barkdown.blocks.Run>) -> Vec<Piece> {
     let out: Vec<Piece> = []
     for run in runs {
         let base = Piece { text: "", style: run.style, link: run.dest.clone(), image: run.image.clone() }
@@ -83,7 +83,7 @@ priv fn is_gap(b: u8) -> bool { b == ' ' || b == '\t' }
 
 /// Cuts words wider than `max_w` (URLs, unspaced scripts) into parts that fit,
 /// between whole characters.
-pub fn split_wide(move pieces: Vec<Piece>, max_w: f32, measure: (str, vellum.blocks.RunStyle) -> f32) -> Vec<Piece> {
+pub fn split_wide(move pieces: Vec<Piece>, max_w: f32, measure: (str, barkdown.blocks.RunStyle) -> f32) -> Vec<Piece> {
     let out: Vec<Piece> = []
     for p in move pieces {
         if p.w <= max_w || p.hard || p.is_space || p.ink is .Emoji || p.image is .Some(_) {
@@ -127,7 +127,7 @@ pub fn text_of(pieces: Vec<Piece>) -> str {
 
 /// Where the text whose style `picks` chooses runs on, markers and pictures aside: how far from the
 /// start of the line each stretch begins, and how wide it is.
-pub fn stretches(line: Vec<Piece>, picks: (vellum.blocks.RunStyle) -> bool) -> Vec<(f32, f32)> {
+pub fn stretches(line: Vec<Piece>, picks: (barkdown.blocks.RunStyle) -> bool) -> Vec<(f32, f32)> {
     let out: Vec<(f32, f32)> = []
     let x: f32 = 0.0
     let from: f32 = 0.0

@@ -1,5 +1,5 @@
 /// Link targets written in Markdown source.
-namespace vellum.source
+namespace barkdown.source
 
 /// The link target written around offset `at`.
 pub fn link_at(text: str, at: u64) -> Option<str> {

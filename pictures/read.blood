@@ -1,5 +1,5 @@
 /// Reading and decoding picture files.
-namespace vellum.pictures
+namespace barkdown.pictures
 
 /// A picture file's content. `w` and `h` are its size in the document; the pixels
 /// may be fewer, for very large files.

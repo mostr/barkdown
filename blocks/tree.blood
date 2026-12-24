@@ -1,5 +1,5 @@
 /// The parsed document: blocks, their nodes and inline runs.
-namespace vellum.blocks
+namespace barkdown.blocks
 
 @derive(Copy, Eq, Show)
 pub struct RunStyle {

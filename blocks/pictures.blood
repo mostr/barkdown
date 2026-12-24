@@ -1,5 +1,5 @@
 /// Pictures used in a document.
-namespace vellum.blocks
+namespace barkdown.blocks
 
 /// The target of every picture, in order.
 pub fn picture_targets(blocks: Vec<Block>) -> Vec<str> {

@@ -1,5 +1,5 @@
 /// Inline events to runs, and tables to rows of them.
-namespace vellum.blocks
+namespace barkdown.blocks
 
 priv fn push_run(mut runs: Vec<Run>, text: str, style: RunStyle, dest: Option<str>, hard: bool) {
     if text.len() == 0 { return }

@@ -1,5 +1,5 @@
 /// The open files and which of them is shown.
-namespace vellum.state
+namespace barkdown.state
 
 /// One open file with everything that belongs to it alone.
 pub struct OpenFile {
@@ -7,9 +7,9 @@ pub struct OpenFile {
     pub id: u64 = 0
     /// Tells untitled files apart.
     number: u64 = 1
-    pub doc: vellum.document.Document = vellum.document.Document {}
+    pub doc: barkdown.document.Document = barkdown.document.Document {}
     /// The open find bar.
-    pub find: Option<vellum.document.Find> = .None
+    pub find: Option<barkdown.document.Find> = .None
     /// The find field has the keyboard, not the text.
     pub in_find: bool = false
     pub scroll: Scroll = Scroll {}
@@ -17,15 +17,15 @@ pub struct OpenFile {
     pub offset: f32 = 0.0
     /// How much of that is room for the find box above the text.
     pub inset: f32 = 0.0
-    pub pictures: Vec<vellum.pictures.Picture> = []
+    pub pictures: Vec<barkdown.pictures.Picture> = []
     /// A press is held: moves extend the selection, plain hover does not.
     pub dragging: bool = false
     /// The file on disk as it was last read in the background.
-    pub seen: Option<vellum.paths.Stamp> = .None
+    pub seen: Option<barkdown.paths.Stamp> = .None
 }
 
 /// An app showing just `doc`.
-pub fn App.new(move doc: vellum.document.Document) -> App { App { files: [OpenFile { doc }] } }
+pub fn App.new(move doc: barkdown.document.Document) -> App { App { files: [OpenFile { doc }] } }
 
 /// The file being shown.
 pub fn App.file(app: App) -> view OpenFile from { app } { app.files[app.active] }
@@ -35,7 +35,7 @@ pub fn App.find_file(app: App, id: u64) -> Option<u64> { app.files.find_index({ 
 
 /// Lists `doc` as another file and shows it. An untouched untitled page, such as
 /// the start page, makes room for it.
-pub fn App.add(mut app: App, move doc: vellum.document.Document) {
+pub fn App.add(mut app: App, move doc: barkdown.document.Document) {
     let fresh = OpenFile { id: app.next_id, doc }
     app.next_id += 1
     if app.file().is_untouched() {
@@ -86,7 +86,7 @@ pub fn App.remove(mut app: App, ix: u64) {
     let .Some(gone) = app.files.try_remove(ix) else { return }
     for p in gone.pictures { if !p.id.is_none() { app.free_pictures.push(p.id) } }
     if app.files.is_empty() {
-        app.files.push(OpenFile { id: app.next_id, doc: vellum.document.Document.new("") })
+        app.files.push(OpenFile { id: app.next_id, doc: barkdown.document.Document.new("") })
         app.next_id += 1
     }
     let was_shown = ix == app.active
@@ -115,7 +115,7 @@ pub fn OpenFile.is_safe(f: OpenFile) -> bool {
 
 /// What the file is called in the window.
 pub fn OpenFile.name(f: OpenFile) -> str {
-    if f.doc.file.path is .Some(p) { return vellum.paths.basename(p) }
+    if f.doc.file.path is .Some(p) { return barkdown.paths.basename(p) }
     if f.number > 1 { "Untitled ${f.number}" } else { "Untitled" }
 }
 
@@ -123,18 +123,18 @@ pub fn OpenFile.name(f: OpenFile) -> str {
 /// open file has the same name.
 pub fn App.folder_hint(app: App, ix: u64) -> str {
     let .Some(path) = app.files[ix].doc.file.path else { return "" }
-    let name = vellum.paths.basename(path)
+    let name = barkdown.paths.basename(path)
     let others: Vec<str> = []
     for i in 0..app.files.len() {
-        if i != ix && app.files[i].doc.file.path is .Some(p) && vellum.paths.basename(p) == name { others.push(vellum.paths.short_folder(p, app.home)) }
+        if i != ix && app.files[i].doc.file.path is .Some(p) && barkdown.paths.basename(p) == name { others.push(barkdown.paths.short_folder(p, app.home)) }
     }
-    if others.is_empty() { "" } else { vellum.paths.unlike(vellum.paths.short_folder(path, app.home), others) }
+    if others.is_empty() { "" } else { barkdown.paths.unlike(barkdown.paths.short_folder(path, app.home), others) }
 }
 
 /// Forgets the pictures that the file no longer shows or that changed on disk.
 /// Returns the window's ids to free.
 pub fn OpenFile.drop_stale_pictures(mut f: OpenFile) -> Vec<ui.ImageId> needs { std.sys.Fs } {
-    vellum.pictures.drop_stale(mut f.pictures, f.doc.blocks, f.doc.file.path)
+    barkdown.pictures.drop_stale(mut f.pictures, f.doc.blocks, f.doc.file.path)
 }
 
 /// Whether the window can hold `more` pictures next to those of every open file.
@@ -143,7 +143,7 @@ pub fn OpenFile.drop_stale_pictures(mut f: OpenFile) -> Vec<ui.ImageId> needs { 
 pub fn App.make_room_for_pictures(mut app: App, more: u64) {
     let held: u64 = 0
     for f in app.files { held += f.pictures.len() }
-    if held + more <= vellum.pictures.MAX_PICTURES { return }
+    if held + more <= barkdown.pictures.MAX_PICTURES { return }
     for i in 0..app.files.len() {
         if i == app.active { continue }
         for p in move std.mem.take(mut app.files[i].pictures) { if !p.id.is_none() { app.free_pictures.push(p.id) } }

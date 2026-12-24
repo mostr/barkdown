@@ -1,5 +1,5 @@
 /// File paths, and what link targets in a document mean.
-namespace vellum.paths
+namespace barkdown.paths
 
 /// The last component of `path`.
 pub fn basename(path: str) -> str {

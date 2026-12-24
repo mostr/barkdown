@@ -4,8 +4,8 @@
  
  fn draw_editor(s: Model, width: f32, mut v: ui.View<Msg>) -> Geo {
      match s.ed {
--        .Some(ed) => vellum.paint_editor(ed, s.faces, width, s.light, s.scale, mut v)
-+        .Some(ed) => vellum.paint_editor(ed, vellum.info_of(s, ed), s.faces, width, s.light, s.scale, mut v)
+-        .Some(ed) => barkdown.paint_editor(ed, s.faces, width, s.light, s.scale, mut v)
++        .Some(ed) => barkdown.paint_editor(ed, barkdown.info_of(s, ed), s.faces, width, s.light, s.scale, mut v)
          .None => {
              v.spacer("ed", .Fill, .Fixed(LINE_H * s.scale))
              Geo { lines: [], caret_line: 0u64, caret_x: 0.0, line_h: LINE_H * s.scale }
@@ -23,7 +23,7 @@
      }
  
 +    // Token colours by absolute byte offset in the editor text.
-+    let toks = if ed.code { vellum.flat_tones(ed.text, info) } else { [] }
++    let toks = if ed.code { barkdown.flat_tones(ed.text, info) } else { [] }
      // Line texts, piece by piece in their live style.
      for k in 0..n {
          let x: f32 = hl[k].x0
@@ -37,17 +37,17 @@
                  if p.style.code && !p.mark && !ed.code {
                      let _ = v.paint_rect(ui.PaintRect {
 @@ -300,6 +305,18 @@
-                 let color = if p.bullet { vellum.muted(light) } else if p.mark { vellum.faint(light) } else { vellum.ink_for(p.style, false, light) }
+                 let color = if p.bullet { barkdown.muted(light) } else if p.mark { barkdown.faint(light) } else { barkdown.ink_for(p.style, false, light) }
                  // Bullets draw as the same dot the rendered list uses.
                  let shown = if p.bullet { "•" } else { p.text }
 +                if toks.len() > 0u64 {
-+                    let f = vellum.font_for(p.style, faces, hl[k].size)
++                    let f = barkdown.font_for(p.style, faces, hl[k].size)
 +                    for t in toks {
 +                        let a = if t.start > base { t.start } else { base }
 +                        let b = if t.end < base + p.text.len { t.end } else { base + p.text.len }
 +                        if a >= b { continue }
 +                        let dx = if a == base { 0.0 } else { v.measure_text(p.text[0..a - base], f) }
-+                        let _ = v.paint_text(p.text[a - base..b - base], ui.PaintText { at: ui.Rect.new(x + dx, y, p.w - dx + 2.0, h), color: vellum.tone_ink(t.tone, light), font: f })
++                        let _ = v.paint_text(p.text[a - base..b - base], ui.PaintText { at: ui.Rect.new(x + dx, y, p.w - dx + 2.0, h), color: barkdown.tone_ink(t.tone, light), font: f })
 +                    }
 +                    x += p.w
 +                    continue
@@ -57,22 +57,22 @@
                      color
 @@ -503,7 +520,10 @@
      match node {
-         .Heading { level, runs } => vellum.render_runs(s, runs, vellum.heading_pt(level) * s.scale, false, width, dim, light, mut v)
-         .Para { runs, tight } => vellum.render_runs(s, runs, BODY_PT * s.scale, !tight, width, dim, light, mut v)
--        .Code { text } => vellum.render_code(text, s.faces, light, BODY_PT * s.scale, LINE_H * s.scale, width, mut v)
+         .Heading { level, runs } => barkdown.render_runs(s, runs, barkdown.heading_pt(level) * s.scale, false, width, dim, light, mut v)
+         .Para { runs, tight } => barkdown.render_runs(s, runs, BODY_PT * s.scale, !tight, width, dim, light, mut v)
+-        .Code { text } => barkdown.render_code(text, s.faces, light, BODY_PT * s.scale, LINE_H * s.scale, width, mut v)
 +        .Code { text, info } => {
-+            if vellum.plate_of(s, text) is .Some(k) { vellum.paint_plate(s.plates[k].drawing, light, width, mut v); return }
-+            vellum.render_code(text, info, s.faces, light, BODY_PT * s.scale, LINE_H * s.scale, width, mut v)
++            if barkdown.plate_of(s, text) is .Some(k) { barkdown.paint_plate(s.plates[k].drawing, light, width, mut v); return }
++            barkdown.render_code(text, info, s.faces, light, BODY_PT * s.scale, LINE_H * s.scale, width, mut v)
 +        }
-         .Rule => vellum.render_rule(light, mut v)
+         .Rule => barkdown.render_rule(light, mut v)
          .Quote { children } => {
              let bar = v.style(ui.Style {
 @@ -537,7 +557,7 @@
              }
          }
-         .Table { rows, aligns } => vellum.render_table(s, rows, aligns, width, light, mut v)
--        .Raw { text } => vellum.render_code(text, s.faces, light, BODY_PT * s.scale, LINE_H * s.scale, width, mut v)
-+        .Raw { text } => vellum.render_code(text, "", s.faces, light, BODY_PT * s.scale, LINE_H * s.scale, width, mut v)
+         .Table { rows, aligns } => barkdown.render_table(s, rows, aligns, width, light, mut v)
+-        .Raw { text } => barkdown.render_code(text, s.faces, light, BODY_PT * s.scale, LINE_H * s.scale, width, mut v)
++        .Raw { text } => barkdown.render_code(text, "", s.faces, light, BODY_PT * s.scale, LINE_H * s.scale, width, mut v)
      }
  }
  
@@ -83,13 +83,13 @@
 -fn render_code(text: str, faces: Faces, light: bool, size_pt: f32, line_h: f32, width: f32, mut v: ui.View<Msg>) {
 +fn render_code(text: str, info: str, faces: Faces, light: bool, size_pt: f32, line_h: f32, width: f32, mut v: ui.View<Msg>) {
      let shell = v.style(ui.Style {
-         bg: .Some(vellum.code_bg(light))
+         bg: .Some(barkdown.code_bg(light))
          radius: 4.0
 @@ -608,6 +628,7 @@
      // Same width as the code editor's box, so entering a block does not resize it.
      v.col("code", ui.Box { w: .Fixed(width), style: shell }) { mut v =>
          let lines = text.lines()
-+        let toks = vellum.code_tones(text, info)
++        let toks = barkdown.code_tones(text, info)
          if lines.len() == 0u64 {
              v.label_styled(" ", mono)
              return
@@ -101,7 +101,7 @@
 +                if li < toks.len() && lines[li].len > 0u64 {
 +                    for j in 0..toks[li].len() {
 +                        let sp = toks[li][j]
-+                        let st = v.style(ui.Style { color: .Some(vellum.tone_ink(sp.tone, light)), font: vellum.font_for(RunStyle {}, faces, size_pt) })
++                        let st = v.style(ui.Style { color: .Some(barkdown.tone_ink(sp.tone, light)), font: barkdown.font_for(RunStyle {}, faces, size_pt) })
 +                        v.text("t$j", line[sp.start..sp.end], st)
 +                    }
 +                } else { v.text("t", line, mono) }
@@ -120,15 +120,15 @@
      Quote { children: Vec<Node> }
      List { ordered: bool, items: Vec<Item>, tight: bool }
 @@ -278,9 +278,10 @@
-                 vellum.push_leaf(mut stack, mut out, Node.Para { runs, tight }, batch.sources[i])
+                 barkdown.push_leaf(mut stack, mut out, Node.Para { runs, tight }, batch.sources[i])
              }
-             .Rule => vellum.push_leaf(mut stack, mut out, Node.Rule, batch.sources[i]),
+             .Rule => barkdown.push_leaf(mut stack, mut out, Node.Rule, batch.sources[i]),
 -            .Code { text, .. } => {
 +            .Code { text, info } => {
 +                let tag = std.text.from_utf8_slice(md.Span.slice(info, batch.text)) ?? ""
                  let body = std.text.from_utf8_slice(md.Span.slice(text, batch.text)) ?? ""
--                vellum.push_leaf(mut stack, mut out, Node.Code { text: body }, batch.sources[i])
-+                vellum.push_leaf(mut stack, mut out, Node.Code { text: body, info: tag }, batch.sources[i])
+-                barkdown.push_leaf(mut stack, mut out, Node.Code { text: body }, batch.sources[i])
++                barkdown.push_leaf(mut stack, mut out, Node.Code { text: body, info: tag }, batch.sources[i])
              }
              .Raw { text } => {
                  let body = std.text.from_utf8_slice(md.Span.slice(text, batch.text)) ?? ""

@@ -1,6 +1,6 @@
 /// Rendered blocks. Every row of text drawn is also noted in block coordinates,
 /// so a click finds the same text again.
-namespace vellum.view
+namespace barkdown.view
 
 priv const CODE_PAD_X: f32 = 16.0
 priv const CODE_PAD_Y: f32 = 13.0
@@ -15,10 +15,10 @@ priv const TASK_W: f32 = 17.0
 
 /// Draws one block, keeping count of its tasks and rows on the way.
 struct Pen {
-    app: view vellum.state.App
+    app: view barkdown.state.App
     block: u64
     tasks: u64 = 0
-    rows: Vec<vellum.layout.RenderedRow> = []
+    rows: Vec<barkdown.layout.RenderedRow> = []
 }
 
 /// Where a node draws inside its block, and how its text sits.
@@ -33,34 +33,34 @@ struct Spot {
 }
 
 /// Draws `node` and returns its height.
-fn Pen.render(mut p: Pen, node: vellum.blocks.Node, at: Spot, mut v: ui.View<Msg>) -> f32 {
+fn Pen.render(mut p: Pen, node: barkdown.blocks.Node, at: Spot, mut v: ui.View<Msg>) -> f32 {
     let scale = p.app.look.scale
     match node {
-        .Heading { level, runs } => p.render_runs(in_bold(runs), vellum.layout.text_size(level, scale), at, mut v)
-        .Para { runs, .. } => p.render_runs(runs, vellum.layout.text_size(0, scale), at, mut v)
+        .Heading { level, runs } => p.render_runs(in_bold(runs), barkdown.layout.text_size(level, scale), at, mut v)
+        .Para { runs, .. } => p.render_runs(runs, barkdown.layout.text_size(0, scale), at, mut v)
         .Code { text } => p.render_code(text, at, mut v)
         .Raw { text } => p.render_raw(text, at, mut v)
         .Rule => {
             // As tall as the line it is written on.
-            let h = vellum.layout.LINE_H * scale
+            let h = barkdown.layout.LINE_H * scale
             v.row("rule", ui.Box { w: .Fill, h: .Fixed(h), align: .Center }) { mut v =>
                 v.rect("line", ui.Box { w: .Fill, h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(quote_bar(p.app.look.light)) }) })
             }
             h
         }
         .Quote { children } => {
-            let inner = Spot { x: at.x + vellum.layout.QUOTE_INDENT, width: at.width - vellum.layout.QUOTE_INDENT, quiet: true, ..at }
+            let inner = Spot { x: at.x + barkdown.layout.QUOTE_INDENT, width: at.width - barkdown.layout.QUOTE_INDENT, quiet: true, ..at }
             let h: f32 = 0.0
             v.stack("q", ui.Box { w: .Fixed(at.width), h: .Hug }) { mut v =>
-                v.col("in", ui.Box { w: .Fill, pad: top_left(vellum.layout.QUOTE_INDENT, 0.0) }) { mut v => h = p.render_all(children, .None, inner, mut v) }
+                v.col("in", ui.Box { w: .Fill, pad: top_left(barkdown.layout.QUOTE_INDENT, 0.0) }) { mut v => h = p.render_all(children, .None, inner, mut v) }
                 // One with nothing in it is a line tall.
-                h = std.num.max(h, vellum.layout.LINE_H * scale)
+                h = std.num.max(h, barkdown.layout.LINE_H * scale)
                 draw_bar(h, p.app.look.light, mut v)
             }
             h
         }
         .List { ordered, start, items, tight } => {
-            let gap = if tight { vellum.layout.ITEM_SPACE } else { vellum.layout.SPACE }
+            let gap = if tight { barkdown.layout.ITEM_SPACE } else { barkdown.layout.SPACE }
             let marks = [if ordered { "${start + i}." } else { BULLET.clone() } for i in 0..items.len()]
             p.render_list(items, marks, gap * scale, at, mut v)
         }
@@ -70,14 +70,14 @@ fn Pen.render(mut p: Pen, node: vellum.blocks.Node, at: Spot, mut v: ui.View<Msg
 
 /// Draws `nodes` below each other and returns their height. Between them is
 /// `gap`, or what each two ask for.
-priv fn Pen.render_all(mut p: Pen, nodes: Vec<vellum.blocks.Node>, gap: Option<f32>, at: Spot, mut v: ui.View<Msg>) -> f32 {
+priv fn Pen.render_all(mut p: Pen, nodes: Vec<barkdown.blocks.Node>, gap: Option<f32>, at: Spot, mut v: ui.View<Msg>) -> f32 {
     let y = at.y
     for i in 0..nodes.len() {
         // Its own group: two paragraphs side by side must not share ids.
         v.col_ix(i, ui.Box { w: .Fill }) { mut v =>
             y += p.render(nodes[i], Spot { y, ..at }, mut v)
             if i + 1 < nodes.len() {
-                let space = gap ?? vellum.layout.space_between(nodes[i], nodes[i + 1], p.app.look.scale)
+                let space = gap ?? barkdown.layout.space_between(nodes[i], nodes[i + 1], p.app.look.scale)
                 v.spacer("after", .Fill, .Fixed(space))
                 y += space
             }
@@ -92,24 +92,24 @@ priv fn draw_bar(h: f32, light: bool, mut v: ui.View<Msg>) {
 
 /// A list bullet around `x` in a line with its middle at `y`. Drawn, because the
 /// font's own is tiny.
-priv fn draw_dot(x: f32, y: f32, look: vellum.state.Look, mut v: ui.View<Msg>) {
+priv fn draw_dot(x: f32, y: f32, look: barkdown.state.Look, mut v: ui.View<Msg>) {
     let side = DOT * look.scale
     // Lowercase letters sit a little below the middle of their line.
-    let at = ui.Rect.new(x - side / 2.0, y + (look.scale - side) / 2.0 + sink(look, vellum.layout.BODY_PT * look.scale), side, side)
+    let at = ui.Rect.new(x - side / 2.0, y + (look.scale - side) / 2.0 + sink(look, barkdown.layout.BODY_PT * look.scale), side, side)
     let _ = v.paint_rect(ui.PaintRect { at, fill: muted(look.light), radius: side / 2.0 })
 }
 
 /// `marks` are the items' numbers or bullets, `gap` the space between items.
-priv fn Pen.render_list(mut p: Pen, items: Vec<vellum.blocks.Item>, marks: Vec<str>, gap: f32, at: Spot, mut v: ui.View<Msg>) -> f32 {
+priv fn Pen.render_list(mut p: Pen, items: Vec<barkdown.blocks.Item>, marks: Vec<str>, gap: f32, at: Spot, mut v: ui.View<Msg>) -> f32 {
     let look = p.app.look
-    let line_h = vellum.layout.LINE_H * look.scale
-    let font = bar_font(look, vellum.layout.BODY_PT * look.scale)
+    let line_h = barkdown.layout.LINE_H * look.scale
+    let font = bar_font(look, barkdown.layout.BODY_PT * look.scale)
     // The widest marker sets the indent, so item texts line up, and a space
     // follows it: just where the text stands in the source.
     let space = v.measure_text(" ", font)
     let indent = space + v.measure_text(marks[marks.len() - 1], font)
     if items.any({ item => !(item.task is .None) }) { indent = std.num.max(indent, space + TASK_W) }
-    let sunk = top_left(0.0, 2.0 * sink(look, vellum.layout.BODY_PT * look.scale))
+    let sunk = top_left(0.0, 2.0 * sink(look, barkdown.layout.BODY_PT * look.scale))
     let y = at.y
     for i in 0..items.len() {
         let h = line_h
@@ -141,10 +141,10 @@ priv fn Pen.render_task_box(mut p: Pen, checked: bool, mut v: ui.View<Msg>) {
 }
 
 /// Wrapped text, `size` points tall.
-fn Pen.render_runs(mut p: Pen, runs: Vec<vellum.blocks.Run>, size: f32, at: Spot, mut v: ui.View<Msg>) -> f32 {
+fn Pen.render_runs(mut p: Pen, runs: Vec<barkdown.blocks.Run>, size: f32, at: Spot, mut v: ui.View<Msg>) -> f32 {
     let look = p.app.look
-    let text_h = vellum.layout.line_height(size, look.scale, tight(look))
-    let pieces = vellum.layout.run_pieces(p.without_missing_pictures(runs))
+    let text_h = barkdown.layout.line_height(size, look.scale, tight(look))
+    let pieces = barkdown.layout.run_pieces(p.without_missing_pictures(runs))
     for piece in mut pieces {
         piece.w = v.measure_text(piece.text, font_for(piece.style, look, size))
         if piece.image is .Some(target) && p.picture(target) is .Some(pic) {
@@ -154,25 +154,25 @@ fn Pen.render_runs(mut p: Pen, runs: Vec<vellum.blocks.Run>, size: f32, at: Spot
             piece.h = fit.h
         }
     }
-    let fitted = vellum.layout.split_wide(move pieces, at.width) { t, style => v.measure_text(t, font_for(style, look, size)) }
-    let lines = vellum.layout.wrap(move fitted, at.width, .Trim)
+    let fitted = barkdown.layout.split_wide(move pieces, at.width) { t, style => v.measure_text(t, font_for(style, look, size)) }
+    let lines = barkdown.layout.wrap(move fitted, at.width, .Trim)
     let y = at.y
     for i in 0..lines.len() {
-        let spare = std.num.max(at.width - vellum.layout.width_of(lines[i]), 0.0)
+        let spare = std.num.max(at.width - barkdown.layout.width_of(lines[i]), 0.0)
         let inset: f32 = match at.align { .Right => spare, .Center => spare / 2.0, _ => 0.0 }
         // A line with a picture is as tall as the picture.
         let h = lines[i].fold(text_h) { h, piece => std.num.max(h, piece.h) }
         v.row_ix(i, ui.Box { h: .Fixed(h), align: if h > text_h { .End } else { .Start } }) { mut v =>
             render_line(lines[i], ui.Rect.new(inset, h - text_h, at.width, text_h), size, at.quiet, look, mut v)
         }
-        p.rows.push(vellum.layout.RenderedRow { x: at.x, y, w: at.width, h, inset, pieces: lines[i].clone(), serif: is_serif(look) })
+        p.rows.push(barkdown.layout.RenderedRow { x: at.x, y, w: at.width, h, inset, pieces: lines[i].clone(), serif: is_serif(look) })
         y += h
     }
     y - at.y
 }
 
 /// The pieces of one line; `box` is where its text sits in the row.
-priv fn render_line(line: Vec<vellum.layout.Piece>, box: ui.Rect, size: f32, quiet: bool, look: vellum.state.Look, mut v: ui.View<Msg>) {
+priv fn render_line(line: Vec<barkdown.layout.Piece>, box: ui.Rect, size: f32, quiet: bool, look: barkdown.state.Look, mut v: ui.View<Msg>) {
     paint_marks(line, box, size, quiet, look, mut v)
     // Centred in what is left, so it goes down by half of this.
     let sunk = top_left(0.0, 2.0 * sink(look, size))
@@ -186,21 +186,21 @@ priv fn render_line(line: Vec<vellum.layout.Piece>, box: ui.Rect, size: f32, qui
 
 /// What goes behind the words of a line, spaces between them included: the
 /// box of code, the line under a link, the one through struck text.
-priv fn paint_marks(line: Vec<vellum.layout.Piece>, box: ui.Rect, size: f32, quiet: bool, look: vellum.state.Look, mut v: ui.View<Msg>) {
+priv fn paint_marks(line: Vec<barkdown.layout.Piece>, box: ui.Rect, size: f32, quiet: bool, look: barkdown.state.Look, mut v: ui.View<Msg>) {
     let mid = box.y + box.h / 2.0 + sink(look, size)
-    for (x, w) in vellum.layout.stretches(line, { s => s.code }) {
-        let h = vellum.layout.letter_height(size)
+    for (x, w) in barkdown.layout.stretches(line, { s => s.code }) {
+        let h = barkdown.layout.letter_height(size)
         let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(box.x + x - 2.0, mid - h / 2.0, w + 4.0, h), fill: code_bg(look.light), radius: 4.0 })
     }
-    for (x, w) in vellum.layout.stretches(line, { s => s.link }) {
+    for (x, w) in barkdown.layout.stretches(line, { s => s.link }) {
         fill(ui.Rect.new(box.x + x, mid + size * 0.55, w, 1.0), link_line(look.light), mut v)
     }
-    for (x, w) in vellum.layout.stretches(line, { s => s.strike }) {
-        fill(ui.Rect.new(box.x + x, mid + 1.0, w, 1.0), ink_for(vellum.blocks.RunStyle {}, quiet, look), mut v)
+    for (x, w) in barkdown.layout.stretches(line, { s => s.strike }) {
+        fill(ui.Rect.new(box.x + x, mid + 1.0, w, 1.0), ink_for(barkdown.blocks.RunStyle {}, quiet, look), mut v)
     }
 }
 
-priv fn render_piece(piece: vellum.layout.Piece, line_h: f32, style: ui.StyleId, mut v: ui.View<Msg>) {
+priv fn render_piece(piece: barkdown.layout.Piece, line_h: f32, style: ui.StyleId, mut v: ui.View<Msg>) {
     if !piece.picture.is_none() {
         v.image("r", ui.Size { w: piece.w, h: piece.h }, piece.picture)
     } else if piece.ink is .Emoji {
@@ -216,7 +216,7 @@ priv fn Pen.render_code(mut p: Pen, text: str, at: Spot, mut v: ui.View<Msg>) ->
     let look = p.app.look
     let width = at.width - 2.0 * CODE_PAD_X
     let body = if text.ends_with("\n") { text[0..text.len() - 1] } else { text }
-    let rows = vellum.layout.source_rows(body, width, look.scale, tight(look), true) { t, style, size => v.measure_text(t, font_for(style, look, size)) }
+    let rows = barkdown.layout.source_rows(body, width, look.scale, tight(look), true) { t, style, size => v.measure_text(t, font_for(style, look, size)) }
     let shell = v.style(ui.Style { bg: .Some(code_bg(look.light)), radius: CODE_CORNER, pad: ui.Insets.xy(CODE_PAD_X, CODE_PAD_Y), clip_children: true })
     let inner = Spot { x: at.x + CODE_PAD_X, y: at.y + CODE_PAD_Y, width, ..at }
     let h: f32 = 0.0
@@ -228,14 +228,14 @@ priv fn Pen.render_code(mut p: Pen, text: str, at: Spot, mut v: ui.View<Msg>) ->
 /// and out of the way.
 priv fn Pen.render_raw(mut p: Pen, text: str, at: Spot, mut v: ui.View<Msg>) -> f32 {
     let look = p.app.look
-    let rows = vellum.layout.source_rows(text.trim_end(), at.width, look.scale, vellum.layout.TIGHT, true) { t, style, size => v.measure_text(t, font_for(style, look, size)) }
+    let rows = barkdown.layout.source_rows(text.trim_end(), at.width, look.scale, barkdown.layout.TIGHT, true) { t, style, size => v.measure_text(t, font_for(style, look, size)) }
     let h: f32 = 0.0
     v.col("raw", ui.Box { w: .Fixed(at.width) }) { mut v => h = p.render_rows(rows, muted(look.light), at, mut v) }
     h
 }
 
 /// Draws source rows in one plain ink and returns their height.
-priv fn Pen.render_rows(mut p: Pen, rows: Vec<vellum.layout.SourceRow>, ink: ui.Color, at: Spot, mut v: ui.View<Msg>) -> f32 {
+priv fn Pen.render_rows(mut p: Pen, rows: Vec<barkdown.layout.SourceRow>, ink: ui.Color, at: Spot, mut v: ui.View<Msg>) -> f32 {
     let end: f32 = 0.0
     for i in 0..rows.len() {
         let r = rows[i]
@@ -246,23 +246,23 @@ priv fn Pen.render_rows(mut p: Pen, rows: Vec<vellum.layout.SourceRow>, ink: ui.
                     v.row_ix(k, ui.Box { w: .Fixed(r.pieces[k].w), h: .Hug }) { mut v => render_piece(r.pieces[k], r.h, style, mut v) }
                 }
             } else {
-                v.text("t", if r.pieces.is_empty() { " " } else { vellum.layout.text_of(r.pieces) }, style)
+                v.text("t", if r.pieces.is_empty() { " " } else { barkdown.layout.text_of(r.pieces) }, style)
             }
         }
-        p.rows.push(vellum.layout.RenderedRow { x: at.x, y: at.y + r.y, w: at.width, h: r.h, pieces: r.pieces.clone(), breaks: !vellum.layout.is_soft_wrap(rows, i) })
+        p.rows.push(barkdown.layout.RenderedRow { x: at.x, y: at.y + r.y, w: at.width, h: r.h, pieces: r.pieces.clone(), breaks: !barkdown.layout.is_soft_wrap(rows, i) })
         end = r.y + r.h
     }
     end
 }
 
 /// The loaded picture for `target`, if there is one.
-fn Pen.picture(p: Pen, target: str) -> Option<view vellum.pictures.Picture> from { p } {
-    vellum.pictures.find_loaded(p.app.file().pictures, p.app.file().doc.file.path, target)
+fn Pen.picture(p: Pen, target: str) -> Option<view barkdown.pictures.Picture> from { p } {
+    barkdown.pictures.find_loaded(p.app.file().pictures, p.app.file().doc.file.path, target)
 }
 
 /// `runs` with pictures that are not loaded turned into plain words, so their
 /// alt text wraps like any other.
-priv fn Pen.without_missing_pictures(p: Pen, runs: Vec<vellum.blocks.Run>) -> Vec<vellum.blocks.Run> {
+priv fn Pen.without_missing_pictures(p: Pen, runs: Vec<barkdown.blocks.Run>) -> Vec<barkdown.blocks.Run> {
     let out = runs.clone()
     for r in mut out {
         if r.image is .Some(target) && p.picture(target) is .None { r.image = .None }

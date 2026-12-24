@@ -1,11 +1,11 @@
 // The serif font: what is set in it, what stays mono, and that the caret goes
 // where the click was although letters differ in width.
-namespace vellum.tests
+namespace barkdown.tests
 
 const CMD_SHIFT_F: ui.KeyIn = .Char { ch: 'f' }
 
 fn in_serif(text: str) -> Desk {
-    let app = vellum.state.App.new(vellum.document.Document.new(text))
+    let app = barkdown.state.App.new(barkdown.document.Document.new(text))
     app.look.plex = true
     app.look.literata = true
     app.look.face = .Serif
@@ -69,16 +69,16 @@ test "the shortcut and the button change the font, without the font file it stay
 /// Literata, finds the nearer side of that letter.
 fn finds_letters(word: str, widths: Vec<f32>) -> bool {
     let total = widths.fold(0.0f32) { a, w => a + w }
-    let row = vellum.layout.SourceRow { start: 0, end: word.len(), x: 0.0, w: total, pieces: [vellum.layout.Piece { text: word.clone(), w: total }], y: 0.0, h: 20.0, size: 17.0 }
-    let drawn = vellum.layout.RenderedRow { x: 0.0, y: 0.0, w: total, h: 20.0, pieces: [vellum.layout.Piece { text: word.clone(), w: total }], serif: true }
+    let row = barkdown.layout.SourceRow { start: 0, end: word.len(), x: 0.0, w: total, pieces: [barkdown.layout.Piece { text: word.clone(), w: total }], y: 0.0, h: 20.0, size: 17.0 }
+    let drawn = barkdown.layout.RenderedRow { x: 0.0, y: 0.0, w: total, h: 20.0, pieces: [barkdown.layout.Piece { text: word.clone(), w: total }], serif: true }
     let left: f32 = 0.0
     let at: u64 = 0
     for i in 0..widths.len() {
         let next = at + 1
         while !word.is_char_boundary(next) { next += 1 }
         for (x, found) in [(left + widths[i] * 0.3, at), (left + widths[i] * 0.7, next)] {
-            if vellum.layout.offset_at([row.clone()], x, 5.0, true) != found { return false }
-            if vellum.layout.source_at_point(word, [drawn.clone()], x, 5.0) != found { return false }
+            if barkdown.layout.offset_at([row.clone()], x, 5.0, true) != found { return false }
+            if barkdown.layout.source_at_point(word, [drawn.clone()], x, 5.0) != found { return false }
         }
         left += widths[i]
         at = next
@@ -123,11 +123,11 @@ test "text being composed looks like the text around it" {
     assert live_font_of(d, "´") == around
 }
 test "a line of serif text is as easy to follow as one of mono" {
-    let app = vellum.state.App.new(vellum.document.Document.new("x"))
-    let mono = rect(open_in(app.clone(), 1440.0, 900.0), vellum.view.column_id()).w
+    let app = barkdown.state.App.new(barkdown.document.Document.new("x"))
+    let mono = rect(open_in(app.clone(), 1440.0, 900.0), barkdown.view.column_id()).w
     app.look.literata = true
     app.look.face = .Serif
-    let serif = rect(open_in(move app, 1440.0, 900.0), vellum.view.column_id()).w
+    let serif = rect(open_in(move app, 1440.0, 900.0), barkdown.view.column_id()).w
     // The letters are narrower, so the column is.
     assert serif < mono && serif > 0.8 * mono
 }
@@ -135,11 +135,11 @@ test "headings have room for the serif's long tails, rendered and edited" {
     for (mark, level) in [("#", 1u64), ("##", 2), ("###", 3)] {
         let d = in_serif("${mark} gypsy\n\nnext")
         let (_, size) = font_of(d, "gypsy")
-        let tall = rect(d, vellum.view.block_id(1)).y - rect(d, vellum.view.block_id(0)).y
+        let tall = rect(d, barkdown.view.block_id(1)).y - rect(d, barkdown.view.block_id(0)).y
         click_word(mut d, "gypsy")
         // Ascent and descent together are 1.485 of the size.
         assert caret(d).h >= 1.485 * size && tall > caret(d).h
-        assert (rect(d, vellum.view.block_id(1)).y - rect(d, vellum.view.block_id(0)).y - tall).abs() < 0.6
-        assert size == vellum.layout.text_size(level, 1.0) * 17.0 / 15.0
+        assert (rect(d, barkdown.view.block_id(1)).y - rect(d, barkdown.view.block_id(0)).y - tall).abs() < 0.6
+        assert size == barkdown.layout.text_size(level, 1.0) * 17.0 / 15.0
     }
 }

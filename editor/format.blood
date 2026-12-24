@@ -1,6 +1,6 @@
 /// Bold and italic (Cmd+B, Cmd+I) on the raw source: marks go on or come off so
 /// that the selected text ends up formatted, whatever marks it touches.
-namespace vellum.editor
+namespace barkdown.editor
 
 /// One change to the source: `del` bytes go at `at`, then `ins` comes in.
 priv struct MarkEdit {
@@ -15,12 +15,12 @@ priv struct MarkEdit {
 priv struct Part {
     lo: u64
     hi: u64
-    pairs: Vec<vellum.source.Pair>
+    pairs: Vec<barkdown.source.Pair>
 }
 
 /// The format being toggled and its mark.
 priv struct Format {
-    kind: vellum.source.PairKind
+    kind: barkdown.source.PairKind
     mark: str
 }
 
@@ -34,7 +34,7 @@ pub fn Editor.toggle_mark(mut e: Editor, bold: bool) -> bool {
     let parts: Vec<Part> = []
     for (from, to) in markable(e.text) {
         let (a, b) = trimmed(e.text, std.num.max(lo, from), std.num.min(hi, to))
-        if a < b { parts.push(Part { lo: a, hi: b, pairs: vellum.source.pairs_in(e.text, from, to) }) }
+        if a < b { parts.push(Part { lo: a, hi: b, pairs: barkdown.source.pairs_in(e.text, from, to) }) }
     }
     if parts.is_empty() { return false }
     // The marks come off only when all of the selection has them.
@@ -62,14 +62,14 @@ pub fn Editor.toggle_mark(mut e: Editor, bold: bool) -> bool {
 priv fn toggle_empty(mut e: Editor, mark: str) -> bool {
     let at = e.sel.caret
     let left = at - std.text.rskip_bytes(e.text, at) { b => b == '*' }
-    let run = std.num.min(left, vellum.source.run_len(e.text, at, e.text.len(), '*'))
+    let run = std.num.min(left, barkdown.source.run_len(e.text, at, e.text.len(), '*'))
     let k = mark.len()
     if if k == 2 { run >= 2 } else { run % 2 == 1 } {
         e.replace(at - k, at + k, "")
         return true
     }
     // Anywhere in prose, and on a blank line, but not in code or HTML.
-    let line = e.text[vellum.source.line_start(e.text, at)..vellum.source.line_end(e.text, at)]
+    let line = e.text[barkdown.source.line_start(e.text, at)..barkdown.source.line_end(e.text, at)]
     if !line.trim().is_empty() && !markable(e.text).any({ s => at >= s.0 && at <= s.1 }) { return false }
     e.replace(at, at, "${mark}${mark}")
     e.set_caret(at + k, false)
@@ -125,7 +125,7 @@ priv fn mark_rest(text: str, from: u64, to: u64, f: Format, mut edits: Vec<MarkE
 }
 
 /// `lo..hi`, grown over every pair it does not hold yet but `takes`.
-priv fn grown(pairs: Vec<vellum.source.Pair>, lo: u64, hi: u64, takes: |vellum.source.Pair, u64, u64| -> bool) -> (u64, u64) {
+priv fn grown(pairs: Vec<barkdown.source.Pair>, lo: u64, hi: u64, takes: |barkdown.source.Pair, u64, u64| -> bool) -> (u64, u64) {
     let a = lo
     let b = hi
     let moved = true
@@ -142,10 +142,10 @@ priv fn grown(pairs: Vec<vellum.source.Pair>, lo: u64, hi: u64, takes: |vellum.s
 }
 
 /// Whether all text of the part already has the format.
-priv fn all_marked(text: str, part: Part, kind: vellum.source.PairKind) -> bool {
+priv fn all_marked(text: str, part: Part, kind: barkdown.source.PairKind) -> bool {
     let any = false
     for i in part.lo..part.hi {
-        if vellum.source.is_blank(text.byte(i)) { continue }
+        if barkdown.source.is_blank(text.byte(i)) { continue }
         if part.pairs.any({ p => (i >= p.open && i < p.inner) || (i >= p.inner_end && i < p.end) }) { continue }
         if !part.pairs.any({ p => p.kind == kind && i >= p.inner && i < p.inner_end }) { return false }
         any = true
@@ -191,18 +191,18 @@ priv fn trimmed(text: str, lo: u64, hi: u64) -> (u64, u64) {
     if lo >= hi { return (lo, lo) }
     let a = lo
     let b = hi
-    while a < b && vellum.source.is_blank(text.byte(a)) {
+    while a < b && barkdown.source.is_blank(text.byte(a)) {
         a += 1
-        if text.byte(a - 1) == '\n' { a = vellum.source.quote_end(text, a, b) }
+        if text.byte(a - 1) == '\n' { a = barkdown.source.quote_end(text, a, b) }
     }
     while b > a {
-        if vellum.source.is_blank(text.byte(b - 1)) {
+        if barkdown.source.is_blank(text.byte(b - 1)) {
             b -= 1
             continue
         }
         // Only a quote marker left of here on this line: it goes too.
-        let start = vellum.source.line_start(text, b)
-        if start <= a || !vellum.source.is_only(text[start..b], "> ") { break }
+        let start = barkdown.source.line_start(text, b)
+        if start <= a || !barkdown.source.is_only(text[start..b], "> ") { break }
         b = start
     }
     (a, b)

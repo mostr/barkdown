@@ -9,7 +9,7 @@
 // prompt comes back and closing the terminal does not close the window. AppKit
 // cannot live in a fork: the program is started anew, with the same arguments
 // and folder. True when that worked and this process should end.
-bool vellum_detach(void) {
+bool barkdown_detach(void) {
     if (!isatty(STDIN_FILENO) && !isatty(STDOUT_FILENO) && !isatty(STDERR_FILENO)) return false;
     char path[4096];
     uint32_t size = sizeof path;
@@ -33,13 +33,27 @@ bool vellum_detach(void) {
     return ok;
 }
 
-// Goes to the program's own folder when the fonts are there: they are looked up
-// from the current one, and that is wherever the user typed the command.
-void vellum_find_assets(void) {
+// Goes to where the assets are, beside the program or in its bundle: they are
+// looked up from the current folder, and that is wherever the user typed the
+// command.
+void barkdown_find_assets(void) {
     @autoreleasepool {
         NSString *dir = NSBundle.mainBundle.executablePath.stringByResolvingSymlinksInPath.stringByDeletingLastPathComponent;
-        if ([NSFileManager.defaultManager fileExistsAtPath:[dir stringByAppendingPathComponent:@"assets/fonts"]]) (void)chdir(dir.fileSystemRepresentation);
+        NSString *resources = [dir.stringByDeletingLastPathComponent stringByAppendingPathComponent:@"Resources"];
+        for (NSString *place in @[dir, resources]) {
+            if (![NSFileManager.defaultManager fileExistsAtPath:[place stringByAppendingPathComponent:@"assets/fonts"]]) continue;
+            (void)chdir(place.fileSystemRepresentation);
+            return;
+        }
     }
+}
+
+// The bundle has its icon from its Info.plist. The bare program, as it is
+// started from a terminal, would show a blank one in the Dock.
+void barkdown_show_icon(void) {
+    if (NSBundle.mainBundle.bundleIdentifier) return;
+    NSImage *icon = [[NSImage alloc] initWithContentsOfFile:@"assets/Barkdown.icns"];
+    if (icon) NSApp.applicationIconImage = icon;
 }
 
 // --- One window for all files -------------------------------------------------
@@ -63,9 +77,9 @@ static NSString *port_name(const uint8_t *name, size_t len) {
     return [[NSString alloc] initWithBytes:name length:len encoding:NSUTF8StringEncoding];
 }
 
-// Gives `paths` (NUL after each) to the Vellum running as `name`. False when
+// Gives `paths` (NUL after each) to the Barkdown running as `name`. False when
 // there is none, or it does not answer.
-bool vellum_hand_over(const uint8_t *name, size_t name_len, const uint8_t *paths, size_t len) {
+bool barkdown_hand_over(const uint8_t *name, size_t name_len, const uint8_t *paths, size_t len) {
     @autoreleasepool {
         CFMessagePortRef port = CFMessagePortCreateRemote(NULL, (__bridge CFStringRef)port_name(name, name_len));
         if (!port) return false;
@@ -78,7 +92,7 @@ bool vellum_hand_over(const uint8_t *name, size_t name_len, const uint8_t *paths
 
 // Takes files from later launches from now on. False when another process
 // already does under this name.
-bool vellum_listen(const uint8_t *name, size_t name_len) {
+bool barkdown_listen(const uint8_t *name, size_t name_len) {
     @autoreleasepool {
         CFMessagePortRef port = CFMessagePortCreateLocal(NULL, (__bridge CFStringRef)port_name(name, name_len), on_handed, NULL, NULL);
         if (!port) return false;
@@ -90,19 +104,19 @@ bool vellum_listen(const uint8_t *name, size_t name_len) {
 }
 
 // Whether another launch called since the last time, and how long its paths are.
-bool vellum_was_called(uint64_t *len) {
+bool barkdown_was_called(uint64_t *len) {
     bool called = was_called;
     was_called = false;
     *len = handed.length;
     return called;
 }
 
-void vellum_take_handed(uint8_t *out, size_t len) {
+void barkdown_take_handed(uint8_t *out, size_t len) {
     [handed getBytes:out length:len];
     [handed replaceBytesInRange:NSMakeRange(0, MIN(len, handed.length)) withBytes:NULL length:0];
 }
 
-void vellum_come_forward(void) {
+void barkdown_come_forward(void) {
     for (NSWindow *w in NSApp.windows) {
         if (!w.titlebarAppearsTransparent) continue;
         if (w.miniaturized) [w deminiaturize:nil];
@@ -116,7 +130,7 @@ void vellum_come_forward(void) {
 // those unless told otherwise. With this they do what the user has chosen in
 // System Settings, as on any other window. The property is not in the public
 // headers, so it is looked up first: without it nothing changes.
-void vellum_title_bar_double_click(void) {
+void barkdown_title_bar_double_click(void) {
     SEL set = NSSelectorFromString(@"setTitlebarHandlesDoubleClickWhenTransparent:");
     for (NSWindow *w in NSApp.windows) {
         if (w.titlebarAppearsTransparent && [w respondsToSelector:set]) {

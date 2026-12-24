@@ -1,5 +1,5 @@
 /// Keyboard shortcuts: the commands that have one, and how one is written.
-namespace vellum.config
+namespace barkdown.config
 
 @derive(Copy, Eq, Show)
 pub enum Command {

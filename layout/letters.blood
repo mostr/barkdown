@@ -1,6 +1,6 @@
 /// How wide letters are next to each other, to find the one under the pointer:
 /// a drawn word knows only its whole width.
-namespace vellum.layout
+namespace barkdown.layout
 
 // Literata Regular's advances in hundredths of the size. Its other cuts are
 // close enough for a click, but for some capitals of the italic.

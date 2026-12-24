@@ -1,5 +1,5 @@
 /// The way up of a photo.
-namespace vellum.pictures
+namespace barkdown.pictures
 
 /// `im` turned the way its EXIF orientation (1-8) says to look at it.
 priv fn upright(im: image.Image, turn: u32) -> image.Image {

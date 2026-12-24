@@ -1,5 +1,5 @@
 /// Highlighting and Mermaid for fenced blocks (trial).
-namespace vellum
+namespace barkdown
 
 pub struct Plate { pub src: str, pub drawing: diagram.Drawing }
 
@@ -26,7 +26,7 @@ fn flat_tones(text: str, info: str) -> Vec<syntax.Span> {
     let out: Vec<syntax.Span> = []
     let at: u64 = 0
     let lines = text.lines()
-    let rows = vellum.code_tones(text, info)
+    let rows = barkdown.code_tones(text, info)
     for i in 0..rows.len() {
         for sp in rows[i] { out.push(syntax.Span { start: sp.start + at, end: sp.end + at, tone: sp.tone }) }
         at += lines[i].len + 1u64

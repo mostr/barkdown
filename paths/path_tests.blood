@@ -1,15 +1,15 @@
 // Paths as shown and as linked.
-namespace vellum.tests
+namespace barkdown.tests
 
 test "the home folder is shown as ~, a longer name is not" {
-    assert vellum.paths.short_folder("/Users/me/a.md", "/Users/me") == "~"
-    assert vellum.paths.short_folder("/Users/me/x/a.md", "/Users/me") == "~/x"
-    assert vellum.paths.short_folder("/Users/meg/x/a.md", "/Users/me") == "/Users/meg/x"
-    assert vellum.paths.short_folder("/a.md", "") == "/"
+    assert barkdown.paths.short_folder("/Users/me/a.md", "/Users/me") == "~"
+    assert barkdown.paths.short_folder("/Users/me/x/a.md", "/Users/me") == "~/x"
+    assert barkdown.paths.short_folder("/Users/meg/x/a.md", "/Users/me") == "/Users/meg/x"
+    assert barkdown.paths.short_folder("/a.md", "") == "/"
 }
 test "a relative target needs a document with a folder" {
-    assert vellum.paths.file_target(.Some("/d/a.md"), "../x%20y.png") == .Some("/x y.png")
-    assert vellum.paths.file_target(.None, "x.png") is .None
-    assert vellum.paths.file_target(.None, "/x.png") == .Some("/x.png")
-    assert vellum.paths.file_target(.Some("/d/a.md"), "https://e.com/x.png") is .None
+    assert barkdown.paths.file_target(.Some("/d/a.md"), "../x%20y.png") == .Some("/x y.png")
+    assert barkdown.paths.file_target(.None, "x.png") is .None
+    assert barkdown.paths.file_target(.None, "/x.png") == .Some("/x.png")
+    assert barkdown.paths.file_target(.Some("/d/a.md"), "https://e.com/x.png") is .None
 }

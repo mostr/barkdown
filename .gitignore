@@ -6,5 +6,5 @@
 *.exp
 *.o
 *.obj
-/vellum
-Vellum.app/
+/barkdown
+Barkdown.app/

@@ -1,5 +1,5 @@
 /// Lines of plain text, as byte offsets.
-namespace vellum.source
+namespace barkdown.source
 
 /// Start of the line containing `at`.
 pub fn line_start(text: str, at: u64) -> u64 {

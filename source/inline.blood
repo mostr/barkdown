@@ -1,6 +1,6 @@
 /// Inline Markdown pairs in raw source: emphasis, strike, code and links. The
 /// live styling, the formatting keys and Cmd+click all read them here.
-namespace vellum.source
+namespace barkdown.source
 
 @derive(Copy, Eq, Show)
 pub enum PairKind {

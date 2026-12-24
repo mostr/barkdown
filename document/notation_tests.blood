@@ -1,10 +1,10 @@
 // How the tests write an edited document: `‸` is the caret, `«…»` a selection.
-namespace vellum.tests
+namespace barkdown.tests
 
 /// The document drawn as `case`, being edited there.
-fn doc(case: str) -> vellum.document.Document {
+fn doc(case: str) -> barkdown.document.Document {
     let text = case.replace("‸", "").replace("«", "").replace("»", "")
-    let d = vellum.document.Document.new(text)
+    let d = barkdown.document.Document.new(text)
     if d.blocks.is_empty() {
         let _ = d.enter(0, 0)
         return d
@@ -24,7 +24,7 @@ fn doc(case: str) -> vellum.document.Document {
 }
 
 /// `d` in the same notation.
-fn drawn(d: vellum.document.Document) -> str {
+fn drawn(d: barkdown.document.Document) -> str {
     let .Some((anchor, caret)) = d.selection() else { return d.text.clone() }
     let lo = std.num.min(std.num.min(anchor, caret), d.text.len())
     let hi = std.num.min(std.num.max(anchor, caret), d.text.len())
@@ -32,7 +32,7 @@ fn drawn(d: vellum.document.Document) -> str {
     "${d.text[0..lo]}«${d.text[lo..hi]}»${d.text[hi..]}"
 }
 
-fn press(mut d: vellum.document.Document, key: ui.KeyIn) { let _ = d.key(key, ui.Mods {}) }
+fn press(mut d: barkdown.document.Document, key: ui.KeyIn) { let _ = d.key(key, ui.Mods {}) }
 
 /// `case` after one key press.
 fn after(case: str, key: ui.KeyIn) -> str { after_with(case, key, ui.Mods {}) }
@@ -49,8 +49,8 @@ fn after_typing(case: str, text: str) -> str {
     drawn(d)
 }
 
-fn undo(mut d: vellum.document.Document) { let _ = d.key(.Char { ch: 'z' }, CMD) }
-fn redo(mut d: vellum.document.Document) { let _ = d.key(.Char { ch: 'z' }, CMD_SHIFT) }
+fn undo(mut d: barkdown.document.Document) { let _ = d.key(.Char { ch: 'z' }, CMD) }
+fn redo(mut d: barkdown.document.Document) { let _ = d.key(.Char { ch: 'z' }, CMD_SHIFT) }
 
 const CMD: ui.Mods = ui.Mods { cmd: true }
 const SHIFT: ui.Mods = ui.Mods { shift: true }

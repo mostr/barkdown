@@ -1,7 +1,7 @@
 /// Live styling of the block being edited. The source stays as typed, but each
 /// line gets its heading size and each stretch its style as soon as the syntax
 /// is unambiguous.
-namespace vellum.layout
+namespace barkdown.layout
 
 /// One line of source, styled.
 priv struct SourceLine {
@@ -18,8 +18,8 @@ priv struct SourceLine {
     pieces: Vec<Piece> = []
 }
 
-priv const CODE: vellum.blocks.RunStyle = vellum.blocks.RunStyle { code: true }
-priv const MONO: vellum.blocks.RunStyle = vellum.blocks.RunStyle { mono: true }
+priv const CODE: barkdown.blocks.RunStyle = barkdown.blocks.RunStyle { code: true }
+priv const MONO: barkdown.blocks.RunStyle = barkdown.blocks.RunStyle { mono: true }
 
 /// The lines of `text`: Markdown, or plain code lines with `code`.
 priv fn source_lines(text: str, code: bool) -> Vec<SourceLine> {
@@ -28,19 +28,19 @@ priv fn source_lines(text: str, code: bool) -> Vec<SourceLine> {
     let in_item = false
     let at: u64 = 0
     while at <= text.len() {
-        let end = vellum.source.line_end(text, at)
+        let end = barkdown.source.line_end(text, at)
         let line = SourceLine { start: at }
-        if !code && vellum.source.is_fence(text, at, end) {
+        if !code && barkdown.source.is_fence(text, at, end) {
             in_fence = !in_fence
             push_words(mut line.pieces, text[at..end], Piece { text: "", style: MONO, ink: .Mark })
         } else if code || in_fence {
             push_words(mut line.pieces, text[at..end], Piece { text: "", style: CODE })
         } else {
-            line.level = vellum.source.heading_level(text, at, end)
-            let body = vellum.source.text_start(text, at, end)
+            line.level = barkdown.source.heading_level(text, at, end)
+            let body = barkdown.source.text_start(text, at, end)
             // Past the space that belongs to the last `>`.
             let quoted = push_quotes(mut line.lead, text, at, end)
-            let mark = vellum.source.list_mark(text, vellum.source.quote_end(text, at, end), end)
+            let mark = barkdown.source.list_mark(text, barkdown.source.quote_end(text, at, end), end)
             line.is_item = mark is .Some(_)
             // A table lines up only in mono.
             let is_row = body < end && text.byte(body) == '|'
@@ -51,7 +51,7 @@ priv fn source_lines(text: str, code: bool) -> Vec<SourceLine> {
             } else {
                 push_marker(mut line.pieces, text, mark, quoted, std.num.max(body, quoted), end)
             }
-            push_styled(mut line.pieces, text, std.num.max(body, quoted), end, vellum.blocks.RunStyle { bold: line.level > 0, mono: is_row })
+            push_styled(mut line.pieces, text, std.num.max(body, quoted), end, barkdown.blocks.RunStyle { bold: line.level > 0, mono: is_row })
             line.is_blank = line.pieces.is_empty() && !line.is_item
         }
         out.push(move line)
@@ -63,10 +63,10 @@ priv fn source_lines(text: str, code: bool) -> Vec<SourceLine> {
 /// The quote markers at the start of a line, each with the space behind it.
 /// Answers where they end.
 priv fn push_quotes(mut out: Vec<Piece>, text: str, at: u64, end: u64) -> u64 {
-    let last = vellum.source.quote_end(text, at, end)
+    let last = barkdown.source.quote_end(text, at, end)
     let from = at
     while from < last {
-        let to = vellum.source.skip_spaces(text, from, last) + 1
+        let to = barkdown.source.skip_spaces(text, from, last) + 1
         if to < end && text.byte(to) == ' ' { to += 1 }
         out.push(Piece { text: text[from..to].clone(), ink: .Quote })
         from = to
@@ -75,7 +75,7 @@ priv fn push_quotes(mut out: Vec<Piece>, text: str, at: u64, end: u64) -> u64 {
 }
 
 /// The other markers before the line's own text, its bullet apart from the rest.
-priv fn push_marker(mut out: Vec<Piece>, text: str, mark: Option<vellum.source.ListMark>, at: u64, body: u64, end: u64) {
+priv fn push_marker(mut out: Vec<Piece>, text: str, mark: Option<barkdown.source.ListMark>, at: u64, body: u64, end: u64) {
     // Mono with any font: each marker is as wide as its characters are there,
     // which is where the rendered list puts its text.
     let faint = Piece { text: "", style: MONO, ink: .Mark }
@@ -89,7 +89,7 @@ priv fn push_marker(mut out: Vec<Piece>, text: str, mark: Option<vellum.source.L
 }
 
 /// The words of `from..to` in `style`, each pair inside adding its own.
-priv fn push_styled(mut out: Vec<Piece>, text: str, from: u64, to: u64, style: vellum.blocks.RunStyle) {
+priv fn push_styled(mut out: Vec<Piece>, text: str, from: u64, to: u64, style: barkdown.blocks.RunStyle) {
     let plain = Piece { text: "", style }
     let faint = Piece { text: "", style, ink: .Mark }
     let done = from
@@ -99,7 +99,7 @@ priv fn push_styled(mut out: Vec<Piece>, text: str, from: u64, to: u64, style: v
             i += 2
             continue
         }
-        let .Some(p) = vellum.source.pair_at(text, from, i, to) else {
+        let .Some(p) = barkdown.source.pair_at(text, from, i, to) else {
             i += 1
             continue
         }
@@ -118,13 +118,13 @@ priv fn push_styled(mut out: Vec<Piece>, text: str, from: u64, to: u64, style: v
     push_words(mut out, text[done..to], plain)
 }
 
-priv fn with_kind(style: vellum.blocks.RunStyle, kind: vellum.source.PairKind) -> vellum.blocks.RunStyle {
+priv fn with_kind(style: barkdown.blocks.RunStyle, kind: barkdown.source.PairKind) -> barkdown.blocks.RunStyle {
     match kind {
-        .Bold => vellum.blocks.RunStyle { bold: true, ..style }
-        .Italic => vellum.blocks.RunStyle { italic: true, ..style }
-        .Strike => vellum.blocks.RunStyle { strike: true, ..style }
-        .Code => vellum.blocks.RunStyle { code: true, ..style }
-        .Link => vellum.blocks.RunStyle { link: true, ..style }
+        .Bold => barkdown.blocks.RunStyle { bold: true, ..style }
+        .Italic => barkdown.blocks.RunStyle { italic: true, ..style }
+        .Strike => barkdown.blocks.RunStyle { strike: true, ..style }
+        .Code => barkdown.blocks.RunStyle { code: true, ..style }
+        .Link => barkdown.blocks.RunStyle { link: true, ..style }
         .Unit => style
     }
 }

@@ -1,5 +1,5 @@
 /// Markdown source to blocks, through one `md` parser pass.
-namespace vellum.blocks
+namespace barkdown.blocks
 
 /// Parses `src` (GFM) into top-level blocks in source order. Front matter and
 /// source that renders to nothing (link definitions) come out as raw blocks,
@@ -29,7 +29,7 @@ priv fn push_hidden(mut out: Vec<Block>, src: str, from: u64, to: u64) {
     while a < b && std.text.is_ascii_space(src.byte(a)) { a += 1 }
     while b > a && std.text.is_ascii_space(src.byte(b - 1)) { b -= 1 }
     if a == b { return }
-    a = vellum.source.line_start(src, a)
+    a = barkdown.source.line_start(src, a)
     if a < from { a = from }
     out.push(Block { start: a, end: b, node: .Raw { text: src[a..b].clone() } })
 }
@@ -40,7 +40,7 @@ priv fn front_matter_end(src: str) -> u64 {
     if !src.starts_with("---\n") { return 0 }
     let at: u64 = 4
     while at < src.len() {
-        let end = vellum.source.line_end(src, at)
+        let end = barkdown.source.line_end(src, at)
         let line = src[at..end]
         if line == "---" { return if at == 4 { 0 } else { end } }
         if line.trim().len() == 0 || (at == 4 && !line.contains(":")) { return 0 }

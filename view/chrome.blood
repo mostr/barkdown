@@ -1,5 +1,5 @@
 /// The title strip above the page and the bars under it.
-namespace vellum.view
+namespace barkdown.view
 
 /// The strip under the window's title-bar buttons; text never scrolls into it.
 priv const TITLE_H: f32 = 30.0
@@ -12,11 +12,11 @@ priv const FOOTER_FIXED: f32 = 490.0
 priv const MIN_CELLS: u64 = 6
 
 /// What is open: the file's name, then its folder.
-priv fn draw_title(app: vellum.state.App, mut v: ui.View<Msg>) {
+priv fn draw_title(app: barkdown.state.App, mut v: ui.View<Msg>) {
     let open = app.file()
     let file = open.name()
-    let folder = if open.doc.file.path is .Some(p) { vellum.paths.short_folder(p, app.home) } else { "not saved to a file" }
-    let strong = mono_font(vellum.blocks.RunStyle { bold: true }, app.look, TITLE_PT)
+    let folder = if open.doc.file.path is .Some(p) { barkdown.paths.short_folder(p, app.home) } else { "not saved to a file" }
+    let strong = mono_font(barkdown.blocks.RunStyle { bold: true }, app.look, TITLE_PT)
     // One mono face: what fits is a number of characters.
     let cells = cells_in(v.vp().w - 2.0 * TITLE_SIDE - 12.0, strong, mut v)
     let name = ui.tokens.fit(if open.doc.file.dirty { "● ${file}" } else { file }, cells, .Middle)
@@ -29,7 +29,7 @@ priv fn draw_title(app: vellum.state.App, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn draw_footer(app: vellum.state.App, mut v: ui.View<Msg>) {
+priv fn draw_footer(app: barkdown.state.App, mut v: ui.View<Msg>) {
     let light = app.look.light
     let font = bar_font(app.look, STATUS_PT)
     v.row("footer", ui.Box { w: .Fill, h: .Hug, gap: 4.0, align: .Center, pad: ui.Insets.xy(SIDE_PAD - 10.0, 6.0) }) { mut v =>
@@ -62,7 +62,7 @@ priv fn draw_footer(app: vellum.state.App, mut v: ui.View<Msg>) {
 }
 
 /// The file changed elsewhere and this document has edits too.
-priv fn draw_conflict(look: vellum.state.Look, mut v: ui.View<Msg>) {
+priv fn draw_conflict(look: barkdown.state.Look, mut v: ui.View<Msg>) {
     v.row("conflict", bar_box(look, mut v)) { mut v =>
         let action = action_style(look, mut v)
         v.text("what", "Another program changed this file.", v.style(ui.Style { color: .Some(paper(look.light)), font: bar_font(look, STATUS_PT) }))
@@ -78,7 +78,7 @@ priv fn button(key: str, label: str, move msg: Msg, style: ui.StyleId, mut v: ui
     v.on_click(move msg)
 }
 
-priv fn action_style(look: vellum.state.Look, mut v: ui.View<Msg>) -> ui.StyleId {
+priv fn action_style(look: barkdown.state.Look, mut v: ui.View<Msg>) -> ui.StyleId {
     v.style(ui.Style {
         color: .Some(link(look.light))
         font: bar_font(look, STATUS_PT)
@@ -87,7 +87,7 @@ priv fn action_style(look: vellum.state.Look, mut v: ui.View<Msg>) -> ui.StyleId
     })
 }
 
-priv fn bar_box(look: vellum.state.Look, mut v: ui.View<Msg>) -> ui.Box {
+priv fn bar_box(look: barkdown.state.Look, mut v: ui.View<Msg>) -> ui.Box {
     ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center, pad: ui.Insets.xy(SIDE_PAD, 5.0), style: v.style(ui.Style { bg: .Some(code_bg(look.light)) }) }
 }
 
@@ -96,6 +96,6 @@ priv fn cells_in(width: f32, font: ui.Font, mut v: ui.View<Msg>) -> u64 {
     if width > 0.0 { (width / v.measure_text("m", font)).to_u64() } else { 0 }
 }
 
-priv fn measure_label(m: vellum.state.Measure) -> str {
+priv fn measure_label(m: barkdown.state.Measure) -> str {
     match m { .Auto => "auto", .Narrow => "narrow", .Wide => "wide", .Full => "full" }
 }

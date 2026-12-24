@@ -1,5 +1,5 @@
 /// Visual rows of source text, and the way between points and offsets in them.
-namespace vellum.layout
+namespace barkdown.layout
 
 /// One visual row: bytes `start..end` of the source (a line's newline belongs
 /// to no row), its pieces and its box.
@@ -21,7 +21,7 @@ pub struct SourceRow {
 /// trailing newline yields an empty last row. `tight` is for `line_height`, and
 /// `code` lays out plain code lines.
 /// `measure` gives a text's width in a style at a size.
-pub fn source_rows(text: str, max_w: f32, scale: f32, tight: f32, code: bool, measure: (str, vellum.blocks.RunStyle, f32) -> f32) -> Vec<SourceRow> {
+pub fn source_rows(text: str, max_w: f32, scale: f32, tight: f32, code: bool, measure: (str, barkdown.blocks.RunStyle, f32) -> f32) -> Vec<SourceRow> {
     let rows: Vec<SourceRow> = []
     let y: f32 = 0.0
     let after_blank = true

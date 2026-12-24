@@ -1,6 +1,6 @@
 // The rhythm of the page: what belongs together sits together, and moving the
 // caret through it moves nothing.
-namespace vellum.tests
+namespace barkdown.tests
 
 /// The empty room between the blocks showing `above` and `below`, in points.
 fn room(d: Desk, above: str, below: str) -> f32 {
@@ -21,19 +21,19 @@ test "a heading stands apart from what it follows and close to what it names" {
 }
 test "lines and paragraphs have air, and the space grows with the text" {
     let d = open("one\n\ntwo\n\nthree")
-    let size = vellum.layout.text_size(0, 1.0)
-    assert vellum.layout.line_height(size, 1.0) >= 1.6 * size
+    let size = barkdown.layout.text_size(0, 1.0)
+    assert barkdown.layout.line_height(size, 1.0) >= 1.6 * size
     let step = word_rect(d, "two").y - word_rect(d, "one").y
     // A whole empty line between paragraphs.
-    assert (step - 2.0 * vellum.layout.line_height(size, 1.0)).abs() < 0.6
-    let app = vellum.state.App.new(vellum.document.Document.new("one\n\ntwo"))
+    assert (step - 2.0 * barkdown.layout.line_height(size, 1.0)).abs() < 0.6
+    let app = barkdown.state.App.new(barkdown.document.Document.new("one\n\ntwo"))
     app.look.scale = 2.0
     let big = open_in(move app, 800.0, 600.0)
     assert (word_rect(big, "two").y - word_rect(big, "one").y - 2.0 * step).abs() < 1.5
 }
 test "list items are apart from each other, but closer than paragraphs" {
     let usual = word_rect(open("one\n\ntwo"), "two").y - word_rect(open("one\n\ntwo"), "one").y
-    let line = vellum.layout.line_height(vellum.layout.text_size(0, 1.0), 1.0)
+    let line = barkdown.layout.line_height(barkdown.layout.text_size(0, 1.0), 1.0)
     let d = open("- one\n- two\n  - three\n- four")
     for (a, b) in [("one", "two"), ("two", "three"), ("three", "four")] {
         let step = word_rect(d, b).y - word_rect(d, a).y
@@ -60,11 +60,11 @@ test "entering a block moves neither its text nor what follows" {
     ] {
       for serif in [false, true] {
         let d = if serif { in_serif(text) } else { open(text) }
-        let below = rect(d, vellum.view.block_id(1)).y
+        let below = rect(d, barkdown.view.block_id(1)).y
         let line = word_rect(d, word)
         click_word(mut d, word)
         assert d.app.file().doc.focus() == .Some(0)
-        assert (rect(d, vellum.view.block_id(1)).y - below).abs() < 0.6
+        assert (rect(d, barkdown.view.block_id(1)).y - below).abs() < 0.6
         let at = caret(d)
         assert (at.y + at.h / 2.0 - line.y - line.h / 2.0).abs() < 1.1
         // Marks in the text make it wider; these have none before the word.
@@ -72,9 +72,9 @@ test "entering a block moves neither its text nor what follows" {
       }
     }
     let d = open("a\n\n---\n\nnext")
-    let below = rect(d, vellum.view.block_id(2)).y
+    let below = rect(d, barkdown.view.block_id(2)).y
     click_block(mut d, 1)
-    assert d.app.file().doc.focus() == .Some(1) && (rect(d, vellum.view.block_id(2)).y - below).abs() < 0.6
+    assert d.app.file().doc.focus() == .Some(1) && (rect(d, barkdown.view.block_id(2)).y - below).abs() < 0.6
 }
 test "the wrapped lines of a list item stay under its text while it is edited" {
     for mark in ["-", "12.", "> -", "- [ ]"] {
@@ -93,14 +93,14 @@ test "HTML is a quiet line at the margin, code is in a box" {
 }
 test "HTML keeps its height while it is edited, whatever its lines look like" {
     let d = open("<!--\n# not a heading\n- ${"some words ".repeat(12)}\n\n> x\n-->\n\nnext")
-    let below = rect(d, vellum.view.block_id(1)).y
+    let below = rect(d, barkdown.view.block_id(1)).y
     click_block(mut d, 0)
-    assert d.app.file().doc.focus() == .Some(0) && (rect(d, vellum.view.block_id(1)).y - below).abs() < 0.6
+    assert d.app.file().doc.focus() == .Some(0) && (rect(d, barkdown.view.block_id(1)).y - below).abs() < 0.6
 }
 test "a table starts at the margin and has a line under each row but the last" {
     let d = open("text\n\n| aa | bb |\n|---|---|\n| cc | dd |\n| ee | ff |")
     assert (word_rect(d, "aa").x - word_rect(d, "text").x).abs() < 0.5
-    let table = vellum.view.block_id(1).child("tbl")
+    let table = barkdown.view.block_id(1).child("tbl")
     for (line, above, below) in [("ln0", "aa", "cc"), ("ln1", "cc", "ee")] {
         let y = rect(d, table.child(line)).y
         assert y >= word_rect(d, above).y + word_rect(d, above).h + 4.0 && y + 4.0 <= word_rect(d, below).y
@@ -109,10 +109,10 @@ test "a table starts at the margin and has a line under each row but the last" {
 }
 test "a line of text is easy to follow: some 60 to 80 characters on a laptop, at any text size" {
     for scale in [1.0f32, 1.3] {
-        let app = vellum.state.App.new(vellum.document.Document.new("x"))
+        let app = barkdown.state.App.new(barkdown.document.Document.new("x"))
         app.look.scale = scale
         let d = open_in(move app, 1440.0, 900.0)
-        let chars = rect(d, vellum.view.column_id()).w / (0.6 * vellum.layout.text_size(0, scale))
+        let chars = rect(d, barkdown.view.column_id()).w / (0.6 * barkdown.layout.text_size(0, scale))
         assert chars >= 60.0 && chars <= 80.0
     }
 }

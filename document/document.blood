@@ -1,12 +1,12 @@
 /// The open document: its text, the blocks parsed from it, and the editor on
 /// the focused one. Nothing here knows about windows, colours or scrolling.
-namespace vellum.document
+namespace barkdown.document
 
 pub struct Document {
     pub text: str = ""
-    pub blocks: Vec<vellum.blocks.Block> = []
+    pub blocks: Vec<barkdown.blocks.Block> = []
     /// Where the caret is; `.None` while just reading.
-    pub editor: Option<vellum.editor.Editor> = .None
+    pub editor: Option<barkdown.editor.Editor> = .None
     pub file: File = File {}
     /// Counts parses, so others can tell when the text changed.
     pub version: u64 = 1
@@ -14,7 +14,7 @@ pub struct Document {
 }
 
 pub fn Document.new(text: str) -> Document {
-    Document { text: text.clone(), blocks: vellum.blocks.parse_blocks(text) }
+    Document { text: text.clone(), blocks: barkdown.blocks.parse_blocks(text) }
 }
 
 /// The block being edited.
@@ -39,7 +39,7 @@ pub fn Document.words(d: Document) -> u64 {
 pub fn Document.enter(mut d: Document, block: u64, caret: u64) -> bool {
     if d.blocks.is_empty() {
         if block != 0 { return false }
-        d.editor = .Some(vellum.editor.Editor.new(0, d.text.len(), "", caret))
+        d.editor = .Some(barkdown.editor.Editor.new(0, d.text.len(), "", caret))
         return true
     }
     if block >= d.blocks.len() { return false }
@@ -62,9 +62,9 @@ pub fn Document.enter_end(mut d: Document) {
     let start = content_end(d, last)
     let tail = d.text[start..].clone()
     // One blank line apart, whatever the file ends with.
-    while vellum.source.line_count(tail) < 3 { tail.push("\n") }
-    let e = vellum.editor.Editor.new(last, start, tail, tail.len())
-    d.editor = .Some(vellum.editor.Editor { area: .Gap, end: d.text.len(), ..e })
+    while barkdown.source.line_count(tail) < 3 { tail.push("\n") }
+    let e = barkdown.editor.Editor.new(last, start, tail, tail.len())
+    d.editor = .Some(barkdown.editor.Editor { area: .Gap, end: d.text.len(), ..e })
 }
 
 pub fn Document.set_caret(mut d: Document, at: u64, extend: bool) {
@@ -74,7 +74,7 @@ pub fn Document.set_caret(mut d: Document, at: u64, extend: bool) {
 /// Shows IME text at the caret; an empty one ends the composition.
 pub fn Document.compose(mut d: Document, text: str, caret: u64) {
     on_editor(mut d) { mut e =>
-        e.ime = if text.is_empty() { .None } else { .Some(vellum.editor.Preedit { text: text.clone(), caret }) }
+        e.ime = if text.is_empty() { .None } else { .Some(barkdown.editor.Preedit { text: text.clone(), caret }) }
     }
 }
 
@@ -83,7 +83,7 @@ pub fn Document.toggle_task(mut d: Document, block: u64, task: u64) {
     if block >= d.blocks.len() { return }
     let before = snapshot(d)
     let (start, end) = (d.blocks[block].start, d.blocks[block].end)
-    let new = vellum.blocks.toggle_task(d.text[start..end].clone(), task)
+    let new = barkdown.blocks.toggle_task(d.text[start..end].clone(), task)
     if new == d.text[start..end] { return }
     splice(mut d, start, end, new)
     // A box keeps its length, so every offset still holds.
@@ -92,15 +92,15 @@ pub fn Document.toggle_task(mut d: Document, block: u64, task: u64) {
 }
 
 /// Editor `e` over the same stretch of the text as it is now.
-priv fn editor_again(d: Document, e: vellum.editor.Editor) -> vellum.editor.Editor {
-    vellum.editor.Editor { text: if e.is_gap() { e.text.clone() } else { d.text[e.start..e.end].clone() }, ime: .None, ..e.clone() }
+priv fn editor_again(d: Document, e: barkdown.editor.Editor) -> barkdown.editor.Editor {
+    barkdown.editor.Editor { text: if e.is_gap() { e.text.clone() } else { d.text[e.start..e.end].clone() }, ime: .None, ..e.clone() }
 }
 
 // --- The text and its blocks -------------------------------------------------
 
 priv fn reparse(mut d: Document) {
     d.version += 1
-    d.blocks = vellum.blocks.parse_blocks(d.text)
+    d.blocks = barkdown.blocks.parse_blocks(d.text)
 }
 
 /// Puts `new` in place of `start..end` and re-parses.
@@ -116,8 +116,8 @@ priv fn edit_range(d: Document, ix: u64) -> (u64, u64) {
     let start = d.blocks[ix].start
     let end = content_end(d, ix)
     if !is_closed_fence(d, ix) { return (start, end) }
-    let inner = vellum.source.line_end(d.text, start) + 1
-    let close = vellum.source.line_start(d.text, end)
+    let inner = barkdown.source.line_end(d.text, start) + 1
+    let close = barkdown.source.line_start(d.text, end)
     (inner, if close > inner { close - 1 } else { inner })
 }
 
@@ -127,17 +127,17 @@ pub fn Document.block_source(d: Document, ix: u64) -> view str from { d } {
     d.text[a..b]
 }
 
-priv fn editor_on(d: Document, ix: u64, caret: u64) -> vellum.editor.Editor {
+priv fn editor_on(d: Document, ix: u64, caret: u64) -> barkdown.editor.Editor {
     let (a, b) = edit_range(d, ix)
-    let e = vellum.editor.Editor.new(ix, a, d.text[a..b].clone(), caret)
-    if is_closed_fence(d, ix) { vellum.editor.Editor { area: .Code, ..e } } else { e }
+    let e = barkdown.editor.Editor.new(ix, a, d.text[a..b].clone(), caret)
+    if is_closed_fence(d, ix) { barkdown.editor.Editor { area: .Code, ..e } } else { e }
 }
 
 /// A fence pair with nothing between gets an empty code line to type on.
 priv fn add_code_line(mut d: Document, ix: u64) {
     if !is_closed_fence(d, ix) { return }
-    let inner = vellum.source.line_end(d.text, d.blocks[ix].start) + 1
-    if vellum.source.line_start(d.text, content_end(d, ix)) > inner { return }
+    let inner = barkdown.source.line_end(d.text, d.blocks[ix].start) + 1
+    if barkdown.source.line_start(d.text, content_end(d, ix)) > inner { return }
     d.text = "${d.text[0..inner]}\n${d.text[inner..]}"
     reparse(mut d)
 }
@@ -160,7 +160,7 @@ priv fn content_end(d: Document, ix: u64) -> u64 {
     let zone = zone_end(d, ix)
     let at = std.num.min(d.blocks[ix].end, zone)
     while at > d.blocks[ix].start && d.text.byte(at - 1) == '\n' { at -= 1 }
-    std.num.min(vellum.source.line_end(d.text, at), zone)
+    std.num.min(barkdown.source.line_end(d.text, at), zone)
 }
 
 /// The end of block `ix` with the blank space after it: the next block, or the
@@ -182,7 +182,7 @@ priv fn block_at(d: Document, at: u64) -> u64 {
 // --- The editor in the document ----------------------------------------------
 
 /// Changes the editor in place, if there is one.
-priv fn on_editor(mut d: Document, change: |mut vellum.editor.Editor| -> ()) {
+priv fn on_editor(mut d: Document, change: |mut barkdown.editor.Editor| -> ()) {
     let .Some(e) = std.mem.replace(mut d.editor, .None) else { return }
     change(mut e)
     d.editor = .Some(move e)
@@ -204,8 +204,8 @@ priv fn sync(mut d: Document) {
     }
     if still_fits(d, e, caret) {
         // It covers one block now, even if a selection spanned several.
-        let area = if e.area is .Blocks { .. } { vellum.editor.Area.Blocks { more: 0 } } else { e.area }
-        d.editor = .Some(vellum.editor.Editor { end: start + e.text.len(), area, ..e })
+        let area = if e.area is .Blocks { .. } { barkdown.editor.Area.Blocks { more: 0 } } else { e.area }
+        d.editor = .Some(barkdown.editor.Editor { end: start + e.text.len(), area, ..e })
     } else {
         place(mut d, caret)
     }
@@ -213,7 +213,7 @@ priv fn sync(mut d: Document) {
 
 /// Whether `e` still holds exactly the stretch a caret at `caret` edits, so it
 /// can keep its selection.
-priv fn still_fits(d: Document, e: vellum.editor.Editor, caret: u64) -> bool {
+priv fn still_fits(d: Document, e: barkdown.editor.Editor, caret: u64) -> bool {
     if d.blocks.is_empty() { return false }
     let ix = block_at(d, caret)
     if e.block != ix { return false }
@@ -233,8 +233,8 @@ priv fn place(mut d: Document, at: u64) {
     let ix = block_at(d, at)
     let content = content_end(d, ix)
     if at > content {
-        let gap = vellum.editor.Editor.new(ix, content, d.text[content..zone_end(d, ix)].clone(), at - content)
-        d.editor = .Some(vellum.editor.Editor { area: .Gap, ..gap })
+        let gap = barkdown.editor.Editor.new(ix, content, d.text[content..zone_end(d, ix)].clone(), at - content)
+        d.editor = .Some(barkdown.editor.Editor { area: .Gap, ..gap })
         return
     }
     add_code_line(mut d, ix)

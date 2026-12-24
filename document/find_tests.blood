@@ -1,14 +1,14 @@
 // Find.
-namespace vellum.tests
+namespace barkdown.tests
 
 /// A search for `query` in `case`, and the document it selects in.
-fn search(case: str, query: str) -> (vellum.document.Find, vellum.document.Document) {
+fn search(case: str, query: str) -> (barkdown.document.Find, barkdown.document.Document) {
     let d = doc(case)
-    let f = vellum.document.Find.open(mut d)
+    let f = barkdown.document.Find.open(mut d)
     f.search(mut d, query)
     (f, d)
 }
-fn picked(d: vellum.document.Document) -> str { if d.editor is .Some(e) { e.selected() } else { "" } }
+fn picked(d: barkdown.document.Document) -> str { if d.editor is .Some(e) { e.selected() } else { "" } }
 
 test "find walks every match, both ways and around" {
     let (f, d) = search("cat\n\na Cat and a\ncat\n\ndog", "cat")
@@ -50,7 +50,7 @@ test "find reaches code and tables, and gets past fence lines" {
 }
 test "find starts with the selected text" {
     let d = doc("«pick» me\n\npick")
-    assert vellum.document.Find.open(mut d).label() == "1 of 2"
+    assert barkdown.document.Find.open(mut d).label() == "1 of 2"
 }
 test "matches follow edits, and stepping goes on from a moved caret" {
     let (f, d) = search("aa\n\nbb aa", "aa")

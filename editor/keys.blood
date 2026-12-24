@@ -1,6 +1,6 @@
 /// The key table of the editor. Chords decode through `ui.edit_key`, so they
 /// match every other Blood editor.
-namespace vellum.editor
+namespace barkdown.editor
 
 pub fn Editor.apply_key(mut e: Editor, key: ui.KeyIn, mods: ui.Mods) -> Outcome {
     let before = e.sel
@@ -37,8 +37,8 @@ priv fn plain_key(mut e: Editor, key: ui.KeyIn, mods: ui.Mods) -> bool {
         .Enter => return enter(mut e)
         .Tab => return if mods.shift { shift_lines(mut e, false) } else { tab(mut e) }
         .Up | .Down => move_line(mut e, key is .Down, mods.shift)
-        .Home => e.set_caret(vellum.source.line_start(e.text, e.sel.caret), mods.shift)
-        .End => e.set_caret(vellum.source.line_end(e.text, e.sel.caret), mods.shift)
+        .Home => e.set_caret(barkdown.source.line_start(e.text, e.sel.caret), mods.shift)
+        .End => e.set_caret(barkdown.source.line_end(e.text, e.sel.caret), mods.shift)
         _ => ()
     }
     false
@@ -47,7 +47,7 @@ priv fn plain_key(mut e: Editor, key: ui.KeyIn, mods: ui.Mods) -> bool {
 /// Where the caret lands one `unit` further.
 priv fn step(e: Editor, unit: ui.CaretUnit, right: bool) -> u64 {
     match unit {
-        .Line => if right { vellum.source.line_end(e.text, e.sel.caret) } else { vellum.source.line_start(e.text, e.sel.caret) }
+        .Line => if right { barkdown.source.line_end(e.text, e.sel.caret) } else { barkdown.source.line_start(e.text, e.sel.caret) }
         _ => ui.edit_step(e.text, 0, e.text.len(), e.sel.caret, right, unit)
     }
 }
@@ -70,12 +70,12 @@ priv fn delete(mut e: Editor, unit: ui.CaretUnit, right: bool) -> bool {
 /// Up and Down keep the column, counted in characters: "ż" is one column but
 /// two bytes. Past the first or last line they go to the text's end.
 priv fn move_line(mut e: Editor, down: bool, extend: bool) {
-    let ix = vellum.source.line_index(e.text, e.sel.caret)
+    let ix = barkdown.source.line_index(e.text, e.sel.caret)
     if !down && ix == 0 { return e.set_caret(0, extend) }
-    if down && ix + 1 >= vellum.source.line_count(e.text) { return e.set_caret(e.text.len(), extend) }
-    let col = std.text.char_count(e.text[vellum.source.line_start(e.text, e.sel.caret)..e.sel.caret])
-    let to = vellum.source.line_offset(e.text, if down { ix + 1 } else { ix - 1 })
-    let end = vellum.source.line_end(e.text, to)
+    if down && ix + 1 >= barkdown.source.line_count(e.text) { return e.set_caret(e.text.len(), extend) }
+    let col = std.text.char_count(e.text[barkdown.source.line_start(e.text, e.sel.caret)..e.sel.caret])
+    let to = barkdown.source.line_offset(e.text, if down { ix + 1 } else { ix - 1 })
+    let end = barkdown.source.line_end(e.text, to)
     while to < end && col > 0 {
         to += 1
         while to < end && !e.text.is_char_boundary(to) { to += 1 }

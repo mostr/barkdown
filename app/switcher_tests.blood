@@ -1,12 +1,12 @@
 // The search box over the page: finding an open file by its name, or by what
 // it says.
-namespace vellum.tests
+namespace barkdown.tests
 
 /// Files with these texts open from /d, the first one shown.
 fn with_texts(files: Vec<(str, str)>) -> Desk needs { std.sys.Fs } fails { std.sys.IoError } {
     for (name, text) in files { write("/d/${name}", text)? }
     let d = open("")
-    vellum.app.open_all(mut d.app, files.map { f => "/d/${f.0}" })
+    barkdown.app.open_all(mut d.app, files.map { f => "/d/${f.0}" })
     settle(mut d)
     d
 }
@@ -14,7 +14,7 @@ fn look_up(mut d: Desk, query: str) {
     hit(mut d, .Char { ch: 'p' }, CMD)
     say(mut d, query)
 }
-fn box_id() -> ui.Id { vellum.view.switcher_id().child("panel") }
+fn box_id() -> ui.Id { barkdown.view.switcher_id().child("panel") }
 
 /// The results as they read, the chosen one in brackets.
 fn results(d: Desk) -> str {
@@ -63,7 +63,7 @@ test "the box opens over a text being edited, takes the typing and gives the key
             if key == "escape" { hit(mut d, .Escape, PLAIN) }
             if key == "again" { hit(mut d, .Char { ch: 'p' }, CMD) }
             if key == "outside" {
-                let page = rect(d, vellum.view.scroll_id())
+                let page = rect(d, barkdown.view.scroll_id())
                 send(mut d, ui.Input.Down { x: page.x + 5.0, y: page.y + page.h - 5.0 })
                 send(mut d, ui.Input.Up { x: page.x + 5.0, y: page.y + page.h - 5.0 })
             }
@@ -78,7 +78,7 @@ test "a click on a result shows it, and the box stays inside the page" {
         for w in [420.0f32, 1600.0] {
             let d = listing(["/d/${"long name ".repeat(9)}${i}.md" for i in 0..30u64], w, "")
             hit(mut d, .Char { ch: 'p' }, CMD)
-            let (page, box) = (rect(d, vellum.view.scroll_id()), rect(d, box_id()))
+            let (page, box) = (rect(d, barkdown.view.scroll_id()), rect(d, box_id()))
             assert box.w > 100.0 && box.x >= page.x && box.x + box.w <= page.x + page.w && box.y + box.h <= page.y + page.h
             for _ in 0..29 { hit(mut d, .Down, PLAIN) }
             assert is_drawn(d, box_id().index(29))
@@ -92,7 +92,7 @@ test "a result whose text has changed meanwhile only shows the file" {
         let d = with_texts([("a.md", "one"), ("b.md", "a needle in here")])?
         look_up(mut d, "needle")
         write("/d/b.md", "x")?
-        let _ = vellum.app.check_files(mut d.app)
+        let _ = barkdown.app.check_files(mut d.app)
         hit(mut d, .Enter, PLAIN)
         assert title(d) == "b.md" && shown_text(d) == "x"
     }

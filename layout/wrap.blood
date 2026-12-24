@@ -1,5 +1,5 @@
 /// Greedy line layout. Widths come with the pieces, so it stays pure.
-namespace vellum.layout
+namespace barkdown.layout
 
 /// Which spaces survive around a wrap.
 @derive(Copy, Eq)

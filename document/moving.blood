@@ -1,5 +1,5 @@
 /// Moving the caret and the selection across blocks.
-namespace vellum.document
+namespace barkdown.document
 
 /// The selection as document offsets (anchor, caret).
 pub fn Document.selection(d: Document) -> Option<(u64, u64)> {
@@ -28,9 +28,9 @@ pub fn Document.select(mut d: Document, anchor: u64, caret: u64) {
 /// Selects everything, front matter to the last block.
 pub fn Document.select_all(mut d: Document) {
     if d.blocks.is_empty() { return }
-    let e = vellum.editor.Editor.new(0, 0, d.text, 0)
+    let e = barkdown.editor.Editor.new(0, 0, d.text, 0)
     e.select_all()
-    d.editor = .Some(vellum.editor.Editor { area: .Blocks { more: d.blocks.len() - 1 }, ..e })
+    d.editor = .Some(barkdown.editor.Editor { area: .Blocks { more: d.blocks.len() - 1 }, ..e })
     d.history.streak = .None
 }
 
@@ -82,7 +82,7 @@ pub fn Document.step_block(mut d: Document, down: bool) {
 
 /// Puts the caret on the heading that the link fragment `slug` names.
 pub fn Document.enter_heading(mut d: Document, slug: str) -> bool {
-    match vellum.blocks.find_heading(d.blocks, slug) {
+    match barkdown.blocks.find_heading(d.blocks, slug) {
         .Some(ix) => d.enter(ix, 0)
         .None => false
     }
@@ -94,10 +94,10 @@ priv fn enter_from_below(mut d: Document, ix: u64) {
 }
 
 /// An editor over the source of blocks `first..=last`.
-priv fn editor_over(d: Document, first: u64, last: u64) -> vellum.editor.Editor {
+priv fn editor_over(d: Document, first: u64, last: u64) -> barkdown.editor.Editor {
     let start = d.blocks[first].start
-    let e = vellum.editor.Editor.new(first, start, d.text[start..content_end(d, last)].clone(), 0)
-    vellum.editor.Editor { area: .Blocks { more: last - first }, ..e }
+    let e = barkdown.editor.Editor.new(first, start, d.text[start..content_end(d, last)].clone(), 0)
+    barkdown.editor.Editor { area: .Blocks { more: last - first }, ..e }
 }
 
 /// Cmd+Up / Cmd+Down: the start or end of the document, selecting on the way
@@ -126,8 +126,8 @@ priv fn leave_vertically(mut d: Document, down: bool, extend: bool) -> bool {
         if down { d.step_block(true) } else { enter_from_below(mut d, e.block) }
         return true
     }
-    let line = vellum.source.line_index(e.text, e.sel.caret)
-    if if down { line + 1 < vellum.source.line_count(e.text) } else { line > 0 } { return false }
+    let line = barkdown.source.line_index(e.text, e.sel.caret)
+    if if down { line + 1 < barkdown.source.line_count(e.text) } else { line > 0 } { return false }
     if extend { d.extend_block(down) } else { d.step_block(down) }
     true
 }

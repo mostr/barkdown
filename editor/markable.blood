@@ -1,11 +1,11 @@
 /// Which stretches of source can take inline marks.
-namespace vellum.editor
+namespace barkdown.editor
 
 /// A paragraph with its soft line breaks, a list item's line, or a table cell.
 /// No code, HTML, front matter, link definitions or rules.
 priv fn markable(text: str) -> Vec<(u64, u64)> {
     let out: Vec<(u64, u64)> = []
-    for b in vellum.blocks.parse_blocks(text) {
+    for b in barkdown.blocks.parse_blocks(text) {
         match b.node {
             .Code { .. } | .Raw { .. } | .Rule => ()
             .Table { .. } => cell_stretches(text, b.start, b.end, mut out)
@@ -18,8 +18,8 @@ priv fn markable(text: str) -> Vec<(u64, u64)> {
 priv fn cell_stretches(text: str, from: u64, to: u64, mut out: Vec<(u64, u64)>) {
     let at = from
     while at < to {
-        let end = vellum.source.line_end(text, at)
-        if !vellum.source.is_only(text[at..end], "|-: ") {
+        let end = barkdown.source.line_end(text, at)
+        if !barkdown.source.is_only(text[at..end], "|-: ") {
             let cell = at
             for i in at..end {
                 if text.byte(i) == '|' && (i == at || text.byte(i - 1) != '\\') {
@@ -39,12 +39,12 @@ priv fn prose_stretches(text: str, from: u64, to: u64, mut out: Vec<(u64, u64)>)
     let open = false
     let at = from
     while at < to {
-        let end = vellum.source.line_end(text, at)
-        let body = vellum.source.text_start(text, at, end)
-        let quote = vellum.source.quote_end(text, at, end)
-        let item = vellum.source.list_mark(text, quote, end) is .Some(_)
-        let heading = vellum.source.heading_level(text, at, end) > 0
-        if code.takes(text, body, end, body - quote, item) || vellum.source.is_only(text[at..end], "-=*_ >") {
+        let end = barkdown.source.line_end(text, at)
+        let body = barkdown.source.text_start(text, at, end)
+        let quote = barkdown.source.quote_end(text, at, end)
+        let item = barkdown.source.list_mark(text, quote, end) is .Some(_)
+        let heading = barkdown.source.heading_level(text, at, end) > 0
+        if code.takes(text, body, end, body - quote, item) || barkdown.source.is_only(text[at..end], "-=*_ >") {
             open = false
         } else if open && !heading && !item {
             // A soft line break: marks may reach across it.
@@ -75,7 +75,7 @@ priv struct NestedCode {
 priv fn NestedCode.takes(mut c: NestedCode, text: str, body: u64, end: u64, depth: u64, item: bool) -> bool {
     let blank = text[body..end].trim().is_empty()
     let mark = if body < end { text.byte(body) } else { 0 }
-    let run = if mark == '`' || mark == '~' { vellum.source.run_len(text, body, end, mark) } else { 0 }
+    let run = if mark == '`' || mark == '~' { barkdown.source.run_len(text, body, end, mark) } else { 0 }
     let was_open = c.fence_len > 0
     if was_open {
         let closes = mark == c.fence && run >= c.fence_len && text[body + run..end].trim().is_empty()

@@ -1,17 +1,17 @@
 // The config file: what it can say, and what happens when it says it wrong.
-namespace vellum.tests
+namespace barkdown.tests
 
 /// The shortcut of `name` in a config holding `text`.
-fn shortcut(text: str, name: str) -> str { keys_of(vellum.config.parse(text), name) }
-fn keys_of(c: vellum.config.Config, name: str) -> str {
+fn shortcut(text: str, name: str) -> str { keys_of(barkdown.config.parse(text), name) }
+fn keys_of(c: barkdown.config.Config, name: str) -> str {
     for s in c.shortcuts { if s.name == name { return if s.keys is .Some(keys) { keys.text() } else { "none" } } }
     "?"
 }
-fn problems(text: str) -> str { std.text.join(vellum.config.parse(text).problems, "; ") }
+fn problems(text: str) -> str { std.text.join(barkdown.config.parse(text).problems, "; ") }
 
 test "without a config, or with an empty one, everything has its default" {
     provide { std.sys.MemFs } {
-        for c in [vellum.config.load("/none/config"), vellum.config.parse(""), vellum.config.parse("# only a comment\n\n")] {
+        for c in [barkdown.config.load("/none/config"), barkdown.config.parse(""), barkdown.config.parse("# only a comment\n\n")] {
             assert !c.tabs && c.autosave && c.sidebar is .None && c.sidebar_width is .None && c.problems.is_empty()
             assert keys_of(c, "toggle_sidebar") == "cmd+1" && keys_of(c, "search_files") == "cmd+p" && keys_of(c, "replace") == "cmd+r"
             assert keys_of(c, "next_file") == "ctrl+tab" && keys_of(c, "previous_file") == "ctrl+shift+tab"
@@ -20,26 +20,26 @@ test "without a config, or with an empty one, everything has its default" {
     }
 }
 test "a config sets what it names and leaves the rest" {
-    let c = vellum.config.parse("tabs = on   # along the top\r\nsidebar=\"off\"\nnext_file = Cmd + Alt + Right\nclose_file = none\n")
+    let c = barkdown.config.parse("tabs = on   # along the top\r\nsidebar=\"off\"\nnext_file = Cmd + Alt + Right\nclose_file = none\n")
     assert c.problems.is_empty()
     assert c.tabs && c.sidebar == .Some(false)
     assert keys_of(c, "next_file") == "cmd+opt+right" && keys_of(c, "close_file") == "none"
     assert keys_of(c, "previous_file") == "ctrl+shift+tab"
 }
 test "auto-save and the sidebar's width are settings too" {
-    let c = vellum.config.parse("autosave = off\nsidebar_width = 300")
+    let c = barkdown.config.parse("autosave = off\nsidebar_width = 300")
     assert !c.autosave && c.sidebar_width == .Some(300) && c.problems.is_empty()
     for wrong in ["wide", "-3", "5", "99999999999999999999999"] {
-        let bad = vellum.config.parse("sidebar_width = ${wrong}")
+        let bad = barkdown.config.parse("sidebar_width = ${wrong}")
         assert bad.sidebar_width is .None && bad.problems.len() == 1 && bad.problems[0].contains(wrong)
     }
 }
 test "the font of the text is a setting" {
-    assert vellum.config.parse("").font == .Mono && vellum.config.parse("font = serif").font == .Serif && vellum.config.parse("font = Mono").font == .Mono
+    assert barkdown.config.parse("").font == .Mono && barkdown.config.parse("font = serif").font == .Serif && barkdown.config.parse("font = Mono").font == .Mono
     assert problems("font = Papyrus") == "Config line 1: font is mono or serif, not \"Papyrus\""
     assert shortcut("", "toggle_font") == "cmd+shift+f"
-    let app = vellum.state.App.new(vellum.document.Document.new(""))
-    app.configure(vellum.config.parse("font = serif"))
+    let app = barkdown.state.App.new(barkdown.document.Document.new(""))
+    app.configure(barkdown.config.parse("font = serif"))
     assert app.look.face == .Serif
 }
 test "every kind of key can be a shortcut" {
@@ -48,7 +48,7 @@ test "every kind of key can be a shortcut" {
     }
 }
 test "a wrong line is named and skipped, the other lines count" {
-    let c = vellum.config.parse("tabz = on\ntabs = maybe\nnonsense\nnext_file = hyper+x\nsidebar = on\n")
+    let c = barkdown.config.parse("tabz = on\ntabs = maybe\nnonsense\nnext_file = hyper+x\nsidebar = on\n")
     assert c.sidebar == .Some(true) && !c.tabs && keys_of(c, "next_file") == "ctrl+tab"
     assert c.problems.len() == 4
     for (i, word) in [(0u64, "tabz"), (1, "maybe"), (2, "nonsense"), (3, "hyper")] {
@@ -62,18 +62,22 @@ test "a shortcut that would take a key away from typing or editing is refused" {
     }
 }
 test "two commands on the same keys: the first keeps them, swapping works" {
-    let c = vellum.config.parse("next_file = cmd+s")
+    let c = barkdown.config.parse("next_file = cmd+s")
     assert keys_of(c, "next_file") == "ctrl+tab" && keys_of(c, "save") == "cmd+s" && c.problems.len() == 1
-    let swapped = vellum.config.parse("open_file = cmd+n\nnew_file = cmd+o")
+    let swapped = barkdown.config.parse("open_file = cmd+n\nnew_file = cmd+o")
     assert swapped.problems.is_empty() && keys_of(swapped, "open_file") == "cmd+n"
-    let freed = vellum.config.parse("save = none\nnext_file = cmd+s")
+    let freed = barkdown.config.parse("save = none\nnext_file = cmd+s")
     assert freed.problems.is_empty() && keys_of(freed, "next_file") == "cmd+s"
 }
 test "a config that is not text is reported and changes nothing" {
     provide { std.sys.MemFs } {
         std.sys.Fs.make_dir_all("/c")?
         std.sys.Fs.write("/c/config", [255u8, 254u8, 0u8])?
-        let c = vellum.config.load("/c/config")
+        let c = barkdown.config.load("/c/config")
         assert c.problems.len() == 1 && keys_of(c, "next_file") == "ctrl+tab"
     }
+}
+test "the config is Barkdown's own, in the user's config folder" {
+    assert barkdown.config.location("/Users/me", "") == "/Users/me/.config/barkdown/config"
+    assert barkdown.config.location("/Users/me", "/etc/xdg") == "/etc/xdg/barkdown/config"
 }

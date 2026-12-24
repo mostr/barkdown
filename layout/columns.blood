@@ -1,5 +1,5 @@
 /// Table column widths.
-namespace vellum.layout
+namespace barkdown.layout
 
 /// Fits columns of `natural` widths into `avail`: unchanged when they fit, else
 /// narrow columns keep their width and the wide ones share the rest.

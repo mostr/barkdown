@@ -1,6 +1,6 @@
 /// Type sizes and the space between things, in points at the normal text size.
 /// Size, weight and space carry all the structure; nothing is boxed but code.
-namespace vellum.layout
+namespace barkdown.layout
 
 /// Body text and its line: nearly twice the size, as mono faces need more air.
 pub const BODY_PT: f32 = 15.0
@@ -41,7 +41,7 @@ pub fn text_size(level: u64, scale: f32) -> f32 {
 
 /// The space between two blocks that follow each other. A heading belongs to
 /// what comes after it, so it stands well apart from what came before.
-pub fn space_between(above: vellum.blocks.Node, below: vellum.blocks.Node, scale: f32) -> f32 {
+pub fn space_between(above: barkdown.blocks.Node, below: barkdown.blocks.Node, scale: f32) -> f32 {
     let pt = if below is .Heading { level, .. } && !(above is .Heading { level: over, .. } && over < level) {
         match level { 1 => 72.0, 2 => 62.0, 3 => 50.0, _ => 42.0 }
     } else if above is .Heading { level, .. } {
@@ -60,4 +60,4 @@ priv fn under_heading(level: u64) -> f32 {
 }
 
 /// Blocks with lines or a box of their own.
-priv fn is_set_apart(node: vellum.blocks.Node) -> bool { node is .Code { .. } | .Table { .. } }
+priv fn is_set_apart(node: barkdown.blocks.Node) -> bool { node is .Code { .. } | .Table { .. } }

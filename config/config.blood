@@ -1,6 +1,6 @@
 /// The config file: one `name = value` a line, `#` starts a comment. Whatever
 /// is missing or wrong keeps its default; wrong lines are named to the user.
-namespace vellum.config
+namespace barkdown.config
 
 /// What the text on the page is set in. Code is always mono.
 @derive(Copy, Eq, Show)
@@ -27,7 +27,7 @@ pub struct Config {
 /// `XDG_CONFIG_HOME` says.
 pub fn location(home: str, xdg: str) -> str {
     let dir = if xdg.starts_with("/") { xdg.clone() } else { std.path.join(home, ".config") }
-    std.path.join(dir, "vellum/config")
+    std.path.join(dir, "barkdown/config")
 }
 
 /// Reads the config at `path`. Without one everything has its default.

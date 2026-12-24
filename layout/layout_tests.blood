@@ -1,9 +1,9 @@
 // Laying text out: live styling, wrapping, columns. A character is one unit
 // wide here.
-namespace vellum.tests
+namespace barkdown.tests
 
-fn rows_of(text: str, width: f32) -> Vec<vellum.layout.SourceRow> {
-    vellum.layout.source_rows(text, width, 1.0, vellum.layout.TIGHT, false) { t, _style, _size => std.text.char_count(t).to_f32() }
+fn rows_of(text: str, width: f32) -> Vec<barkdown.layout.SourceRow> {
+    barkdown.layout.source_rows(text, width, 1.0, barkdown.layout.TIGHT, false) { t, _style, _size => std.text.char_count(t).to_f32() }
 }
 /// The rows of `text` as the editor styles them: `‹…›` marks Markdown syntax.
 fn live(text: str) -> str {
@@ -15,7 +15,7 @@ fn live(text: str) -> str {
     }
     std.text.join(out, "\n")
 }
-fn wrapped(text: str, width: f32) -> str { std.text.join([vellum.layout.text_of(r.pieces) for r in rows_of(text, width)], "|") }
+fn wrapped(text: str, width: f32) -> str { std.text.join([barkdown.layout.text_of(r.pieces) for r in rows_of(text, width)], "|") }
 
 test "closed marks style their text at once, open ones stay plain" {
     assert live("a **b** c") == "a ‹**›b/b‹**› c"
@@ -36,7 +36,7 @@ test "a heading grows as soon as its marker is complete" {
     assert size_of("#a") == size_of("a") && size_of("#######  a") == size_of("a")
 }
 test "headings are bold, their marker is not" {
-    assert live("# a") == "‹#›‹ ›${styled("a", vellum.blocks.RunStyle { bold: true })}"
+    assert live("# a") == "‹#›‹ ›${styled("a", barkdown.blocks.RunStyle { bold: true })}"
 }
 test "source wraps at words and keeps every byte" {
     assert wrapped("aa bb cc", 5.0) == "aa bb |cc"
@@ -45,10 +45,10 @@ test "source wraps at words and keeps every byte" {
 }
 /// The paragraph `src` rendered into rows `width` wide.
 fn wrap(src: str, width: f32) -> str {
-    let .Para { runs, .. } = vellum.blocks.parse_blocks(src)[0].node else { return "" }
-    let pieces = vellum.layout.run_pieces(runs)
+    let .Para { runs, .. } = barkdown.blocks.parse_blocks(src)[0].node else { return "" }
+    let pieces = barkdown.layout.run_pieces(runs)
     for p in mut pieces { p.w = p.text.len().to_f32() }
-    std.text.join([vellum.layout.text_of(l) for l in vellum.layout.wrap(move pieces, width, .Trim)], "|")
+    std.text.join([barkdown.layout.text_of(l) for l in barkdown.layout.wrap(move pieces, width, .Trim)], "|")
 }
 test "rendered text trims spaces at wraps and keeps glued pieces together" {
     assert wrap("aa bb cc", 5.0) == "aa bb|cc"
@@ -57,11 +57,11 @@ test "rendered text trims spaces at wraps and keeps glued pieces together" {
 }
 test "the caret on a soft wrap shows on the lower row, points map back to offsets" {
     let rows = rows_of("aa bb cc\ndd", 5.0)
-    assert vellum.layout.row_of(rows, 6) == 1 && vellum.layout.row_of(rows, 8) == 1 && vellum.layout.row_of(rows, 9) == 2
-    assert vellum.layout.offset_at(rows, 1.0, 30.0) == 7
-    assert vellum.layout.offset_at(rows, 99.0, 0.0) == 6 && vellum.layout.offset_at(rows, 0.0, 999.0) == 9
+    assert barkdown.layout.row_of(rows, 6) == 1 && barkdown.layout.row_of(rows, 8) == 1 && barkdown.layout.row_of(rows, 9) == 2
+    assert barkdown.layout.offset_at(rows, 1.0, 30.0) == 7
+    assert barkdown.layout.offset_at(rows, 99.0, 0.0) == 6 && barkdown.layout.offset_at(rows, 0.0, 999.0) == 9
 }
 test "columns keep their width when they fit, else the wide ones share" {
-    assert vellum.layout.fit_columns([100.0, 150.0], 600.0) == [100.0, 150.0]
-    assert vellum.layout.fit_columns([100.0, 900.0, 800.0], 600.0) == [100.0, 250.0, 250.0]
+    assert barkdown.layout.fit_columns([100.0, 150.0], 600.0) == [100.0, 150.0]
+    assert barkdown.layout.fit_columns([100.0, 900.0, 800.0], 600.0) == [100.0, 250.0, 250.0]
 }

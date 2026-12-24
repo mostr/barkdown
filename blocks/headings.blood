@@ -1,5 +1,5 @@
 /// Link fragments (`#some-heading`) and the headings they name.
-namespace vellum.blocks
+namespace barkdown.blocks
 
 /// The heading block that `slug` names, the way GitHub numbers repeats: `dup`,
 /// `dup-1`, `dup-2`.
@@ -25,7 +25,7 @@ priv fn slug_of(runs: Vec<Run>) -> str {
         while at < text.len() {
             let next = std.text.next_grapheme(text, at)
             let b = text.byte(at)
-            if b == ' ' { out.push("-") } else if b == '-' || vellum.source.is_word_byte(b) { out.push(text[at..next]) }
+            if b == ' ' { out.push("-") } else if b == '-' || barkdown.source.is_word_byte(b) { out.push(text[at..next]) }
             at = next
         }
     }

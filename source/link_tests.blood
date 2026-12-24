@@ -1,20 +1,20 @@
 // Links in raw source, found by position.
-namespace vellum.tests
+namespace barkdown.tests
 
 test "the link around a position is found, its title and brackets understood" {
     let t = "a [label](https://e.com/x \"title\") <https://f.com> www.g.com, (http://h.com/a_b)."
     for (at, target) in [(4u64, "https://e.com/x"), (15, "https://e.com/x"), (40, "https://f.com"), (55, "http://www.g.com"), (66, "http://h.com/a_b")] {
-        assert vellum.source.link_at(t, at) == .Some(target.clone())
+        assert barkdown.source.link_at(t, at) == .Some(target.clone())
     }
-    assert vellum.source.link_at(t, 0) is .None
-    assert vellum.source.link_at("[w](http://e.com/a_(b)) x", 2) == .Some("http://e.com/a_(b)")
-    assert vellum.source.link_at("[a](b.md 'T')", 2) == .Some("b.md")
-    assert vellum.source.link_at("[![p](a.png)](http://e.com)", 9) == .Some("http://e.com")
-    assert vellum.source.link_at("x\n![pic](img/a.png)", 6) == .Some("img/a.png")
+    assert barkdown.source.link_at(t, 0) is .None
+    assert barkdown.source.link_at("[w](http://e.com/a_(b)) x", 2) == .Some("http://e.com/a_(b)")
+    assert barkdown.source.link_at("[a](b.md 'T')", 2) == .Some("b.md")
+    assert barkdown.source.link_at("[![p](a.png)](http://e.com)", 9) == .Some("http://e.com")
+    assert barkdown.source.link_at("x\n![pic](img/a.png)", 6) == .Some("img/a.png")
 }
 test "looking for links is safe in any script" {
     for t in ["to są łódki, już", "café ok", "a 👍 b", "日本", "see http://x.com/ż ok", "(ż)", ""] {
-        for at in 0..t.len() + 1 { if t.is_char_boundary(at) { let _ = vellum.source.link_at(t, at) } }
+        for at in 0..t.len() + 1 { if t.is_char_boundary(at) { let _ = barkdown.source.link_at(t, at) } }
     }
-    assert vellum.source.link_at("see http://x.com/ż ok", 8) == .Some("http://x.com/ż")
+    assert barkdown.source.link_at("see http://x.com/ż ok", 8) == .Some("http://x.com/ż")
 }

@@ -1,4 +1,4 @@
-namespace vellum
+namespace barkdown
 
 fn rgb(r: u8, g: u8, b: u8) -> ui.Color { ui.Color.srgb(r, g, b, 1.0) }
 fn xpaper(l: bool) -> ui.Color { if l { rgb(34u8, 34u8, 36u8) } else { rgb(214u8, 214u8, 212u8) } }

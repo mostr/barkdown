@@ -1,11 +1,11 @@
 // Markdown source to blocks.
-namespace vellum.tests
+namespace barkdown.tests
 
 /// The blocks of `src` in short: kind, then its source.
 fn outline(src: str) -> str {
-    std.text.join([ "${kind(b.node)}<${src[b.start..b.end]}>" for b in vellum.blocks.parse_blocks(src) ], " ")
+    std.text.join([ "${kind(b.node)}<${src[b.start..b.end]}>" for b in barkdown.blocks.parse_blocks(src) ], " ")
 }
-fn kind(node: vellum.blocks.Node) -> str {
+fn kind(node: barkdown.blocks.Node) -> str {
     match node {
         .Heading { level, .. } => "h${level}"
         .Para { .. } => "p"
@@ -19,11 +19,11 @@ fn kind(node: vellum.blocks.Node) -> str {
 }
 /// The runs of a paragraph with their styles.
 fn runs_of(src: str) -> str {
-    let .Para { runs, .. } = vellum.blocks.parse_blocks(src)[0].node else { return "no paragraph" }
+    let .Para { runs, .. } = barkdown.blocks.parse_blocks(src)[0].node else { return "no paragraph" }
     std.text.join([styled(r.text, r.style) for r in runs], "|")
 }
 /// `text` followed by a letter per style.
-fn styled(text: str, s: vellum.blocks.RunStyle) -> str {
+fn styled(text: str, s: barkdown.blocks.RunStyle) -> str {
     "${text}${if s.bold { "/b" } else { "" }}${if s.italic { "/i" } else { "" }}${if s.code { "/c" } else { "" }}${if s.strike { "/s" } else { "" }}${if s.link { "/l" } else { "" }}"
 }
 
@@ -46,7 +46,7 @@ test "inline styles, breaks and pictures become runs" {
     assert runs_of("![alt *t*](a.png) ![](b.png)") == "alt t| |image"
 }
 test "a table cell keeps its styles and its column" {
-    let .Table { rows, aligns } = vellum.blocks.parse_blocks("| a | b | c |\n|:--|:-:|--:|\n| `x`, y |  | 3 |")[0].node else { assert false; return }
+    let .Table { rows, aligns } = barkdown.blocks.parse_blocks("| a | b | c |\n|:--|:-:|--:|\n| `x`, y |  | 3 |")[0].node else { assert false; return }
     assert aligns == [md.Align.Left, md.Align.Center, md.Align.Right]
     assert rows[1].len() == 3 && rows[1][0].len() == 2 && rows[1][0][0].style.code && rows[1][1].is_empty()
 }

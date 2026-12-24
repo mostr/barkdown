@@ -1,5 +1,5 @@
 /// Which characters are drawn in colour.
-namespace vellum.layout
+namespace barkdown.layout
 
 /// Scalars shown in colour on their own (Unicode Emoji_Presentation), as
 /// first/last pairs.

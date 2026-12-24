@@ -1,6 +1,6 @@
 /// Minimal palette and typography, after OmaWrite: IBM Plex Mono, or Literata
 /// for the text if the user likes a serif, one ink, one faint, one hairline per mode, nothing else.
-namespace vellum.view
+namespace barkdown.view
 
 // User font face slots (16 and up) for the bundled IBM Plex Mono.
 priv const FACE_BODY: u8 = 16
@@ -99,24 +99,24 @@ pub fn register_serif(mut sh: ui.Window) -> bool needs { ui.WindowHost } {
     true
 }
 
-priv fn is_serif(look: vellum.state.Look) -> bool { look.face == .Serif && look.literata }
+priv fn is_serif(look: barkdown.state.Look) -> bool { look.face == .Serif && look.literata }
 
 /// The font of text in one inline style, code and markers always being mono. `size` is what
 /// mono would have: Literata's letters are smaller, so it gets more.
-priv fn font_for(style: vellum.blocks.RunStyle, look: vellum.state.Look, size: f32) -> ui.Font {
+priv fn font_for(style: barkdown.blocks.RunStyle, look: barkdown.state.Look, size: f32) -> ui.Font {
     if !is_serif(look) || style.is_mono() { return mono_font(style, look, size) }
     let cut: u8 = if style.bold && style.italic { 3 } else if style.bold { 2 } else if style.italic { 1 } else { 0 }
     ui.Font.sized(size * SERIF_SIZE, FACE_SERIF + cut)
 }
 
 /// What a line of the text's font needs of the size: Literata has long tails.
-priv fn tight(look: vellum.state.Look) -> f32 { if is_serif(look) { 1.485 * SERIF_SIZE } else { vellum.layout.TIGHT } }
+priv fn tight(look: barkdown.state.Look) -> f32 { if is_serif(look) { 1.485 * SERIF_SIZE } else { barkdown.layout.TIGHT } }
 
 /// How much lower than mono the serif's baseline is in a line, both being
 /// centred. Mono parts, bullets and lines go down by it to stand level.
-priv fn sink(look: vellum.state.Look, size: f32) -> f32 { if is_serif(look) { size * 0.1175 } else { 0.0 } }
+priv fn sink(look: barkdown.state.Look, size: f32) -> f32 { if is_serif(look) { size * 0.1175 } else { 0.0 } }
 
-priv fn mono_font(style: vellum.blocks.RunStyle, look: vellum.state.Look, size: f32) -> ui.Font {
+priv fn mono_font(style: barkdown.blocks.RunStyle, look: barkdown.state.Look, size: f32) -> ui.Font {
     let face = if !look.plex { ui.FACE_MONO }
         else if style.bold && style.italic { FACE_BODY_BOLD_ITALIC }
         else if style.bold { FACE_BODY_BOLD }
@@ -126,19 +126,19 @@ priv fn mono_font(style: vellum.blocks.RunStyle, look: vellum.state.Look, size: 
 }
 
 /// The font of code, the title strip and the bars.
-priv fn bar_font(look: vellum.state.Look, size: f32) -> ui.Font { mono_font(vellum.blocks.RunStyle {}, look, size) }
+priv fn bar_font(look: barkdown.state.Look, size: f32) -> ui.Font { mono_font(barkdown.blocks.RunStyle {}, look, size) }
 
 /// Ink of one inline style; `quiet` text (quotes) is dimmed.
-priv fn ink_for(style: vellum.blocks.RunStyle, quiet: bool, look: vellum.state.Look) -> ui.Color {
+priv fn ink_for(style: barkdown.blocks.RunStyle, quiet: bool, look: barkdown.state.Look) -> ui.Color {
     if style.link { link(look.light) } else if quiet { quoted(look.light) } else if style.bold { strong(look.light) } else { paper(look.light) }
 }
 
 /// Column width in a window `window_w` points wide, never wider than the window
 /// without its side margins.
-priv fn column_width(look: vellum.state.Look, window_w: f32) -> f32 {
+priv fn column_width(look: barkdown.state.Look, window_w: f32) -> f32 {
     let avail = window_w - 2.0 * SIDE_PAD
     // Counted in characters, so that larger text keeps its line breaks.
-    let char_w = (if is_serif(look) { 0.5225 } else { 0.6 }) * vellum.layout.BODY_PT * look.scale
+    let char_w = (if is_serif(look) { 0.5225 } else { 0.6 }) * barkdown.layout.BODY_PT * look.scale
     let want = match look.measure {
         // A reading line on a laptop, a broader column on a big or panoramic
         // screen, never edge to edge.

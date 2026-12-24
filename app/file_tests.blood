@@ -1,6 +1,6 @@
 // The document and its file: saving, other programs, quitting. Neither side's
 // text may be lost without the user choosing so.
-namespace vellum.tests
+namespace barkdown.tests
 
 fn write(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
     std.sys.Fs.make_dir_all(std.path.parent(path) ?? "/")?
@@ -9,28 +9,28 @@ fn write(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
 fn read(path: str) -> str needs { std.sys.Fs } { std.sys.Fs.read_text(path) ?? "unreadable" }
 
 /// An app showing the file at `path`, just written with `text`.
-fn opened(path: str, text: str) -> vellum.state.App needs { std.sys.Fs } fails { std.sys.IoError } {
+fn opened(path: str, text: str) -> barkdown.state.App needs { std.sys.Fs } fails { std.sys.IoError } {
     write(path, text)?
-    let app = vellum.state.App {}
-    vellum.app.open_all(mut app, [path.clone()])
+    let app = barkdown.state.App {}
+    barkdown.app.open_all(mut app, [path.clone()])
     app
 }
 /// An app with unsaved `text`, in a file or untitled.
-fn unsaved(text: str, path: Option<str>) -> vellum.state.App {
-    let app = vellum.state.App {}
+fn unsaved(text: str, path: Option<str>) -> barkdown.state.App {
+    let app = barkdown.state.App {}
     edit(mut app, text)
     app.files[0].doc.file.path = path.clone()
     app
 }
-fn edit(mut app: vellum.state.App, text: str) {
+fn edit(mut app: barkdown.state.App, text: str) {
     let _ = app.files[0].doc.enter(0, 0)
     let _ = app.files[0].doc.type_text(text)
 }
 /// Does `work` for the file being shown.
-fn now(mut app: vellum.state.App, work: vellum.state.Work) needs { std.sys.Fs, ui.desktop.Host } {
-    vellum.app.perform(mut app, vellum.state.Job { file: app.file().id, work: work.clone() })
+fn now(mut app: barkdown.state.App, work: barkdown.state.Work) needs { std.sys.Fs, ui.desktop.Host } {
+    barkdown.app.perform(mut app, barkdown.state.Job { file: app.file().id, work: work.clone() })
 }
-fn save(mut app: vellum.state.App) needs { std.sys.Fs, ui.desktop.Host } { now(mut app, .Save) }
+fn save(mut app: barkdown.state.App) needs { std.sys.Fs, ui.desktop.Host } { now(mut app, .Save) }
 
 test "a save never overwrites what another program wrote" {
     provide { std.sys.MemFs, ui.desktop.Host.Memory } {
@@ -85,11 +85,11 @@ test "an unedited document follows the file" {
         let m = opened("/a.md", "one\n\ntwo")?
         let _ = m.files[0].doc.enter(1, 1)
         write("/a.md", "one\n\ntwo\n\nthree")?
-        assert vellum.app.check_files(mut m)
+        assert barkdown.app.check_files(mut m)
         assert m.files[0].doc.text == "one\n\ntwo\n\nthree"
         assert !m.files[0].doc.file.dirty && !m.files[0].doc.file.conflict
         assert m.files[0].doc.focus() == .Some(1)
-        assert !vellum.app.check_files(mut m)
+        assert !barkdown.app.check_files(mut m)
     }
 }
 test "an edited document is told about the change before it saves" {
@@ -97,12 +97,12 @@ test "an edited document is told about the change before it saves" {
         let m = opened("/a.md", "one")?
         edit(mut m, "my ")
         write("/a.md", "two")?
-        assert vellum.app.check_files(mut m)
+        assert barkdown.app.check_files(mut m)
         assert m.files[0].doc.file.conflict
         assert m.files[0].doc.text == "my one"
         // The other program took its change back: nothing to decide any more.
         write("/a.md", "one")?
-        assert vellum.app.check_files(mut m)
+        assert barkdown.app.check_files(mut m)
         assert !m.files[0].doc.file.conflict
     }
 }
@@ -120,7 +120,7 @@ test "a deleted file is written again" {
         let m = opened("/a.md", "one")?
         edit(mut m, "my ")
         std.sys.Fs.remove("/a.md")?
-        assert !vellum.app.check_files(mut m)
+        assert !barkdown.app.check_files(mut m)
         save(mut m)
         assert read("/a.md") == "my one"
     }
@@ -157,7 +157,7 @@ test "losing the window in a conflict offers another file and leaves theirs alon
         let m = opened("/a.md", "one")?
         edit(mut m, "my ")
         write("/a.md", "theirs")?
-        vellum.app.save_on_exit(mut m)
+        barkdown.app.save_on_exit(mut m)
         assert read("/a.md") == "theirs"
         assert read("/mine.md") == "my one"
     }
@@ -168,11 +168,11 @@ test "undoing a reload never overwrites the other program's text by itself" {
         edit(mut m, "x")
         save(mut m)
         write("/a.md", "theirs")?
-        assert vellum.app.check_files(mut m)
+        assert barkdown.app.check_files(mut m)
         undo(mut m.files[0].doc)
         assert m.files[0].doc.text == "xone"
         assert m.files[0].doc.file.conflict
-        let _ = vellum.app.check_files(mut m)
+        let _ = barkdown.app.check_files(mut m)
         assert m.files[0].doc.file.conflict
         save(mut m)
         assert read("/a.md") == "theirs"
@@ -193,12 +193,12 @@ test "redoing a reload settles it" {
     provide { std.sys.MemFs, ui.desktop.Host.Memory } {
         let m = opened("/a.md", "one")?
         write("/a.md", "theirs")?
-        assert vellum.app.check_files(mut m)
+        assert barkdown.app.check_files(mut m)
         undo(mut m.files[0].doc)
         assert m.files[0].doc.text == "one" && m.files[0].doc.file.conflict
         redo(mut m.files[0].doc)
         assert m.files[0].doc.text == "theirs"
-        let _ = vellum.app.check_files(mut m)
+        let _ = barkdown.app.check_files(mut m)
         assert !m.files[0].doc.file.conflict
     }
 }
@@ -206,13 +206,13 @@ test "undo across a reload brings the line ends back too" {
     provide { std.sys.MemFs, ui.desktop.Host.Memory } {
         let m = opened("/a.md", "a\r\nb")?
         write("/a.md", "a\nb\nc")?
-        assert vellum.app.check_files(mut m)
+        assert barkdown.app.check_files(mut m)
         undo(mut m.files[0].doc)
         now(mut m, .KeepMine)
         assert read("/a.md") == "a\r\nb"
         let n = opened("/b.md", "a\r\nb\nc")?
         write("/b.md", "a\r\nb\r\nc")?
-        assert vellum.app.check_files(mut n)
+        assert barkdown.app.check_files(mut n)
         undo(mut n.files[0].doc)
         now(mut n, .KeepMine)
         assert read("/b.md") == "a\r\nb\nc"
@@ -238,49 +238,49 @@ test "a failed Save As keeps the document untitled and unsaved" {
 }
 test "losing the window saves pending changes of a named document" {
     provide { std.sys.MemFs, ui.desktop.Host.Memory } {
-        let path = "/vellum-quit-test.md"
+        let path = "/barkdown-quit-test.md"
         let m = unsaved("last words", .Some(path.clone()))
-        vellum.app.save_on_exit(mut m)
+        barkdown.app.save_on_exit(mut m)
         assert !m.files[0].doc.file.dirty
         assert (std.sys.Fs.read_text(path) ?? "") == "last words"
     }
 }
 test "losing the window offers to save an untitled document" {
     provide { std.sys.MemFs, ui.desktop.Host.Memory } {
-        ui.desktop.MemoryDesktopCtrl.push_save_reply(.Some("/vellum-quit-untitled.md"))
+        ui.desktop.MemoryDesktopCtrl.push_save_reply(.Some("/barkdown-quit-untitled.md"))
         let m = unsaved("untitled words", .None)
-        vellum.app.save_on_exit(mut m)
-        assert (std.sys.Fs.read_text("/vellum-quit-untitled.md") ?? "") == "untitled words"
+        barkdown.app.save_on_exit(mut m)
+        assert (std.sys.Fs.read_text("/barkdown-quit-untitled.md") ?? "") == "untitled words"
     }
 }
 test "losing the window of an untouched or empty document asks nothing" {
     provide { std.sys.MemFs, ui.desktop.Host.Memory } {
-        ui.desktop.MemoryDesktopCtrl.push_save_reply(.Some("/vellum-must-not-exist.md"))
-        let m = vellum.state.App.new(vellum.document.Document.new("welcome"))
-        vellum.app.save_on_exit(mut m)
+        ui.desktop.MemoryDesktopCtrl.push_save_reply(.Some("/barkdown-must-not-exist.md"))
+        let m = barkdown.state.App.new(barkdown.document.Document.new("welcome"))
+        barkdown.app.save_on_exit(mut m)
         let blank = unsaved(" ", .None)
-        vellum.app.save_on_exit(mut blank)
-        assert (std.sys.Fs.read_text("/vellum-must-not-exist.md") ?? "none") == "none"
+        barkdown.app.save_on_exit(mut blank)
+        assert (std.sys.Fs.read_text("/barkdown-must-not-exist.md") ?? "none") == "none"
     }
 }
 test "losing the window when the file cannot be written offers another place" {
     provide { std.sys.MemFs, ui.desktop.Host.Memory } {
-        ui.desktop.MemoryDesktopCtrl.push_save_reply(.Some("/vellum-quit-rescue.md"))
+        ui.desktop.MemoryDesktopCtrl.push_save_reply(.Some("/barkdown-quit-rescue.md"))
         let m = unsaved("rescued", .Some("/no-such-folder/x.md"))
-        vellum.app.save_on_exit(mut m)
-        assert (std.sys.Fs.read_text("/vellum-quit-rescue.md") ?? "") == "rescued"
+        barkdown.app.save_on_exit(mut m)
+        assert (std.sys.Fs.read_text("/barkdown-quit-rescue.md") ?? "") == "rescued"
     }
 }
 test "a read-only file is not replaced, on a real disk" {
     provide { std.sys.SystemEnv, std.sys.SystemFs, ui.desktop.Host.Memory } {
-        let dir = std.r#test.TempDir.with_prefix("vellum")?
+        let dir = std.r#test.TempDir.with_prefix("barkdown")?
         defer std.r#test.TempDir.close_quiet(move dir)
         let path = dir.join("a.md")?
         let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .ReadWriteCreateNew, 292)?
         defer std.sys.Fs.close_quiet(move fd)
         std.sys.Fs.write_all(fd, std.bytes.of_str("theirs"))?
-        let m = vellum.state.App {}
-        vellum.app.open_all(mut m, [path.clone()])
+        let m = barkdown.state.App {}
+        barkdown.app.open_all(mut m, [path.clone()])
         edit(mut m, "mine ")
         save(mut m)
         assert read(path) == "theirs" && m.file().doc.file.dirty && m.status == "Could not save the file"
@@ -290,13 +290,13 @@ test "a read-only file is not replaced, on a real disk" {
 }
 test "saving through a link changes the file behind it, which is open just once" {
     provide { std.sys.SystemEnv, std.sys.SystemFs, ui.desktop.Host.Memory } {
-        let dir = std.r#test.TempDir.with_prefix("vellum")?
+        let dir = std.r#test.TempDir.with_prefix("barkdown")?
         defer std.r#test.TempDir.close_quiet(move dir)
         let (file, link) = (dir.join("a.md")?, dir.join("link.md")?)
         std.sys.write_text(file, "one")?
         std.sys.Fs.symlink(file, link)?
-        let m = vellum.state.App {}
-        vellum.app.open_all(mut m, [link.clone(), file.clone()])
+        let m = barkdown.state.App {}
+        barkdown.app.open_all(mut m, [link.clone(), file.clone()])
         assert m.files.len() == 1
         edit(mut m, "my ")
         save(mut m)

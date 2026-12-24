@@ -1,22 +1,22 @@
 // The real window runner, without a visible window: events go in the way the
 // system sends them.
-namespace vellum.tests
+namespace barkdown.tests
 
 /// Posts one event to the window and runs the turn that handles it.
-fn post(mut r: ui.app.Runner<ui.app.Main, vellum.view.Msg>, mut app: vellum.state.App, kind: u32, a: i32, b: i32, mods: u32 = 0) needs { ui.WindowHost } {
+fn post(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.state.App, kind: u32, a: i32, b: i32, mods: u32 = 0) needs { ui.WindowHost } {
     let _ = r.with_window(ui.app.MAIN) { mut sh => { let _ = sh.post_event(kind, mods, a, b) } }
-    let t = vellum.app.Turn {}
-    let _ = vellum.app.pump(mut r, mut app, mut t)
+    let t = barkdown.app.Turn {}
+    let _ = barkdown.app.pump(mut r, mut app, mut t)
 }
 
 test "a click and keys reach the document through the window runner" {
     provide { ui.WindowHost } {
-        let r = ui.app.Runner.open_headless<ui.app.Main, vellum.view.Msg>()
+        let r = ui.app.Runner.open_headless<ui.app.Main, barkdown.view.Msg>()
         defer r.close()
-        let app = vellum.state.App.new(vellum.document.Document.new("- first"))
-        vellum.app.show_window(mut r, app)
-        let t = vellum.app.Turn {}
-        let _ = vellum.app.pump(mut r, mut app, mut t)
+        let app = barkdown.state.App.new(barkdown.document.Document.new("- first"))
+        barkdown.app.show_window(mut r, app)
+        let t = barkdown.app.Turn {}
+        let _ = barkdown.app.pump(mut r, mut app, mut t)
         post(mut r, mut app, ui.engine.EV_DOWN, 400 * 16, 95 * 16)
         assert app.files[0].doc.focus() == .Some(0)
         // The End key, then Enter.
@@ -28,29 +28,29 @@ test "a click and keys reach the document through the window runner" {
 
 test "the window's close button asks about unsaved text and the window stays" {
     provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
-        let r = ui.app.Runner.open_headless<ui.app.Main, vellum.view.Msg>()
+        let r = ui.app.Runner.open_headless<ui.app.Main, barkdown.view.Msg>()
         defer r.close()
-        let app = vellum.state.App.new(vellum.document.Document.new("one"))
-        vellum.app.show_window(mut r, app)
-        let t = vellum.app.Turn {}
-        let _ = vellum.app.pump(mut r, mut app, mut t)
-        app.add(vellum.document.Document.new("two"))
+        let app = barkdown.state.App.new(barkdown.document.Document.new("one"))
+        barkdown.app.show_window(mut r, app)
+        let t = barkdown.app.Turn {}
+        let _ = barkdown.app.pump(mut r, mut app, mut t)
+        app.add(barkdown.document.Document.new("two"))
         app.files[0].doc.file.dirty = true
         post(mut r, mut app, ui.engine.EV_QUIT, 0, 0)
-        for job in move std.mem.take(mut app.work) { vellum.app.perform(mut app, job) }
+        for job in move std.mem.take(mut app.work) { barkdown.app.perform(mut app, job) }
         assert r.is_open(ui.app.MAIN) && !r.should_exit() && !app.quit && app.leaving is .Some(_)
     }
 }
 test "Ctrl+Tab as the system sends it switches files" {
     provide { ui.WindowHost } {
-        let r = ui.app.Runner.open_headless<ui.app.Main, vellum.view.Msg>()
+        let r = ui.app.Runner.open_headless<ui.app.Main, barkdown.view.Msg>()
         defer r.close()
-        let app = vellum.state.App.new(vellum.document.Document.new("one"))
+        let app = barkdown.state.App.new(barkdown.document.Document.new("one"))
         app.files[0].doc.file.dirty = true
-        app.add(vellum.document.Document.new("two"))
-        vellum.app.show_window(mut r, app)
-        let t = vellum.app.Turn {}
-        let _ = vellum.app.pump(mut r, mut app, mut t)
+        app.add(barkdown.document.Document.new("two"))
+        barkdown.app.show_window(mut r, app)
+        let t = barkdown.app.Turn {}
+        let _ = barkdown.app.pump(mut r, mut app, mut t)
         // Control is bit 3, Shift bit 1.
         post(mut r, mut app, ui.engine.EV_KEY, 9, 0, 8)
         assert app.file().doc.text == "one"
@@ -61,51 +61,51 @@ test "Ctrl+Tab as the system sends it switches files" {
 
 test "a search result in a file not shown yet is scrolled to by the window loop" {
     provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
-        let r = ui.app.Runner.open_headless<ui.app.Main, vellum.view.Msg>()
+        let r = ui.app.Runner.open_headless<ui.app.Main, barkdown.view.Msg>()
         defer r.close()
-        let app = vellum.state.App.new(vellum.document.Document.new("short"))
+        let app = barkdown.state.App.new(barkdown.document.Document.new("short"))
         app.files[0].doc.file.path = .Some("/a.md")
-        app.add(vellum.document.Document.new("${lines(80)}needle"))
+        app.add(barkdown.document.Document.new("${lines(80)}needle"))
         app.switch_to(0)
-        let t = vellum.app.Turn {}
+        let t = barkdown.app.Turn {}
         for k in 0..16u64 {
             // Cmd+P, the word, Enter: as the system sends them.
             if k == 4 { let _ = r.with_window(ui.app.MAIN) { mut sh => { let _ = sh.post_event(ui.engine.EV_KEY, 1, 112, 0) } } }
             if k == 7 { app.search_files("needle") }
             if k == 8 { let _ = r.with_window(ui.app.MAIN) { mut sh => { let _ = sh.post_event(ui.engine.EV_KEY, 0, 13, 0) } } }
-            vellum.app.show_window(mut r, app)
-            let _ = vellum.app.pump(mut r, mut app, mut t)
-            vellum.app.finish_turn(mut r, mut app, mut t)
+            barkdown.app.show_window(mut r, app)
+            let _ = barkdown.app.pump(mut r, mut app, mut t)
+            barkdown.app.finish_turn(mut r, mut app, mut t)
         }
         let .Some(slot) = r.find_slot(ui.app.MAIN) else { assert false }
         let seen = false
         if move r.take_slot(slot) is .Some(lease) {
             defer r.restore_slot(slot, move lease)
             let w = lease.session.scene
-            seen = w.scroll_of(vellum.view.scroll_id()) > 1000.0
+            seen = w.scroll_of(barkdown.view.scroll_id()) > 1000.0
         }
         assert app.active == 1 && seen
     }
 }
 test "text selected at the top is moved out from under the box by the window loop" {
     provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
-        let r = ui.app.Runner.open_headless<ui.app.Main, vellum.view.Msg>()
+        let r = ui.app.Runner.open_headless<ui.app.Main, barkdown.view.Msg>()
         defer r.close()
-        let app = vellum.state.App.new(vellum.document.Document.new("needle\n\n${lines(80)}"))
+        let app = barkdown.state.App.new(barkdown.document.Document.new("needle\n\n${lines(80)}"))
         app.files[0].doc.select(0, 6)
-        let t = vellum.app.Turn {}
+        let t = barkdown.app.Turn {}
         for k in 0..16u64 {
             // Cmd+R.
             if k == 6 { let _ = r.with_window(ui.app.MAIN) { mut sh => { let _ = sh.post_event(ui.engine.EV_KEY, 1, 114, 0) } } }
-            vellum.app.show_window(mut r, app)
-            let _ = vellum.app.pump(mut r, mut app, mut t)
-            vellum.app.finish_turn(mut r, mut app, mut t)
+            barkdown.app.show_window(mut r, app)
+            let _ = barkdown.app.pump(mut r, mut app, mut t)
+            barkdown.app.finish_turn(mut r, mut app, mut t)
         }
         let .Some(slot) = r.find_slot(ui.app.MAIN) else { assert false }
         let clear = false
         if move r.take_slot(slot) is .Some(lease) {
             defer r.restore_slot(slot, move lease)
-            if lease.session.scene.rect_of(vellum.view.find_box()) is .Some(box) && lease.session.scene.rect_of(vellum.view.block_id(0)) is .Some(block) { clear = block.y >= box.y + box.h }
+            if lease.session.scene.rect_of(barkdown.view.find_box()) is .Some(box) && lease.session.scene.rect_of(barkdown.view.block_id(0)) is .Some(block) { clear = block.y >= box.y + box.h }
         }
         assert clear
     }

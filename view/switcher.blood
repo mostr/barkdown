@@ -1,5 +1,5 @@
 /// The search box over the page: open files by name, and by what they say.
-namespace vellum.view
+namespace barkdown.view
 
 priv const RESULT_H: f32 = 27.0
 /// More results than this move past as the choice does.
@@ -10,7 +10,7 @@ pub fn switcher_id() -> ui.Id { ui.key("root").child("body").child("page").child
 /// The field, for keyboard focus.
 pub fn switcher_field() -> ui.Id { switcher_id().child("panel").child("q") }
 
-priv fn draw_switcher(app: vellum.state.App, found: vellum.state.Switcher, page_w: f32, mut v: ui.View<Msg>) {
+priv fn draw_switcher(app: barkdown.state.App, found: barkdown.state.Switcher, page_w: f32, mut v: ui.View<Msg>) {
     let width = box_width(page_w)
     v.stack("switcher", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { overlay: true }), pad: top_left((page_w - width) / 2.0, BOX_TOP) }) { mut v =>
         // A press beside the box closes it.
@@ -29,7 +29,7 @@ priv fn draw_switcher(app: vellum.state.App, found: vellum.state.Switcher, page_
     }
 }
 
-priv fn draw_results(app: vellum.state.App, found: vellum.state.Switcher, width: f32, mut v: ui.View<Msg>) {
+priv fn draw_results(app: barkdown.state.App, found: barkdown.state.Switcher, width: f32, mut v: ui.View<Msg>) {
     let light = app.look.light
     let n = found.hits.len()
     if n == 0 { return v.text("none", "Nothing found", v.style(ui.Style { color: .Some(muted(light)), font: bar_font(app.look, LIST_PT), pad: ui.Insets.xy(10.0, 6.0) })) }
@@ -38,7 +38,7 @@ priv fn draw_results(app: vellum.state.App, found: vellum.state.Switcher, width:
     for i in first..first + count { draw_result(app, found, i, width, mut v) }
 }
 
-priv fn draw_result(app: vellum.state.App, found: vellum.state.Switcher, i: u64, width: f32, mut v: ui.View<Msg>) {
+priv fn draw_result(app: barkdown.state.App, found: barkdown.state.Switcher, i: u64, width: f32, mut v: ui.View<Msg>) {
     let light = app.look.light
     let hit = found.hits[i]
     let .Some(ix) = app.find_file(hit.file) else { return }
@@ -67,7 +67,7 @@ priv fn draw_result(app: vellum.state.App, found: vellum.state.Switcher, i: u64,
             let left = cells - std.num.min(cells, name.str_width())
             v.text("name", name, strong)
             v.spacer("gap", .Fixed(12.0), .Fixed(1.0))
-            if app.files[ix].doc.file.path is .Some(p) && left >= MIN_CELLS { v.text("folder", ui.tokens.fit(vellum.paths.short_folder(p, app.home), left, .Middle), v.style(ui.Style { color: .Some(faint(light)), font })) }
+            if app.files[ix].doc.file.path is .Some(p) && left >= MIN_CELLS { v.text("folder", ui.tokens.fit(barkdown.paths.short_folder(p, app.home), left, .Middle), v.style(ui.Style { color: .Some(faint(light)), font })) }
         }
     }
 }

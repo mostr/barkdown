@@ -1,6 +1,6 @@
 /// The document's file: loading, saving, and living with other programs that
 /// change it. Neither side's text is lost without the user choosing so.
-namespace vellum.document
+namespace barkdown.document
 
 pub struct File {
     /// `.None` for an untitled document.
@@ -43,8 +43,8 @@ priv enum OnDisk { Missing, Text(str), Unreadable }
 
 pub fn Document.load(path: str) -> Document needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     let raw = std.sys.Fs.read_text(path)?
-    let d = Document.new(vellum.source.unix_lines_if_all(raw))
-    d.file = File { path: .Some(path.clone()), crlf: vellum.source.is_all_crlf(raw), known: .Some(raw) }
+    let d = Document.new(barkdown.source.unix_lines_if_all(raw))
+    d.file = File { path: .Some(path.clone()), crlf: barkdown.source.is_all_crlf(raw), known: .Some(raw) }
     d
 }
 
@@ -146,8 +146,8 @@ priv fn file_text(d: Document) -> str { if d.file.crlf { d.text.replace("\n", "\
 priv fn follow(mut d: Document, raw: str) {
     let before = snapshot(d)
     let caret = before.caret
-    d.text = vellum.source.unix_lines_if_all(raw)
-    d.file.crlf = vellum.source.is_all_crlf(raw)
+    d.text = barkdown.source.unix_lines_if_all(raw)
+    d.file.crlf = barkdown.source.is_all_crlf(raw)
     reparse(mut d)
     if d.editor is .Some(_) { place(mut d, d.text.floor_char_boundary(caret)) }
     record(mut d, move before, .None)

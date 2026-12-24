@@ -1,5 +1,5 @@
 /// Which picture files the document shows and which of them are loaded.
-namespace vellum.pictures
+namespace barkdown.pictures
 
 /// A picture file as the window holds it. One that could not be read keeps an
 /// empty `id`, so it is not tried again until the file changes.
@@ -24,13 +24,13 @@ pub fn Picture.fit(p: Picture, max_w: f32, scale: f32) -> ui.Size {
 
 /// The loaded picture for a `target` written in the document at `doc_path`.
 pub fn find_loaded(loaded: Vec<Picture>, doc_path: Option<str>, target: str) -> Option<view Picture> from { loaded } {
-    let .Some(path) = vellum.paths.file_target(doc_path, target) else { return .None }
+    let .Some(path) = barkdown.paths.file_target(doc_path, target) else { return .None }
     let .Some(i) = loaded.find_index({ p => p.path == path }) else { return .None }
     if loaded[i].id.is_none() { .None } else { .Some(loaded[i]) }
 }
 
 /// Picture files the document shows that have not been tried yet.
-pub fn missing(loaded: Vec<Picture>, blocks: Vec<vellum.blocks.Block>, doc_path: Option<str>) -> Vec<str> {
+pub fn missing(loaded: Vec<Picture>, blocks: Vec<barkdown.blocks.Block>, doc_path: Option<str>) -> Vec<str> {
     let out = shown(blocks, doc_path).filter { path => !loaded.any({ p => p.path == path }) }
     out.truncate(MAX_PICTURES - std.num.min(loaded.len(), MAX_PICTURES))
     out
@@ -38,7 +38,7 @@ pub fn missing(loaded: Vec<Picture>, blocks: Vec<vellum.blocks.Block>, doc_path:
 
 /// Forgets pictures that left the text and ones whose file changed (those load
 /// again). Returns the window's ids to free.
-pub fn drop_stale(mut loaded: Vec<Picture>, blocks: Vec<vellum.blocks.Block>, doc_path: Option<str>) -> Vec<ui.ImageId> needs { std.sys.Fs } {
+pub fn drop_stale(mut loaded: Vec<Picture>, blocks: Vec<barkdown.blocks.Block>, doc_path: Option<str>) -> Vec<ui.ImageId> needs { std.sys.Fs } {
     let free: Vec<ui.ImageId> = []
     if loaded.is_empty() { return free }
     let paths = shown(blocks, doc_path)
@@ -56,10 +56,10 @@ pub fn last_changed(path: str) -> i64 needs { std.sys.Fs } {
 }
 
 /// Every picture file the document shows, once each.
-priv fn shown(blocks: Vec<vellum.blocks.Block>, doc_path: Option<str>) -> Vec<str> {
+priv fn shown(blocks: Vec<barkdown.blocks.Block>, doc_path: Option<str>) -> Vec<str> {
     let out: Vec<str> = []
-    for target in vellum.blocks.picture_targets(blocks) {
-        if vellum.paths.file_target(doc_path, target) is .Some(path) && !out.contains(path) { out.push(path) }
+    for target in barkdown.blocks.picture_targets(blocks) {
+        if barkdown.paths.file_target(doc_path, target) is .Some(path) && !out.contains(path) { out.push(path) }
     }
     out
 }

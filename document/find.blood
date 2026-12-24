@@ -1,5 +1,5 @@
 /// Find in the document: the matches, the current one, and stepping.
-namespace vellum.document
+namespace barkdown.document
 
 pub struct Find {
     pub query: str = ""

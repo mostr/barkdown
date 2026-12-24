@@ -1,6 +1,6 @@
 /// The box over the top of the page that every search has, and the one for
 /// finding and replacing in the file.
-namespace vellum.view
+namespace barkdown.view
 
 priv const BOX_W: f32 = 540.0
 priv const BOX_TOP: f32 = 24.0
@@ -12,20 +12,20 @@ priv const HINT_PT: f32 = 11.0
 
 priv fn box_width(page_w: f32) -> f32 { std.num.min(BOX_W, page_w - 24.0) }
 
-priv fn box_panel(width: f32, look: vellum.state.Look, mut v: ui.View<Msg>) -> ui.Box {
+priv fn box_panel(width: f32, look: barkdown.state.Look, mut v: ui.View<Msg>) -> ui.Box {
     let light = look.light
     let frame = v.style(ui.Style { overlay: true, bg: .Some(bg(light)), border_w: 1.0, border: .Some(hairline(light)), radius: 8.0, shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: if light { 0.12 } else { 0.4 } })
     ui.Box { w: .Fixed(width), h: .Hug, gap: BOX_GAP, pad: ui.Insets.xy(BOX_PAD, BOX_PAD), style: frame }
 }
 
-priv fn box_field(value: str, look: vellum.state.Look, mut v: ui.View<Msg>) -> ui.FieldSpec {
+priv fn box_field(value: str, look: barkdown.state.Look, mut v: ui.View<Msg>) -> ui.FieldSpec {
     let ink = if value.is_empty() { faint(look.light) } else { paper(look.light) }
-    let style = v.style(ui.Style { bg: .Some(code_bg(look.light)), radius: 5.0, color: .Some(ink), font: bar_font(look, vellum.layout.BODY_PT) })
+    let style = v.style(ui.Style { bg: .Some(code_bg(look.light)), radius: 5.0, color: .Some(ink), font: bar_font(look, barkdown.layout.BODY_PT) })
     ui.FieldSpec { h: .Fixed(BOX_LINE), style }
 }
 
 /// Where the search looks, and its keys when there is room for them.
-priv fn draw_hint(where: str, keys: str, width: f32, look: vellum.state.Look, mut v: ui.View<Msg>) {
+priv fn draw_hint(where: str, keys: str, width: f32, look: barkdown.state.Look, mut v: ui.View<Msg>) {
     v.row("hint", ui.Box { w: .Fill, h: .Fixed(HINT_H), align: .Center, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
         let font = bar_font(look, HINT_PT)
         let cells = cells_in(width - 2.0 * BOX_PAD - 24.0, font, mut v)
@@ -43,17 +43,17 @@ pub fn find_id() -> ui.Id { find_box().child("top").child("q") }
 pub fn replace_id() -> ui.Id { find_box().child("swap").child("r") }
 
 /// The field of the box that has the keyboard.
-pub fn find_field(f: vellum.document.Find) -> ui.Id { if f.replacing && f.in_with { replace_id() } else { find_id() } }
+pub fn find_field(f: barkdown.document.Find) -> ui.Id { if f.replacing && f.in_with { replace_id() } else { find_id() } }
 
 /// The room the text leaves above it for the open box, so that the box covers
 /// nothing even at the top of the file.
-pub fn find_room(f: vellum.state.OpenFile) -> f32 {
+pub fn find_room(f: barkdown.state.OpenFile) -> f32 {
     let .Some(find) = f.find else { return 0.0 }
     let lines: f32 = if find.replacing { 2.0 } else { 1.0 }
     BOX_TOP + 2.0 * BOX_PAD + lines * (BOX_LINE + BOX_GAP) + HINT_H + 16.0 - TOP_PAD
 }
 
-priv fn draw_find(app: vellum.state.App, f: vellum.document.Find, page_w: f32, mut v: ui.View<Msg>) {
+priv fn draw_find(app: barkdown.state.App, f: barkdown.document.Find, page_w: f32, mut v: ui.View<Msg>) {
     let width = box_width(page_w)
     // Beside the box the page stays in reach.
     v.col("find", ui.Box { w: .Hug, h: .Hug, style: v.style(ui.Style { overlay: true, blocks_input: false }), pad: top_left((page_w - width) / 2.0, BOX_TOP) }) { mut v =>
@@ -87,7 +87,7 @@ priv fn draw_find(app: vellum.state.App, f: vellum.document.Find, page_w: f32, m
 }
 
 /// Keys that both fields know.
-priv fn box_keys(f: vellum.document.Find, mut v: ui.View<Msg>) {
+priv fn box_keys(f: barkdown.document.Find, mut v: ui.View<Msg>) {
     v.on_key(.Escape, ui.Mods {}, Msg.FindClose)
     if f.replacing {
         v.on_key(.Tab, ui.Mods {}, Msg.FindSwap)

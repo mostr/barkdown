@@ -1,6 +1,6 @@
 /// The page: every block renders except the one holding the caret, which shows
 /// its source in an editor.
-namespace vellum.view
+namespace barkdown.view
 
 priv const TOP_PAD: f32 = 54.0
 priv const SIDE_PAD: f32 = 26.0
@@ -12,20 +12,20 @@ pub fn column_id() -> ui.Id { scroll_id().child("blocks") }
 
 /// Laid out only while the page of `f` is, with the box it has open now: blocks
 /// of two files share their ids, so a block alone does not tell.
-pub fn page_mark(f: vellum.state.OpenFile) -> ui.Id { scroll_id().child("tail").index(page_number(f)) }
+pub fn page_mark(f: barkdown.state.OpenFile) -> ui.Id { scroll_id().child("tail").index(page_number(f)) }
 
-priv fn page_number(f: vellum.state.OpenFile) -> u64 { f.id * 3 + if f.find is .Some(find) { if find.replacing { 2 } else { 1 } } else { 0 } }
+priv fn page_number(f: barkdown.state.OpenFile) -> u64 { f.id * 3 + if f.find is .Some(find) { if find.replacing { 2 } else { 1 } } else { 0 } }
 
 /// Block `ix`, edited or rendered: both forms share the id.
 pub fn block_id(ix: u64) -> ui.Id { column_id().index(ix) }
 
 /// The node around the focused editor.
-pub fn editor_id(e: vellum.editor.Editor) -> ui.Id { if e.is_gap() { column_id().child("gap") } else { block_id(e.block) } }
+pub fn editor_id(e: barkdown.editor.Editor) -> ui.Id { if e.is_gap() { column_id().child("gap") } else { block_id(e.block) } }
 
 /// The caret's line inside the node `around` the editor.
 pub fn caret_id(around: ui.Id) -> ui.Id { around.child("ed").child("caret").child("at") }
 
-pub fn draw(app: vellum.state.App, mut v: ui.View<Msg>) {
+pub fn draw(app: barkdown.state.App, mut v: ui.View<Msg>) {
     bind_keys(app, mut v)
     let window_w = v.vp().w
     let side = sidebar_width(app, window_w)
@@ -55,7 +55,7 @@ pub fn draw(app: vellum.state.App, mut v: ui.View<Msg>) {
 }
 
 /// Shortcuts that work wherever the keyboard is.
-priv fn bind_keys(app: vellum.state.App, mut v: ui.View<Msg>) {
+priv fn bind_keys(app: barkdown.state.App, mut v: ui.View<Msg>) {
     for s in app.config.shortcuts { if s.keys is .Some(keys) { v.key(keys.key, keys.mods, command_msg(app, s.command)) } }
     // The rest cannot be changed.
     let cmd = ui.Mods { cmd: true }
@@ -72,7 +72,7 @@ priv fn bind_keys(app: vellum.state.App, mut v: ui.View<Msg>) {
     v.key(.Char { ch: '+' }, cmd_shift, Msg.ZoomIn)
 }
 
-priv fn command_msg(app: vellum.state.App, command: vellum.config.Command) -> Msg {
+priv fn command_msg(app: barkdown.state.App, command: barkdown.config.Command) -> Msg {
     match command {
         .NewFile => Msg.NewDoc
         .OpenFile => Msg.Open
@@ -93,7 +93,7 @@ priv fn command_msg(app: vellum.state.App, command: vellum.config.Command) -> Ms
     }
 }
 
-priv fn draw_blocks(app: vellum.state.App, width: f32, mut v: ui.View<Msg>) {
+priv fn draw_blocks(app: barkdown.state.App, width: f32, mut v: ui.View<Msg>) {
     let i: u64 = 0
     while i < app.file().doc.blocks.len() {
         if app.file().doc.editor is .Some(e) && e.block == i {
@@ -116,16 +116,16 @@ priv fn draw_blocks(app: vellum.state.App, width: f32, mut v: ui.View<Msg>) {
 }
 
 /// The space under block `ix`, the same whether it is rendered or edited.
-priv fn space_after(app: vellum.state.App, ix: u64) -> f32 {
-    let usual = vellum.layout.SPACE * app.look.scale
+priv fn space_after(app: barkdown.state.App, ix: u64) -> f32 {
+    let usual = barkdown.layout.SPACE * app.look.scale
     if ix + 1 >= app.file().doc.blocks.len() { return usual }
     // The caret stands on an empty line there.
     if app.file().doc.editor is .Some(e) && e.is_gap() && e.block == ix { return usual }
-    vellum.layout.space_between(app.file().doc.blocks[ix].node, app.file().doc.blocks[ix + 1].node, app.look.scale)
+    barkdown.layout.space_between(app.file().doc.blocks[ix].node, app.file().doc.blocks[ix + 1].node, app.look.scale)
 }
 
 /// Block `ix` rendered; a click focuses it at the character under the pointer.
-priv fn draw_rendered(app: vellum.state.App, ix: u64, width: f32, mut v: ui.View<Msg>) {
+priv fn draw_rendered(app: barkdown.state.App, ix: u64, width: f32, mut v: ui.View<Msg>) {
     let ink = Pen { app, block: ix }
     // The space between blocks is the block's own bottom padding, so a click
     // there lands in the block above instead of in a dead strip.
@@ -135,7 +135,7 @@ priv fn draw_rendered(app: vellum.state.App, ix: u64, width: f32, mut v: ui.View
     v.on_input(|move ev| rendered_reply(ix, app.file().doc.block_source(ix), ink.rows, app.hover, move ev))
 }
 
-priv fn draw_edited(app: vellum.state.App, e: vellum.editor.Editor, width: f32, mut v: ui.View<Msg>) {
+priv fn draw_edited(app: barkdown.state.App, e: barkdown.editor.Editor, width: f32, mut v: ui.View<Msg>) {
     let last = e.last_block()
     let area = ui.Box { w: .Fill, pad: bottom_pad(space_after(app, last)) }
     // HTML, and code that is only indented, whose area is not a code editor.
@@ -154,10 +154,10 @@ priv fn draw_edited(app: vellum.state.App, e: vellum.editor.Editor, width: f32, 
 
 /// The pictures of the paragraph being edited, under its source: they stay in
 /// sight and what follows them does not jump.
-priv fn draw_own_pictures(app: vellum.state.App, ix: u64, width: f32, mut v: ui.View<Msg>) {
+priv fn draw_own_pictures(app: barkdown.state.App, ix: u64, width: f32, mut v: ui.View<Msg>) {
     let .Para { runs, .. } = app.file().doc.blocks[ix].node else { return }
     for i in 0..runs.len() {
-        if runs[i].image is .Some(target) && vellum.pictures.find_loaded(app.file().pictures, app.file().doc.file.path, target) is .Some(p) {
+        if runs[i].image is .Some(target) && barkdown.pictures.find_loaded(app.file().pictures, app.file().doc.file.path, target) is .Some(p) {
             v.image("pic${i}", p.fit(width, app.look.scale), p.id)
         }
     }

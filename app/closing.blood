@@ -1,16 +1,16 @@
 /// Closing files and quitting. For every file with unsaved text the window asks
 /// and waits.
-namespace vellum.app
+namespace barkdown.app
 
 /// Closes file `only`, or everything and quits.
-priv fn leave(mut app: vellum.state.App, only: Option<u64>) needs { std.sys.Fs } {
-    app.leaving = .Some(vellum.state.Leaving { only, asking: std.u64.MAX })
+priv fn leave(mut app: barkdown.state.App, only: Option<u64>) needs { std.sys.Fs } {
+    app.leaving = .Some(barkdown.state.Leaving { only, asking: std.u64.MAX })
     go_on_leaving(mut app)
 }
 
 /// Goes on with the close or quit under way, up to the next file that needs the
 /// user. Nothing is taken off the list before all of it is safe.
-priv fn go_on_leaving(mut app: vellum.state.App) needs { std.sys.Fs } {
+priv fn go_on_leaving(mut app: barkdown.state.App) needs { std.sys.Fs } {
     let .Some(leaving) = std.mem.replace(mut app.leaving, .None) else { return }
     for ix in 0..app.files.len() {
         let id = app.files[ix].id
@@ -35,7 +35,7 @@ priv fn go_on_leaving(mut app: vellum.state.App) needs { std.sys.Fs } {
 
 /// "Save": in its place, or wherever the user picks when that is missing, taken
 /// by another program's version, or cannot be written.
-priv fn save_asked(mut app: vellum.state.App) needs { std.sys.Fs, ui.desktop.Host } {
+priv fn save_asked(mut app: barkdown.state.App) needs { std.sys.Fs, ui.desktop.Host } {
     let .Some(leaving) = app.leaving else { return }
     if app.find_file(leaving.asking) is .Some(ix) {
         let had_place = app.files[ix].doc.file.path is .Some(_) && !app.files[ix].doc.file.conflict
@@ -47,7 +47,7 @@ priv fn save_asked(mut app: vellum.state.App) needs { std.sys.Fs, ui.desktop.Hos
 }
 
 /// "Don't save".
-priv fn drop_asked(mut app: vellum.state.App) needs { std.sys.Fs } {
+priv fn drop_asked(mut app: barkdown.state.App) needs { std.sys.Fs } {
     let .Some(leaving) = std.mem.replace(mut app.leaving, .None) else { return }
     if app.find_file(leaving.asking) is .Some(ix) { leaving.dropped.push((leaving.asking, app.files[ix].doc.version)) }
     app.leaving = .Some(move leaving)
@@ -56,7 +56,7 @@ priv fn drop_asked(mut app: vellum.state.App) needs { std.sys.Fs } {
 
 /// The window went away without asking: saves what it can, with a dialog where
 /// there is no other way.
-pub fn save_on_exit(mut app: vellum.state.App) needs { std.sys.Fs, ui.desktop.Host } {
+pub fn save_on_exit(mut app: barkdown.state.App) needs { std.sys.Fs, ui.desktop.Host } {
     for ix in 0..app.files.len() {
         if app.files[ix].is_safe() { continue }
         if app.files[ix].doc.file.path is .Some(_) { save(mut app, ix) }

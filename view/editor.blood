@@ -1,9 +1,9 @@
 /// The focused block's editor, painted by hand: selection, words, caret.
-namespace vellum.view
+namespace barkdown.view
 
 /// Where everything of the editor is. Clicks and arrow keys read it too.
 priv struct EditorLayout {
-    rows: Vec<vellum.layout.SourceRow>
+    rows: Vec<barkdown.layout.SourceRow>
     caret_row: u64
     caret_x: f32
     serif: bool
@@ -11,14 +11,14 @@ priv struct EditorLayout {
     plain: bool
 }
 
-priv fn lay_out(e: vellum.editor.Editor, look: vellum.state.Look, width: f32, plain: bool, mut v: ui.View<Msg>) -> EditorLayout {
+priv fn lay_out(e: barkdown.editor.Editor, look: barkdown.state.Look, width: f32, plain: bool, mut v: ui.View<Msg>) -> EditorLayout {
     // Code sits inset in the same box the rendered block draws, so entering
     // and leaving it does not move its text.
     let inset = if e.is_code() { ui.Size { w: CODE_PAD_X, h: CODE_PAD_Y } } else { ui.Size { w: 0.0, h: 0.0 } }
-    let rows = vellum.layout.source_rows(e.text, width - 2.0 * inset.w, look.scale, tight(look), plain) { t, style, size =>
+    let rows = barkdown.layout.source_rows(e.text, width - 2.0 * inset.w, look.scale, tight(look), plain) { t, style, size =>
         v.measure_text(t, font_for(style, look, size))
     }
-    let caret_row = vellum.layout.row_of(rows, e.sel.caret)
+    let caret_row = barkdown.layout.row_of(rows, e.sel.caret)
     if e.is_gap() {
         // The file may hold many blank lines here; one is drawn.
         rows = [rows[caret_row].clone()]
@@ -34,7 +34,7 @@ priv fn lay_out(e: vellum.editor.Editor, look: vellum.state.Look, width: f32, pl
 }
 
 /// The x of offset `at` on row `r`, measured in each piece's own font.
-priv fn x_of(r: vellum.layout.SourceRow, at: u64, look: vellum.state.Look, mut v: ui.View<Msg>) -> f32 {
+priv fn x_of(r: barkdown.layout.SourceRow, at: u64, look: barkdown.state.Look, mut v: ui.View<Msg>) -> f32 {
     let x = r.x
     let left = at - r.start
     for p in r.pieces {
@@ -47,7 +47,7 @@ priv fn x_of(r: vellum.layout.SourceRow, at: u64, look: vellum.state.Look, mut v
     x
 }
 
-priv fn paint_editor(e: vellum.editor.Editor, layout: EditorLayout, look: vellum.state.Look, width: f32, mut v: ui.View<Msg>) {
+priv fn paint_editor(e: barkdown.editor.Editor, layout: EditorLayout, look: barkdown.state.Look, width: f32, mut v: ui.View<Msg>) {
     let last = layout.rows[layout.rows.len() - 1]
     let height = last.y + last.h + if e.is_code() { CODE_PAD_Y } else { 0.0 }
     if e.is_code() { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, width, height), fill: code_bg(look.light), radius: CODE_CORNER }) }
@@ -55,7 +55,7 @@ priv fn paint_editor(e: vellum.editor.Editor, layout: EditorLayout, look: vellum
     for r in layout.rows { paint_row(r, layout.plain, look, mut v) }
     let row = layout.rows[layout.caret_row]
     // As tall as the letters ask for, not the whole airy line.
-    let tall = std.num.min(row.h, vellum.layout.letter_height(row.size))
+    let tall = std.num.min(row.h, barkdown.layout.letter_height(row.size))
     fill(ui.Rect.new(layout.caret_x, row.y + (row.h - tall) / 2.0, 1.5, tall), strong(look.light), mut v)
     if e.ime is .Some(pre) { paint_composition(pre.text, style_at(row, e.sel.caret), row, layout.caret_x, look, mut v) }
     v.stack("ed", ui.Box { w: .Fill, h: .Fixed(height) }) { mut v =>
@@ -66,7 +66,7 @@ priv fn paint_editor(e: vellum.editor.Editor, layout: EditorLayout, look: vellum
     }
 }
 
-priv fn paint_selection(e: vellum.editor.Editor, rows: Vec<vellum.layout.SourceRow>, look: vellum.state.Look, mut v: ui.View<Msg>) {
+priv fn paint_selection(e: barkdown.editor.Editor, rows: Vec<barkdown.layout.SourceRow>, look: barkdown.state.Look, mut v: ui.View<Msg>) {
     let (lo, hi) = e.span()
     for r in rows {
         let a = std.num.max(lo, r.start)
@@ -77,7 +77,7 @@ priv fn paint_selection(e: vellum.editor.Editor, rows: Vec<vellum.layout.SourceR
     }
 }
 
-priv fn paint_row(r: vellum.layout.SourceRow, plain: bool, look: vellum.state.Look, mut v: ui.View<Msg>) {
+priv fn paint_row(r: barkdown.layout.SourceRow, plain: bool, look: barkdown.state.Look, mut v: ui.View<Msg>) {
     let x = r.x
     if !plain { paint_marks(r.pieces, ui.Rect.new(r.x, r.y, r.w, r.h), r.size, r.quotes > 0, look, mut v) }
     for p in r.pieces {
@@ -100,9 +100,9 @@ priv fn paint_row(r: vellum.layout.SourceRow, plain: bool, look: vellum.state.Lo
 
 /// The style of the text just before offset `at`, which typing goes on in; at
 /// the start of the text, that of its first word.
-priv fn style_at(r: vellum.layout.SourceRow, at: u64) -> vellum.blocks.RunStyle {
+priv fn style_at(r: barkdown.layout.SourceRow, at: u64) -> barkdown.blocks.RunStyle {
     let end = r.start
-    let style = vellum.blocks.RunStyle {}
+    let style = barkdown.blocks.RunStyle {}
     for p in r.pieces {
         end += p.text.len()
         if !(p.ink is .Text) { continue }
@@ -113,7 +113,7 @@ priv fn style_at(r: vellum.layout.SourceRow, at: u64) -> vellum.blocks.RunStyle 
 }
 
 /// IME text being composed, underlined right after the caret.
-priv fn paint_composition(text: str, style: vellum.blocks.RunStyle, row: vellum.layout.SourceRow, x: f32, look: vellum.state.Look, mut v: ui.View<Msg>) {
+priv fn paint_composition(text: str, style: barkdown.blocks.RunStyle, row: barkdown.layout.SourceRow, x: f32, look: barkdown.state.Look, mut v: ui.View<Msg>) {
     let font = font_for(style, look, row.size)
     let w = v.measure_text(text, font)
     let _ = v.paint_text(text, ui.PaintText { at: ui.Rect.new(x, row.y, w, row.h), color: muted(look.light), font })
@@ -122,7 +122,7 @@ priv fn paint_composition(text: str, style: vellum.blocks.RunStyle, row: vellum.
 
 /// The bars of the quotes, as on the rendered page: one down all the lines that
 /// follow each other in it.
-priv fn place_bars(rows: Vec<vellum.layout.SourceRow>, light: bool, mut v: ui.View<Msg>) {
+priv fn place_bars(rows: Vec<barkdown.layout.SourceRow>, light: bool, mut v: ui.View<Msg>) {
     v.stack("bars", ui.Box { w: .Fill, h: .Hug }) { mut v =>
         let n: u64 = 0
         let deepest = rows.fold(0u64) { most, r => std.num.max(most, r.quotes) }
@@ -133,7 +133,7 @@ priv fn place_bars(rows: Vec<vellum.layout.SourceRow>, light: bool, mut v: ui.Vi
                 while k < rows.len() && rows[k].quotes > depth { k += 1 }
                 if k > top {
                     let h = rows[k - 1].y + rows[k - 1].h - rows[top].y
-                    v.col_ix(n, ui.Box { w: .Hug, h: .Hug, pad: top_left(depth.to_f32() * vellum.layout.QUOTE_INDENT, rows[top].y) }) { mut v => draw_bar(h, light, mut v) }
+                    v.col_ix(n, ui.Box { w: .Hug, h: .Hug, pad: top_left(depth.to_f32() * barkdown.layout.QUOTE_INDENT, rows[top].y) }) { mut v => draw_bar(h, light, mut v) }
                     n += 1
                 }
                 k += 1
@@ -142,7 +142,7 @@ priv fn place_bars(rows: Vec<vellum.layout.SourceRow>, light: bool, mut v: ui.Vi
     }
 }
 
-priv fn place_emoji(rows: Vec<vellum.layout.SourceRow>, mut v: ui.View<Msg>) {
+priv fn place_emoji(rows: Vec<barkdown.layout.SourceRow>, mut v: ui.View<Msg>) {
     let n: u64 = 0
     for r in rows {
         let x = r.x

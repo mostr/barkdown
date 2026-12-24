@@ -1,5 +1,5 @@
 /// The search box that goes to an open file, by its name or by what it says.
-namespace vellum.state
+namespace barkdown.state
 
 pub struct Switcher {
     pub query: str = ""
@@ -51,10 +51,10 @@ pub fn App.search_files(mut app: App, query: str) {
     for f in app.files { if query.is_empty() || is_in(f.name(), query) { hits.push(Hit { file: f.id }) } }
     if !query.is_empty() {
         for f in app.files {
-            if !is_in(f.name(), query) && f.doc.file.path is .Some(p) && is_in(vellum.paths.short_folder(p, app.home), query) { hits.push(Hit { file: f.id }) }
+            if !is_in(f.name(), query) && f.doc.file.path is .Some(p) && is_in(barkdown.paths.short_folder(p, app.home), query) { hits.push(Hit { file: f.id }) }
         }
         for f in app.files {
-            for (start, end) in vellum.document.matches(f.doc.text, query, PER_FILE) {
+            for (start, end) in barkdown.document.matches(f.doc.text, query, PER_FILE) {
                 if hits.len() < MOST { hits.push(Hit { file: f.id, place: .Some(place_in(f.doc, start, end)) }) }
             }
         }
@@ -62,11 +62,11 @@ pub fn App.search_files(mut app: App, query: str) {
     app.switcher = .Some(Switcher { query: query.clone(), hits })
 }
 
-priv fn is_in(text: str, query: str) -> bool { !vellum.document.matches(text, query, 1).is_empty() }
+priv fn is_in(text: str, query: str) -> bool { !barkdown.document.matches(text, query, 1).is_empty() }
 
-priv fn place_in(d: vellum.document.Document, start: u64, end: u64) -> Place {
-    let from = vellum.source.line_start(d.text, start)
-    let to = std.num.max(vellum.source.line_end(d.text, end), end)
+priv fn place_in(d: barkdown.document.Document, start: u64, end: u64) -> Place {
+    let from = barkdown.source.line_start(d.text, start)
+    let to = std.num.max(barkdown.source.line_end(d.text, end), end)
     let near = if start - from > LEAD { d.text.floor_char_boundary(start - LEAD) } else { from }
     let far = if to - end > TAIL { d.text.floor_char_boundary(end + TAIL) } else { to }
     let before = std.text.trim_start(d.text[near..start])

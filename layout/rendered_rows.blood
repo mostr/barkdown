@@ -1,7 +1,7 @@
 /// Rows of rendered text, and which source a point on them means. The parser
 /// gives no positions inside a block, so drawn words are looked up in the
 /// source in order.
-namespace vellum.layout
+namespace barkdown.layout
 
 /// One row of rendered text in block coordinates.
 pub struct RenderedRow {
@@ -74,9 +74,9 @@ priv fn nearest(rows: Vec<RenderedRow>, x: f32, y: f32) -> u64 {
 /// Where the source line showing `drawn` begins, on a line after `from`, past
 /// any list or quote indent.
 priv fn find_code_line(src: str, from: u64, drawn: str) -> u64 {
-    let at = if from == 0 { 0 } else { vellum.source.line_end(src, from) + 1 }
+    let at = if from == 0 { 0 } else { barkdown.source.line_end(src, from) + 1 }
     while at <= src.len() {
-        let end = vellum.source.line_end(src, at)
+        let end = barkdown.source.line_end(src, at)
         if drawn.is_empty() {
             if src[at..end].trim().is_empty() { return end }
         } else if src[at..end].contains(drawn) {
@@ -95,7 +95,7 @@ priv const FAR: u64 = 48
 priv fn locate(src: str, from: u64, p: Piece) -> (u64, u64) {
     if p.is_space || p.hard || p.text.is_empty() { return (from, from) }
     let at = skip_link_target(src, from)
-    let end = vellum.source.line_end(src, at)
+    let end = barkdown.source.line_end(src, at)
     let hit = src.find_from(p.text, at) ?? src.len()
     // Too far on it is more likely the same word again than this one.
     if hit < src.len() && hit - at <= FAR + (if hit > end { p.text.len() } else { 0 }) { return (hit, hit + p.text.len()) }
@@ -105,7 +105,7 @@ priv fn locate(src: str, from: u64, p: Piece) -> (u64, u64) {
 
 /// Past the `](target)` of a link or picture that ends at `from`.
 priv fn skip_link_target(src: str, from: u64) -> u64 {
-    let at = std.text.skip_bytes(src, from) { b => vellum.source.is_one_of(b, "*_`~") }
+    let at = std.text.skip_bytes(src, from) { b => barkdown.source.is_one_of(b, "*_`~") }
     if src[at..].starts_with("](") { return (src.find_from(")", at) ?? at + 1) + 1 }
     if src[at..].starts_with("][") { return (src.find_from("]", at + 2) ?? at + 1) + 1 }
     from

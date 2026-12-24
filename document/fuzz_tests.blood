@@ -1,6 +1,6 @@
 // Random edit sessions over varied documents. After every step the editor and
 // the document must agree, and undoing everything must restore the start.
-namespace vellum.tests
+namespace barkdown.tests
 
 fn roll(mut s: u64) -> u64 {
     s = (s * 1103515245 + 12345) % 2147483648
@@ -9,7 +9,7 @@ fn roll(mut s: u64) -> u64 {
 
 fn boundary(t: str, at: u64) -> bool { at >= t.len() || (t.byte(at) & 192u8) != 128u8 }
 
-fn fault(m: vellum.document.Document) -> str {
+fn fault(m: barkdown.document.Document) -> str {
     let last: u64 = 0
     for b in m.blocks {
         if b.start < last || b.end < b.start || b.end > m.text.len() { return "blocks" }
@@ -53,7 +53,7 @@ fn unmarked(t: str) -> str { t.replace("*", "").replace("_", "").replace("\n", "
 fn session(seed: u64, steps: u64) -> str {
     let r = seed * 7919 + 17
     let start = SEEDS[seed % 9]
-    let m = vellum.document.Document.new(start)
+    let m = barkdown.document.Document.new(start)
     let log: str = "seed ${seed}:"
     for step in 0..steps {
         let op = roll(mut r) % 27
@@ -85,7 +85,7 @@ fn session(seed: u64, steps: u64) -> str {
         else if op == 22 { let _ = m.key(.Char { ch: 'i' }, ui.Mods { cmd: true }) }
         else if op == 23 { let _ = m.key(if n % 2 == 0 { ui.KeyIn.Up } else { ui.KeyIn.Down }, ui.Mods { cmd: true, shift: n % 3 > 0 }) }
         else if op == 24 {
-            let f = vellum.document.Find.open(mut m)
+            let f = barkdown.document.Find.open(mut m)
             f.search(mut m, QUERIES[n % 5])
             f.step(mut m, n % 2 == 0)
         }
@@ -125,7 +125,7 @@ fn mark_run(from: u64, to: u64) -> str {
         let r = seed * 7919 + 31
         let t: str = ""
         for _ in 0..(3 + roll(mut r) % 14) { t.push(BITS[roll(mut r) % 22]) }
-        let e = vellum.editor.Editor.new(0, 0, t, 0)
+        let e = barkdown.editor.Editor.new(0, 0, t, 0)
         e.set_caret(roll(mut r) % (t.len() + 1), false)
         e.set_caret(roll(mut r) % (t.len() + 1), true)
         for k in 0..3 {

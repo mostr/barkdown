@@ -1,6 +1,6 @@
 /// What a Markdown line starts with: quote, list, task, heading, fence. Every
 /// function reads the line `at..end` of `text` and answers in offsets of it.
-namespace vellum.source
+namespace barkdown.source
 
 /// The list marker of a line: `- `, `* `, `+ `, `1. ` or `3) `.
 @derive(Copy)

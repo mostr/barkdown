@@ -1,5 +1,5 @@
 // Undo and redo.
-namespace vellum.tests
+namespace barkdown.tests
 
 test "typing undoes a word at a time" {
     let d = doc("‸")

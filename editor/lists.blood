@@ -1,26 +1,26 @@
 /// Enter and Tab: lists, quotes and code go on the way one would type them.
-namespace vellum.editor
+namespace barkdown.editor
 
 priv const INDENT: str = "    "
 
 priv fn enter(mut e: Editor) -> bool {
     let caret = e.sel.caret
-    let start = vellum.source.line_start(e.text, caret)
-    let end = vellum.source.line_end(e.text, caret)
+    let start = barkdown.source.line_start(e.text, caret)
+    let end = barkdown.source.line_end(e.text, caret)
     if e.is_code() {
         // Code has no Markdown markers; the new line keeps the indentation.
         let text_at = std.num.min(caret, std.text.skip_bytes(e.text, start) { b => b == ' ' || b == '\t' })
         return e.insert("\n${e.text[start..text_at]}")
     }
-    let quote = vellum.source.quote_prefix(e.text, start, end)
+    let quote = barkdown.source.quote_prefix(e.text, start, end)
     if !quote.is_empty() {
-        let inner = vellum.source.quote_end(e.text, start, end)
+        let inner = barkdown.source.quote_end(e.text, start, end)
         if e.text[inner..end].trim().is_empty() { return end_quote(mut e, start, end, quote.trim()) }
         // A new quoted paragraph: a bare `>` line, then the marker again.
-        if vellum.source.list_mark(e.text, inner, end) is .None { return e.insert("\n${quote.trim()}\n${quote}") }
+        if barkdown.source.list_mark(e.text, inner, end) is .None { return e.insert("\n${quote.trim()}\n${quote}") }
         return e.insert("\n")
     }
-    let .Some(mark) = vellum.source.list_mark(e.text, start, end) else { return e.insert("\n") }
+    let .Some(mark) = barkdown.source.list_mark(e.text, start, end) else { return e.insert("\n") }
     if e.text[mark.body..end].trim().is_empty() {
         // An empty nested item steps out one level, any other ends the list.
         return if mark.at > start { shift_lines(mut e, false) } else { leave_blank(mut e, start, end) }
@@ -39,7 +39,7 @@ priv fn enter(mut e: Editor) -> bool {
 }
 
 /// The marker of the item after `mark`, on a line starting at `start`.
-priv fn next_marker(text: str, start: u64, mark: vellum.source.ListMark) -> str {
+priv fn next_marker(text: str, start: u64, mark: barkdown.source.ListMark) -> str {
     let bullet = match mark.number {
         .Some((n, digits)) => "${n + 1}${text[mark.at + digits..mark.at + digits + 1]}"
         .None => text[mark.at..mark.at + 1].clone()
@@ -52,7 +52,7 @@ priv fn next_marker(text: str, start: u64, mark: vellum.source.ListMark) -> str 
 priv fn end_quote(mut e: Editor, start: u64, end: u64, marker: str) -> bool {
     let from = start
     if start > 0 {
-        let above = vellum.source.line_start(e.text, start - 1)
+        let above = barkdown.source.line_start(e.text, start - 1)
         if e.text[above..start - 1].trim() == marker { from = above }
     }
     leave_blank(mut e, from, end)
@@ -70,18 +70,18 @@ priv fn leave_blank(mut e: Editor, from: u64, end: u64) -> bool {
 /// with it: a new "2." turns the old "2. 3." into "3. 4.". Lists that do not
 /// count up (all "1.") are left alone.
 priv fn renumber_after(mut e: Editor, at: u64) {
-    let start = vellum.source.line_start(e.text, at)
-    let end = vellum.source.line_end(e.text, at)
-    let .Some(mark) = vellum.source.list_mark(e.text, start, end) else { return }
+    let start = barkdown.source.line_start(e.text, at)
+    let end = barkdown.source.line_end(e.text, at)
+    let .Some(mark) = barkdown.source.list_mark(e.text, start, end) else { return }
     let .Some((expect, _)) = mark.number else { return }
     let indent = mark.at - start
     let out = e.text[0..end].clone()
     while end < e.text.len() {
         let a = end + 1
-        let b = vellum.source.line_end(e.text, a)
-        let depth = vellum.source.skip_spaces(e.text, a, b) - a
+        let b = barkdown.source.line_end(e.text, a)
+        let depth = barkdown.source.skip_spaces(e.text, a, b) - a
         let bumped = false
-        if vellum.source.list_mark(e.text, a, b) is .Some(m) && m.number is .Some((n, digits)) {
+        if barkdown.source.list_mark(e.text, a, b) is .Some(m) && m.number is .Some((n, digits)) {
             if depth < indent || depth == indent && n != expect { break }
             if depth == indent {
                 out.push("\n${e.text[a..m.at]}${n + 1}${e.text[m.at + digits..b]}")
@@ -103,9 +103,9 @@ priv fn renumber_after(mut e: Editor, at: u64) {
 /// it, else inserts spaces.
 priv fn tab(mut e: Editor) -> bool {
     if e.selected().contains("\n") { return shift_lines(mut e, true) }
-    let start = vellum.source.line_start(e.text, e.sel.caret)
-    let end = vellum.source.line_end(e.text, e.sel.caret)
-    if e.sel.caret != start && vellum.source.list_mark(e.text, start, end) is .None { return e.insert(INDENT) }
+    let start = barkdown.source.line_start(e.text, e.sel.caret)
+    let end = barkdown.source.line_end(e.text, e.sel.caret)
+    if e.sel.caret != start && barkdown.source.list_mark(e.text, start, end) is .None { return e.insert(INDENT) }
     let sel = e.sel
     e.replace(start, start, INDENT)
     e.select(sel.anchor + INDENT.len(), sel.caret + INDENT.len())
@@ -118,17 +118,17 @@ priv fn tab(mut e: Editor) -> bool {
 priv fn shift_lines(mut e: Editor, right: bool) -> bool {
     let (lo, hi) = e.span()
     let last = if hi > lo && e.text.byte(hi - 1) == '\n' { hi - 1 } else { hi }
-    let at = vellum.source.line_start(e.text, lo)
+    let at = barkdown.source.line_start(e.text, lo)
     let out = e.text[0..at].clone()
     let anchor = e.sel.anchor
     let caret = e.sel.caret
     while at <= last {
-        let end = vellum.source.line_end(e.text, at)
+        let end = barkdown.source.line_end(e.text, at)
         // Where this line starts now: earlier lines already moved it.
         let start = out.len()
         let cut: u64 = 0
         if !right {
-            cut = std.num.min(vellum.source.skip_spaces(e.text, at, end) - at, INDENT.len())
+            cut = std.num.min(barkdown.source.skip_spaces(e.text, at, end) - at, INDENT.len())
             anchor = shift_left(anchor, start, cut)
             caret = shift_left(caret, start, cut)
         } else if end > at {

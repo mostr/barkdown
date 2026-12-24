@@ -1,25 +1,24 @@
-<img src="assets/icon.svg" width="64" height="64" alt="">
+![Barkdown](assets/icon.png)
 
-# blood-hello
-
-Created in [T3 Code](https://t3.codes).
-
-## Vellum
+# Barkdown
 
 A one-pane Markdown editor for macOS, written in Blood. Every block is rendered except the one holding the caret, which shows its source.
 
 ```sh
 ~/.blood/bin/blood test                 # all tests
-~/.blood/bin/blood build -o vellum      # then open Vellum.app
+~/.blood/bin/blood build -o barkdown    # then ./barkdown
+./bundle.sh                             # builds Barkdown.app
 ```
 
-### Several files
+Created in [T3 Code](https://t3.codes).
+
+## Several files
 
 ```sh
-./vellum notes.md ideas.md "trips/plan.md"      # the first one is shown
+./barkdown notes.md ideas.md "trips/plan.md"      # the first one is shown
 ```
 
-- The prompt comes back at once. When Vellum is running already, its window takes the files: new ones are added, one that is open is switched to.
+- The prompt comes back at once. When Barkdown is running already, its window takes the files: new ones are added, one that is open is switched to.
 - A sidebar lists the open files once there is more than one. `●` marks unsaved edits, `!` a file that another program changed as well. Files with the same name show the folder that tells them apart. "3 files" in the footer, or Cmd+1, hides and shows the list; its edge can be dragged.
 - Ctrl+Tab and Ctrl+Shift+Tab go through the files in the order they are listed. A click on a name switches, its `×` closes it, and Cmd+W closes the file being shown. Cmd+Shift+W and the red button close the window.
 - Cmd+P finds an open file by its name, or by what it says: type, choose with the arrows, Enter goes there. Cmd+F finds in the file being shown, and Cmd+R replaces there: Enter one match after the other, Cmd+Enter all of them.
@@ -27,9 +26,9 @@ A one-pane Markdown editor for macOS, written in Blood. Every block is rendered 
 - Each file keeps its own text, selection, place on the page, undo, search and pictures.
 - Edits are saved when you move on to another file or another app. Closing and quitting never save by themselves: with unsaved edits the window asks to save, not to save, or to cancel. Cancelling a quit keeps every file.
 
-### Config file
+## Config file
 
-`~/.config/vellum/config`, or `$XDG_CONFIG_HOME/vellum/config`. It is read when Vellum starts. One `name = value` a line, `#` starts a comment:
+`~/.config/barkdown/config`, or `$XDG_CONFIG_HOME/barkdown/config`. It is read when Barkdown starts. One `name = value` a line, `#` starts a comment:
 
 ```ini
 tabs = on                  # tabs along the top
@@ -57,11 +56,11 @@ zoom_reset = none          # no shortcut
 
 A shortcut is `cmd`, `ctrl`, `opt` and `shift` with a character, `f1` to `f12`, `plus`, or `tab`, `enter`, `escape`, `space`, `backspace`, `delete`, `home`, `end`, `pageup`, `pagedown`, `left`, `right`, `up`, `down`. Keys that type, edit or belong to macOS cannot be taken, and two commands cannot share one.
 
-Nothing in the file can keep Vellum from starting: a wrong line is named at the bottom of the window and its setting keeps the default.
+Nothing in the file can keep Barkdown from starting: a wrong line is named at the bottom of the window and its setting keeps the default.
 
-### Modules
+## Modules
 
-Each folder is one namespace (`vellum.<folder>`). A module only uses the ones above it.
+Each folder is one namespace (`barkdown.<folder>`). A module only uses the ones above it.
 
 | Module | What it knows |
 |---|---|

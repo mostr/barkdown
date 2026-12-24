@@ -1,5 +1,5 @@
 // Closing files and quitting: no unsaved text goes without the user saying so.
-namespace vellum.tests
+namespace barkdown.tests
 
 fn question(d: Desk) -> str { text_of(d, ui.key("root").child("leaving").child("what")) }
 fn answer(mut d: Desk, key: str) needs { std.sys.Fs, ui.desktop.Host } {
@@ -8,8 +8,8 @@ fn answer(mut d: Desk, key: str) needs { std.sys.Fs, ui.desktop.Host } {
 }
 fn close_shown(mut d: Desk) needs { std.sys.Fs, ui.desktop.Host } { press_and_work(mut d, .Char { ch: 'w' }, CMD) }
 fn quit(mut d: Desk) needs { std.sys.Fs, ui.desktop.Host } {
-    let cmds = ui.Cmds.new<vellum.view.Msg>()
-    vellum.app.on(mut d.app, .Quit, mut cmds)
+    let cmds = ui.Cmds.new<barkdown.view.Msg>()
+    barkdown.app.on(mut d.app, .Quit, mut cmds)
     work(mut d)
 }
 /// Adds an untitled file holding `text`.
@@ -40,10 +40,10 @@ test "a file closes from its row in the sidebar without being shown first" {
     provide { std.sys.MemFs, ui.desktop.Host.Memory } {
         let d = with_files(["a.md", "b.md", "c.md"])?
         next(mut d)
-        click(mut d, vellum.view.row_id(d.app.files[0].id).child("close"))
+        click(mut d, barkdown.view.row_id(d.app.files[0].id).child("close"))
         work(mut d)
         assert sidebar(d) == "b.md | c.md" && title(d) == "b.md"
-        click(mut d, vellum.view.row_id(d.app.files[1].id).child("close"))
+        click(mut d, barkdown.view.row_id(d.app.files[1].id).child("close"))
         work(mut d)
         assert title(d) == "b.md" && d.app.files.len() == 1
     }
@@ -67,7 +67,7 @@ test "closing a file with unsaved edits asks, and does what is answered" {
 test "quitting asks for every file with unsaved edits" {
     provide { std.sys.MemFs, ui.desktop.Host.Memory } {
         let d = with_files(["a.md", "b.md"])?
-        d.app.configure(vellum.config.parse("autosave = off"))
+        d.app.configure(barkdown.config.parse("autosave = off"))
         for _ in 0..2 {
             click_block(mut d, 0)
             say(mut d, "last ")
@@ -88,7 +88,7 @@ test "moving to another file saves the one left, so closing it asks nothing" {
         say(mut d, "last ")
         press_and_work(mut d, .Tab, CTRL)
         assert read("/d/a.md").starts_with("last ") && sidebar(d) == "a.md | b.md"
-        click(mut d, vellum.view.row_id(d.app.files[0].id).child("close"))
+        click(mut d, barkdown.view.row_id(d.app.files[0].id).child("close"))
         work(mut d)
         assert question(d) == "" && sidebar(d) == "" && title(d) == "b.md"
     }

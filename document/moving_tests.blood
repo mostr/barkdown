@@ -1,5 +1,5 @@
 // Moving the caret and selecting, inside a block and across blocks.
-namespace vellum.tests
+namespace barkdown.tests
 
 test "arrows, words, line ends" {
     assert after("a‸żb", .Right) == "aż‸b"
@@ -84,7 +84,7 @@ test "double-click takes a word, triple-click the block" {
     assert drawn(d) == "«to są łódki, już»"
 }
 test "a heading is found by its link" {
-    let d = vellum.document.Document.new("top\n\n## Some *big* Heading, ok?\n\nx\n\n## Dup\n\n## Dup")
+    let d = barkdown.document.Document.new("top\n\n## Some *big* Heading, ok?\n\nx\n\n## Dup\n\n## Dup")
     assert d.enter_heading("some-big-heading-ok") && d.focus() == .Some(1)
     assert d.enter_heading("dup-1") && d.focus() == .Some(4)
     assert !d.enter_heading("none") && d.focus() == .Some(4)
