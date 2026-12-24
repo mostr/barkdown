@@ -6,7 +6,7 @@ A one-pane Markdown editor for macOS, written in Blood. Every block is rendered 
 
 ```sh
 ~/.blood/bin/blood test                 # all tests
-~/.blood/bin/blood build -o barkdown    # then ./barkdown
+~/.blood/bin/blood build -o Barkdown    # then ./barkdown
 ./bundle.sh                             # builds Barkdown.app
 ```
 

@@ -17,8 +17,9 @@ bool barkdown_detach(void) {
     char path[4096];
     uint32_t size = sizeof path;
     if (_NSGetExecutablePath(path, &size) != 0) return false;
-    // The app switcher and the Dock show the program's file name just as it was
-    // started, so it is started as "Barkdown", also when a link was used. Disks
+    // macOS names a program without a bundle by its file: the Dock and the app
+    // switcher as it is on disk, which is why it is built as "Barkdown", others
+    // as it was started, which users type in lowercase or through a link. Disks
     // normally do not tell the cases apart; on one that does the name stays.
     char real[PATH_MAX];
     if (realpath(path, real)) {
