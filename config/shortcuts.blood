@@ -13,6 +13,7 @@ pub enum Command {
     ToggleSidebar
     SearchFiles
     Find
+    Replace
     ToggleTheme
     ZoomIn
     ZoomOut
@@ -47,6 +48,7 @@ priv fn default_shortcuts() -> Vec<Shortcut> {
         (Command.ToggleSidebar, "toggle_sidebar", "cmd+1")
         (Command.SearchFiles, "search_files", "cmd+p")
         (Command.Find, "find", "cmd+f")
+        (Command.Replace, "replace", "cmd+r")
         (Command.ToggleTheme, "toggle_theme", "cmd+shift+l")
         (Command.ZoomIn, "zoom_in", "cmd+=")
         (Command.ZoomOut, "zoom_out", "cmd+-")

@@ -22,7 +22,7 @@ A one-pane Markdown editor for macOS, written in Blood. Every block is rendered 
 - The prompt comes back at once. When Vellum is running already, its window takes the files: new ones are added, one that is open is switched to.
 - A sidebar lists the open files once there is more than one. `●` marks unsaved edits, `!` a file that another program changed as well. Files with the same name show the folder that tells them apart. "3 files" in the footer, or Cmd+1, hides and shows the list; its edge can be dragged.
 - Ctrl+Tab and Ctrl+Shift+Tab go through the files in the order they are listed. A click on a name switches, its `×` closes it, and Cmd+W closes the file being shown. Cmd+Shift+W and the red button close the window.
-- Cmd+P finds an open file by its name, or by what it says: type, choose with the arrows, Enter goes there.
+- Cmd+P finds an open file by its name, or by what it says: type, choose with the arrows, Enter goes there. Cmd+F finds in the file being shown, and Cmd+R replaces there: Enter one match after the other, Cmd+Enter all of them.
 - Opening a file that is already open switches to it. Links to Markdown files open beside the file they are in.
 - Each file keeps its own text, selection, place on the page, undo, search and pictures.
 - Edits are saved when you move on to another file or another app. Closing and quitting never save by themselves: with unsaved edits the window asks to save, not to save, or to cancel. Cancelling a quit keeps every file.
@@ -50,7 +50,7 @@ zoom_reset = none          # no shortcut
 | `save`, `save_as` | `cmd+s`, `cmd+shift+s` | |
 | `toggle_sidebar` | `cmd+1` | |
 | `search_files` | `cmd+p` | |
-| `find` | `cmd+f` | |
+| `find`, `replace` | `cmd+f`, `cmd+r` | |
 | `toggle_theme` | `cmd+shift+l` | |
 | `zoom_in`, `zoom_out`, `zoom_reset` | `cmd+=`, `cmd+-`, `cmd+0` | |
 

@@ -13,7 +13,7 @@ test "without a config, or with an empty one, everything has its default" {
     provide { std.sys.MemFs } {
         for c in [vellum.config.load("/none/config"), vellum.config.parse(""), vellum.config.parse("# only a comment\n\n")] {
             assert !c.tabs && c.autosave && c.sidebar is .None && c.sidebar_width is .None && c.problems.is_empty()
-            assert keys_of(c, "toggle_sidebar") == "cmd+1" && keys_of(c, "search_files") == "cmd+p"
+            assert keys_of(c, "toggle_sidebar") == "cmd+1" && keys_of(c, "search_files") == "cmd+p" && keys_of(c, "replace") == "cmd+r"
             assert keys_of(c, "next_file") == "ctrl+tab" && keys_of(c, "previous_file") == "ctrl+shift+tab"
             assert keys_of(c, "close_file") == "cmd+w"
         }

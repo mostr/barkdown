@@ -1,7 +1,6 @@
 /// The search box over the page: open files by name, and by what they say.
 namespace vellum.view
 
-priv const BOX_W: f32 = 540.0
 priv const RESULT_H: f32 = 27.0
 /// More results than this move past as the choice does.
 priv const ROWS: u64 = 9
@@ -12,22 +11,20 @@ pub fn switcher_id() -> ui.Id { ui.key("root").child("body").child("page").child
 pub fn switcher_field() -> ui.Id { switcher_id().child("panel").child("q") }
 
 priv fn draw_switcher(app: vellum.state.App, found: vellum.state.Switcher, page_w: f32, mut v: ui.View<Msg>) {
-    let light = app.look.light
-    let width = std.num.min(BOX_W, page_w - 24.0)
-    v.stack("switcher", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { overlay: true }), pad: top_left((page_w - width) / 2.0, 24.0) }) { mut v =>
+    let width = box_width(page_w)
+    v.stack("switcher", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { overlay: true }), pad: top_left((page_w - width) / 2.0, BOX_TOP) }) { mut v =>
         // A press beside the box closes it.
         v.on_click(Msg.ToggleSwitcher)
-        let frame = v.style(ui.Style { overlay: true, bg: .Some(bg(light)), border_w: 1.0, border: .Some(hairline(light)), radius: 8.0, shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: if light { 0.12 } else { 0.4 } })
-        v.col("panel", ui.Box { w: .Fixed(width), h: .Hug, gap: 1.0, pad: ui.Insets.xy(6.0, 6.0), style: frame }) { mut v =>
+        v.col("panel", box_panel(width, app.look, mut v)) { mut v =>
             // Presses inside do not reach what is behind.
             v.on_input(|move _ev| .Take)
-            let ink = v.style(ui.Style { bg: .Some(code_bg(light)), radius: 5.0, color: .Some(if found.query.is_empty() { faint(light) } else { paper(light) }), font: bar_font(app.look, vellum.layout.BODY_PT) })
-            v.field("q", "Search open files", found.query, ui.FieldSpec { h: .Fixed(32.0), style: ink }, |move text| Msg.SwitcherQuery { text })
+            v.field("q", "Search open files", found.query, box_field(found.query, app.look, mut v), |move text| Msg.SwitcherQuery { text })
             v.on_key(.Up, ui.Mods {}, Msg.SwitcherStep { down: false })
             v.on_key(.Down, ui.Mods {}, Msg.SwitcherStep { down: true })
             v.on_key(.Enter, ui.Mods {}, Msg.SwitcherGo { at: .None })
             v.on_key(.Escape, ui.Mods {}, Msg.ToggleSwitcher)
             draw_results(app, found, width - 14.0, mut v)
+            draw_hint("In all open files", "Enter goes there", width, app.look, mut v)
         }
     }
 }

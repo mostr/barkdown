@@ -87,3 +87,26 @@ test "a search result in a file not shown yet is scrolled to by the window loop"
         assert app.active == 1 && seen
     }
 }
+test "text selected at the top is moved out from under the box by the window loop" {
+    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let r = ui.app.Runner.open_headless<ui.app.Main, vellum.view.Msg>()
+        defer r.close()
+        let app = vellum.state.App.new(vellum.document.Document.new("needle\n\n${lines(80)}"))
+        app.files[0].doc.select(0, 6)
+        let t = vellum.app.Turn {}
+        for k in 0..16u64 {
+            // Cmd+R.
+            if k == 6 { let _ = r.with_window(ui.app.MAIN) { mut sh => { let _ = sh.post_event(ui.engine.EV_KEY, 1, 114, 0) } } }
+            vellum.app.show_window(mut r, app)
+            let _ = vellum.app.pump(mut r, mut app, mut t)
+            vellum.app.finish_turn(mut r, mut app, mut t)
+        }
+        let .Some(slot) = r.find_slot(ui.app.MAIN) else { assert false }
+        let clear = false
+        if move r.take_slot(slot) is .Some(lease) {
+            defer r.restore_slot(slot, move lease)
+            if lease.session.scene.rect_of(vellum.view.find_box()) is .Some(box) && lease.session.scene.rect_of(vellum.view.block_id(0)) is .Some(block) { clear = block.y >= box.y + box.h }
+        }
+        assert clear
+    }
+}

@@ -1,0 +1,137 @@
+// The find box and replacing, in the window.
+namespace vellum.tests
+
+fn hint(d: Desk) -> str { text_of(d, vellum.view.find_box().child("hint").child("where")) }
+fn count(d: Desk) -> str { text_of(d, vellum.view.find_box().child("top").child("count")) }
+fn has_replace(d: Desk) -> bool { is_drawn(d, vellum.view.find_box().child("swap")) }
+fn find_it(mut d: Desk, query: str) {
+    hit(mut d, .Char { ch: 'f' }, CMD)
+    say(mut d, query)
+}
+/// Opens the box for replacing `query` by `with`; the keyboard ends in the
+/// second field.
+fn replace_it(mut d: Desk, query: str, with: str) {
+    hit(mut d, .Char { ch: 'r' }, CMD)
+    say(mut d, query)
+    hit(mut d, .Tab, PLAIN)
+    say(mut d, with)
+}
+
+test "all three searches share one box; each says where it looks" {
+    let d = listing(["/d/a.md", "/d/b.md"], 900.0, "")
+    hit(mut d, .Char { ch: 'p' }, CMD)
+    let all = rect(d, box_id())
+    assert text_of(d, box_id().child("hint").child("where")).contains("all open files")
+    hit(mut d, .Char { ch: 'f' }, CMD)
+    let one = rect(d, vellum.view.find_box())
+    assert results(d) == "closed" && hint(d).contains("a.md") && !has_replace(d)
+    assert one.x == all.x && one.y == all.y && one.w == all.w
+    hit(mut d, .Char { ch: 'r' }, CMD)
+    assert has_replace(d) && hint(d).contains("a.md") && rect(d, vellum.view.find_box()).x == all.x
+    hit(mut d, .Char { ch: 'f' }, CMD)
+    assert !has_replace(d)
+}
+test "the box never covers a match, nor moves the text when it opens and closes" {
+    let d = open("needle first\n\n${lines(60)}needle last")
+    let resting = rect(d, vellum.view.block_id(0)).y
+    for key in [102u32, 114] {
+        hit(mut d, .Char { ch: key }, CMD)
+        say(mut d, "needle")
+        for _ in 0..3 {
+            let box = rect(d, vellum.view.find_box())
+            let page = rect(d, vellum.view.scroll_id())
+            let line = caret(d)
+            assert line.y >= box.y + box.h && line.y + line.h <= page.y + page.h
+            hit(mut d, .Enter, PLAIN)
+        }
+        hit(mut d, .Escape, PLAIN)
+    }
+    let e = open(lines(60))
+    click_block(mut e, 0)
+    hit(mut e, .PageDown, PLAIN)
+    let before = rect(e, vellum.view.block_id(20)).y
+    hit(mut e, .Char { ch: 'f' }, CMD)
+    assert (rect(e, vellum.view.block_id(20)).y - before).abs() < 1.0
+    hit(mut e, .Escape, PLAIN)
+    assert (rect(e, vellum.view.block_id(20)).y - before).abs() < 1.0
+    let top = open("needle first\n\n${lines(60)}")
+    find_it(mut top, "needle")
+    hit(mut top, .Escape, PLAIN)
+    assert rect(top, vellum.view.block_id(0)).y == resting
+}
+test "the text can be clicked and edited beside the open box" {
+    let d = open("one\n\ntwo\n\nthree")
+    find_it(mut d, "one")
+    assert click_word(mut d, "three") == "three"
+    say(mut d, "X")
+    assert d.app.file().doc.text.ends_with("Xthree") && count(d) != ""
+}
+test "Enter replaces the match shown and goes to the next, Cmd+Enter replaces all" {
+    let d = open("cat one\n\nCat two cat\n\n| cat |\n|---|")
+    replace_it(mut d, "cat", "dog")
+    assert count(d) == "1 of 4"
+    hit(mut d, .Enter, PLAIN)
+    assert d.app.file().doc.text.starts_with("dog one\n\nCat two cat") && count(d) == "1 of 3"
+    hit(mut d, .Enter, CMD)
+    assert d.app.file().doc.text == "dog one\n\ndog two dog\n\n| dog |\n|---|"
+    assert count(d) == "3 replaced" && title(d).starts_with("●")
+    // All of them were one step; undo from the field brings them back.
+    hit(mut d, .Char { ch: 'z' }, CMD)
+    assert d.app.file().doc.text.starts_with("dog one\n\nCat two cat") && count(d) == "1 of 3"
+}
+test "replacing with text that contains the query does not go round in circles" {
+    let d = open("a b a")
+    replace_it(mut d, "a", "aa")
+    hit(mut d, .Enter, CMD)
+    assert d.app.file().doc.text == "aa b aa"
+    let one = open("a b a")
+    replace_it(mut one, "a", "aa")
+    hit(mut one, .Enter, PLAIN)
+    hit(mut one, .Enter, PLAIN)
+    assert one.app.file().doc.text == "aa b aa"
+}
+test "replacing by nothing deletes, without matches nothing happens" {
+    let d = open("x-y-z")
+    replace_it(mut d, "-", "")
+    hit(mut d, .Enter, CMD)
+    assert d.app.file().doc.text == "xyz"
+    let none = open("x")
+    replace_it(mut none, "q", "w")
+    hit(mut none, .Enter, PLAIN)
+    hit(mut none, .Enter, CMD)
+    assert none.app.file().doc.text == "x" && !none.app.file().doc.file.dirty && count(none) == "No matches"
+}
+test "after a click elsewhere Enter first shows a match before it replaces one" {
+    let d = open("cat\n\nmid\n\ncat")
+    replace_it(mut d, "cat", "dog")
+    let _ = click_word(mut d, "mid")
+    let field = rect(d, vellum.view.replace_id())
+    send(mut d, ui.Input.Down { x: field.x + 5.0, y: field.y + 5.0 })
+    send(mut d, ui.Input.Up { x: field.x + 5.0, y: field.y + 5.0 })
+    hit(mut d, .Enter, PLAIN)
+    assert d.app.file().doc.text == "cat\n\nmid\n\ncat"
+    hit(mut d, .Enter, PLAIN)
+    assert d.app.file().doc.text == "cat\n\nmid\n\ndog"
+}
+test "selected text is what Cmd+R replaces, and the buttons do what the keys do" {
+    let d = open("cat dog cat")
+    click_block(mut d, 0)
+    d.app.files[0].doc.select(0, 3)
+    hit(mut d, .Char { ch: 'r' }, CMD)
+    say(mut d, "cow")
+    click(mut d, vellum.view.find_box().child("swap").child("one"))
+    assert d.app.file().doc.text == "cow dog cat"
+    click(mut d, vellum.view.find_box().child("swap").child("all"))
+    assert d.app.file().doc.text == "cow dog cow"
+}
+test "the box fits a narrow page" {
+    let d = listing(["/d/${"long name ".repeat(9)}.md", "/d/b.md"], 420.0, "")
+    hit(mut d, .Char { ch: 'r' }, CMD)
+    let (page, box) = (rect(d, vellum.view.scroll_id()), rect(d, vellum.view.find_box()))
+    assert box.x >= page.x && box.x + box.w <= page.x + page.w
+    for id in [vellum.view.find_id(), vellum.view.replace_id()] { assert rect(d, id).w > 60.0 }
+    for i in 0..d.w.slab.v.decl.id.len() {
+        let r = rect(d, d.w.slab.v.decl.id[i])
+        if r.w > 0.0 && r.x >= box.x && r.y >= box.y && r.y + r.h <= box.y + box.h { assert r.x + r.w <= box.x + box.w + 0.5 }
+    }
+}

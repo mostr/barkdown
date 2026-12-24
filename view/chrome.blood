@@ -71,25 +71,6 @@ priv fn draw_conflict(look: vellum.state.Look, mut v: ui.View<Msg>) {
     }
 }
 
-/// The find field's id, for keyboard focus.
-pub fn find_id() -> ui.Id { ui.key("root").child("find").child("q") }
-
-priv fn draw_find(look: vellum.state.Look, f: vellum.document.Find, mut v: ui.View<Msg>) {
-    v.row("find", bar_box(look, mut v)) { mut v =>
-        let ink = if f.query.is_empty() { faint(look.light) } else { paper(look.light) }
-        let field = v.style(ui.Style { color: .Some(ink), font: bar_font(look, vellum.layout.BODY_PT) })
-        let action = action_style(look, mut v)
-        v.field("q", "Find", f.query, ui.FieldSpec { h: .Fixed(26.0), style: field }, |move text| Msg.FindQuery { text })
-        v.on_key(.Enter, ui.Mods {}, Msg.FindNext)
-        v.on_key(.Enter, ui.Mods { shift: true }, Msg.FindPrev)
-        v.on_key(.Escape, ui.Mods {}, Msg.FindClose)
-        v.text("count", f.label(), v.style(ui.Style { color: .Some(muted(look.light)), font: bar_font(look, STATUS_PT) }))
-        button("prev", "‹", Msg.FindPrev, action, mut v)
-        button("next", "›", Msg.FindNext, action, mut v)
-        button("done", "Done", Msg.FindClose, action, mut v)
-    }
-}
-
 /// A word that sends `msg` when clicked.
 priv fn button(key: str, label: str, move msg: Msg, style: ui.StyleId, mut v: ui.View<Msg>) {
     v.text(key, label, style)

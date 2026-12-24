@@ -3,6 +3,15 @@ namespace vellum.document
 
 pub struct Find {
     pub query: str = ""
+    /// Matches are to be replaced, by `with`.
+    pub replacing: bool = false
+    pub with: str = ""
+    /// The field for `with` has the keyboard, not the one for the query.
+    pub in_with: bool = false
+    /// How many replacements undo takes back before it is about the field.
+    pub replaced: u64 = 0
+    /// Said instead of the count, until the next search.
+    note: str = ""
     /// Byte ranges of every match.
     hits: Vec<(u64, u64)> = []
     /// The current match, when there are any.
@@ -33,6 +42,7 @@ pub fn Find.has_match(f: Find) -> bool { !f.hits.is_empty() }
 /// Looks for `query` and selects the first match from where the search began.
 pub fn Find.search(mut f: Find, mut d: Document, query: str) {
     f.query = query.clone()
+    f.note = ""
     f.hits = find_all(d.text, query)
     f.at = f.hits.find_index({ hit => hit.0 >= f.origin }) ?? 0
     show(mut f, mut d)
@@ -40,6 +50,7 @@ pub fn Find.search(mut f: Find, mut d: Document, query: str) {
 
 /// Selects the next (or previous) match, around the ends of the document.
 pub fn Find.step(mut f: Find, mut d: Document, forward: bool) {
+    f.note = ""
     f.hits = find_all(d.text, f.query)
     let n = f.hits.len()
     if n == 0 { return }
@@ -58,7 +69,64 @@ pub fn Find.step(mut f: Find, mut d: Document, forward: bool) {
 
 /// "2 of 7", "No matches", or nothing while the query is empty.
 pub fn Find.label(f: Find) -> str {
-    if f.query.is_empty() { "" } else if f.hits.is_empty() { "No matches" } else { "${f.at + 1} of ${f.hits.len()}" }
+    if !f.note.is_empty() { f.note.clone() } else if f.query.is_empty() { "" } else if f.hits.is_empty() { "No matches" } else { "${f.at + 1} of ${f.hits.len()}" }
+}
+
+/// Whether the current match is what is selected, for the user to see.
+pub fn Find.is_showing(f: Find, d: Document) -> bool { f.shown is .Some(_) && f.shown == d.selection() }
+
+/// Replaces the match shown and goes on to the next. When another place is
+/// selected, it only shows the next match: nothing is replaced unseen.
+pub fn Find.replace(mut f: Find, mut d: Document) {
+    f.hits = find_all(d.text, f.query)
+    if !f.is_showing(d) || f.at >= f.hits.len() { return f.step(mut d, true) }
+    let hit = f.hits[f.at]
+    if d.selection() != .Some(hit) { return f.step(mut d, true) }
+    d.replace([hit], f.with)
+    f.replaced += 1
+    // Not into what was just put there.
+    f.origin = hit.0 + f.with.len()
+    f.search(mut d, f.query.clone())
+    if f.hits.is_empty() { f.note = "1 replaced" }
+}
+
+/// Replaces every match, as one step.
+pub fn Find.replace_all(mut f: Find, mut d: Document) {
+    let found = find_all(d.text, f.query)
+    if found.is_empty() { return f.search(mut d, f.query.clone()) }
+    d.replace(found, f.with)
+    f.replaced += 1
+    f.hits = find_all(d.text, f.query)
+    f.at = 0
+    f.shown = .None
+    f.note = "${found.len()} replaced"
+}
+
+/// Takes the last replacement back and searches again.
+pub fn Find.undo(mut f: Find, mut d: Document) {
+    if f.replaced == 0 { return }
+    f.replaced -= 1
+    let _ = d.key(.Char { ch: 'z' }, ui.Mods { cmd: true })
+    f.search(mut d, f.query.clone())
+}
+
+/// Puts `with` in place of `ranges`, which go from top to bottom.
+pub fn Document.replace(mut d: Document, ranges: Vec<(u64, u64)>, with: str) {
+    let before = snapshot(d)
+    let out = ""
+    let at: u64 = 0
+    for (from, to) in ranges {
+        out.push(d.text[at..from])
+        out.push(with)
+        at = to
+    }
+    out.push(d.text[at..])
+    if out == d.text { return }
+    d.text = move out
+    d.file.dirty = true
+    reparse(mut d)
+    place(mut d, ranges[0].0 + with.len())
+    record(mut d, move before, .None)
 }
 
 priv fn show(mut f: Find, mut d: Document) {

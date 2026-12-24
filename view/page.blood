@@ -13,9 +13,11 @@ pub fn scroll_id() -> ui.Id { ui.key("root").child("body").child("page").child("
 /// The column of blocks inside the scroll area.
 pub fn column_id() -> ui.Id { scroll_id().child("blocks") }
 
-/// Laid out only while the page of `file` is: blocks of two files share their
-/// ids, so a block alone does not tell.
-pub fn page_mark(file: u64) -> ui.Id { scroll_id().child("tail").index(file) }
+/// Laid out only while the page of `f` is, with the box it has open now: blocks
+/// of two files share their ids, so a block alone does not tell.
+pub fn page_mark(f: vellum.state.OpenFile) -> ui.Id { scroll_id().child("tail").index(page_number(f)) }
+
+priv fn page_number(f: vellum.state.OpenFile) -> u64 { f.id * 3 + if f.find is .Some(find) { if find.replacing { 2 } else { 1 } } else { 0 } }
 
 /// Block `ix`, edited or rendered: both forms share the id.
 pub fn block_id(ix: u64) -> ui.Id { column_id().index(ix) }
@@ -40,18 +42,17 @@ pub fn draw(app: vellum.state.App, mut v: ui.View<Msg>) {
             if side > 0.0 { draw_sidebar(app, side, mut v) }
             v.stack("page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
                 v.scroll("scroll", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy((page_w - width) / 2.0, 0.0) }) { mut v =>
-                    v.col("blocks", ui.Box { w: .Fixed(width), h: .Hug, pad: ui.Insets.xy(0.0, TOP_PAD) }) { mut v => draw_blocks(app, width, mut v) }
+                    v.col("blocks", ui.Box { w: .Fixed(width), h: .Hug, pad: ui.Insets { left: 0.0, top: TOP_PAD + find_room(app.file()), right: 0.0, bottom: TOP_PAD, specified: true } }) { mut v => draw_blocks(app, width, mut v) }
                     // The empty space under the text: clicking it starts a new line.
-                    v.col("tail", ui.Box { w: .Fill, h: .Fixed(v.vp().h * 0.6) }) { mut v => v.col_ix(app.file().id, ui.Box { w: .Fill, h: .Fill }) { mut v => v.spacer("pad", .Fill, .Fill) } }
+                    v.col("tail", ui.Box { w: .Fill, h: .Fixed(v.vp().h * 0.6) }) { mut v => v.col_ix(page_number(app.file()), ui.Box { w: .Fill, h: .Fill }) { mut v => v.spacer("pad", .Fill, .Fill) } }
                     v.on_input(|move ev| if ev.kind is .Down { .. } { .Send(Msg.FocusEnd) } else { .Pass })
                 }
-                if app.switcher is .Some(found) { draw_switcher(app, found, page_w, mut v) }
+                if app.switcher is .Some(found) { draw_switcher(app, found, page_w, mut v) } else if app.file().find is .Some(f) { draw_find(app, f, page_w, mut v) }
             }
         }
         if !app.config.problems.is_empty() { draw_problem(app, mut v) }
         if app.file().doc.file.conflict { draw_conflict(app.look, mut v) }
         if app.leaving is .Some(leaving) { draw_leaving(app, leaving, mut v) }
-        if app.file().find is .Some(f) { draw_find(app.look, f, mut v) }
         draw_footer(app, mut v)
     }
 }
@@ -86,6 +87,7 @@ priv fn command_msg(app: vellum.state.App, command: vellum.config.Command) -> Ms
         .ToggleSidebar => Msg.ToggleSidebar
         .SearchFiles => Msg.ToggleSwitcher
         .Find => Msg.FindOpen
+        .Replace => Msg.ReplaceOpen
         .ToggleTheme => Msg.ToggleTheme
         .ZoomIn => Msg.ZoomIn
         .ZoomOut => Msg.ZoomOut

@@ -1,0 +1,97 @@
+/// The box over the top of the page that every search has, and the one for
+/// finding and replacing in the file.
+namespace vellum.view
+
+priv const BOX_W: f32 = 540.0
+priv const BOX_TOP: f32 = 24.0
+priv const BOX_PAD: f32 = 6.0
+priv const BOX_LINE: f32 = 32.0
+priv const BOX_GAP: f32 = 3.0
+priv const HINT_H: f32 = 22.0
+priv const HINT_PT: f32 = 11.0
+
+priv fn box_width(page_w: f32) -> f32 { std.num.min(BOX_W, page_w - 24.0) }
+
+priv fn box_panel(width: f32, look: vellum.state.Look, mut v: ui.View<Msg>) -> ui.Box {
+    let light = look.light
+    let frame = v.style(ui.Style { overlay: true, bg: .Some(bg(light)), border_w: 1.0, border: .Some(hairline(light)), radius: 8.0, shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: if light { 0.12 } else { 0.4 } })
+    ui.Box { w: .Fixed(width), h: .Hug, gap: BOX_GAP, pad: ui.Insets.xy(BOX_PAD, BOX_PAD), style: frame }
+}
+
+priv fn box_field(value: str, look: vellum.state.Look, mut v: ui.View<Msg>) -> ui.FieldSpec {
+    let ink = if value.is_empty() { faint(look.light) } else { paper(look.light) }
+    let style = v.style(ui.Style { bg: .Some(code_bg(look.light)), radius: 5.0, color: .Some(ink), font: bar_font(look, vellum.layout.BODY_PT) })
+    ui.FieldSpec { h: .Fixed(BOX_LINE), style }
+}
+
+/// Where the search looks, and its keys when there is room for them.
+priv fn draw_hint(where: str, keys: str, width: f32, look: vellum.state.Look, mut v: ui.View<Msg>) {
+    v.row("hint", ui.Box { w: .Fill, h: .Fixed(HINT_H), align: .Center, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
+        let font = bar_font(look, HINT_PT)
+        let cells = cells_in(width - 2.0 * BOX_PAD - 24.0, font, mut v)
+        v.text("where", ui.tokens.fit(where, cells, .Middle), v.style(ui.Style { color: .Some(muted(look.light)), font }))
+        v.space()
+        if where.str_width() + keys.str_width() + 2 <= cells { v.text("keys", keys, v.style(ui.Style { color: .Some(faint(look.light)), font })) }
+    }
+}
+
+/// The box for finding in the file.
+pub fn find_box() -> ui.Id { ui.key("root").child("body").child("page").child("find").child("panel") }
+
+/// The field for what to look for, and the one for what replaces it.
+pub fn find_id() -> ui.Id { find_box().child("top").child("q") }
+pub fn replace_id() -> ui.Id { find_box().child("swap").child("r") }
+
+/// The field of the box that has the keyboard.
+pub fn find_field(f: vellum.document.Find) -> ui.Id { if f.replacing && f.in_with { replace_id() } else { find_id() } }
+
+/// The room the text leaves above it for the open box, so that the box covers
+/// nothing even at the top of the file.
+pub fn find_room(f: vellum.state.OpenFile) -> f32 {
+    let .Some(find) = f.find else { return 0.0 }
+    let lines: f32 = if find.replacing { 2.0 } else { 1.0 }
+    BOX_TOP + 2.0 * BOX_PAD + lines * (BOX_LINE + BOX_GAP) + HINT_H + 16.0 - TOP_PAD
+}
+
+priv fn draw_find(app: vellum.state.App, f: vellum.document.Find, page_w: f32, mut v: ui.View<Msg>) {
+    let width = box_width(page_w)
+    // Beside the box the page stays in reach.
+    v.col("find", ui.Box { w: .Hug, h: .Hug, style: v.style(ui.Style { overlay: true, blocks_input: false }), pad: top_left((page_w - width) / 2.0, BOX_TOP) }) { mut v =>
+        v.col("panel", box_panel(width, app.look, mut v)) { mut v =>
+            v.on_input(|move _ev| .Take)
+            let action = action_style(app.look, mut v)
+            v.row("top", ui.Box { w: .Fill, h: .Fixed(BOX_LINE), gap: 4.0, align: .Center }) { mut v =>
+                v.field("q", "Find in this file", f.query, box_field(f.query, app.look, mut v), |move text| Msg.FindQuery { text })
+                v.on_key(.Enter, ui.Mods {}, Msg.FindNext)
+                v.on_key(.Enter, ui.Mods { shift: true }, Msg.FindPrev)
+                box_keys(f, mut v)
+                v.text("count", f.label(), v.style(ui.Style { color: .Some(muted(app.look.light)), font: bar_font(app.look, STATUS_PT), pad: ui.Insets.xy(6.0, 0.0) }))
+                button("prev", "‹", Msg.FindPrev, action, mut v)
+                button("next", "›", Msg.FindNext, action, mut v)
+                button("done", "×", Msg.FindClose, action, mut v)
+            }
+            if f.replacing {
+                v.row("swap", ui.Box { w: .Fill, h: .Fixed(BOX_LINE), gap: 4.0, align: .Center }) { mut v =>
+                    v.field("r", "Replace with", f.with, box_field(f.with, app.look, mut v), |move text| Msg.ReplaceText { text })
+                    v.on_key(.Enter, ui.Mods {}, Msg.ReplaceOne)
+                    v.on_key(.Enter, ui.Mods { cmd: true }, Msg.ReplaceAll)
+                    box_keys(f, mut v)
+                    button("one", "Replace", Msg.ReplaceOne, action, mut v)
+                    button("all", "All", Msg.ReplaceAll, action, mut v)
+                }
+            }
+            let keys = if f.replacing { "Tab, then Enter replaces, Cmd+Enter all" } else { "Enter next, Shift+Enter previous" }
+            draw_hint("In ${app.file().name()}", keys, width, app.look, mut v)
+        }
+    }
+}
+
+/// Keys that both fields know.
+priv fn box_keys(f: vellum.document.Find, mut v: ui.View<Msg>) {
+    v.on_key(.Escape, ui.Mods {}, Msg.FindClose)
+    if f.replacing {
+        v.on_key(.Tab, ui.Mods {}, Msg.FindSwap)
+        v.on_key(.Tab, ui.Mods { shift: true }, Msg.FindSwap)
+    }
+    if f.replaced > 0 { v.on_key(.Char { ch: 'z' }, ui.Mods { cmd: true }, Msg.UndoReplace) }
+}

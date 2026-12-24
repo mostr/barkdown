@@ -132,7 +132,7 @@ test "the page never stays scrolled past a text that got shorter" {
 
 test "Cmd+F opens the bar, typing there searches, Enter steps, Escape returns" {
     let d = open("one\n\ntwo needle\n\nthree needle")
-    let count = ui.key("root").child("find").child("count")
+    let count = vellum.view.find_box().child("top").child("count")
     click_block(mut d, 0)
     hit(mut d, .Char { ch: 'f' }, CMD)
     say(mut d, "needle")
@@ -187,14 +187,14 @@ test "find leaves the page where it is until something matches" {
     click_block(mut d, 0)
     hit(mut d, .PageDown, PLAIN)
     hit(mut d, .PageDown, PLAIN)
-    let before = scrolled(d)
+    let before = rect(d, vellum.view.block_id(40)).y
     hit(mut d, .Char { ch: 'f' }, CMD)
     say(mut d, "zzz")
-    assert (scrolled(d) - before).abs() < 1.0
+    assert (rect(d, vellum.view.block_id(40)).y - before).abs() < 1.0
 }
 test "Cmd+F keeps an open search unless one line of text is selected" {
     let d = open("needle one\n\ntwo")
-    let count = ui.key("root").child("find").child("count")
+    let count = vellum.view.find_box().child("top").child("count")
     hit(mut d, .Char { ch: 'f' }, CMD)
     say(mut d, "needle")
     d.app.files[0].doc.select(3, 14)

@@ -48,6 +48,14 @@ pub enum Msg {
     FindNext
     FindPrev
     FindClose
+    /// The find box with its second line, for replacing.
+    ReplaceOpen
+    ReplaceText { text: str }
+    ReplaceOne
+    ReplaceAll
+    UndoReplace
+    /// Tab: from one field of the box to the other.
+    FindSwap
     /// Cmd+click on a link.
     FollowLink { target: str }
     /// The link under the pointer changed ("" for none).

@@ -143,7 +143,7 @@ test "every file keeps its place on the page, and typing goes on at its caret" {
 }
 test "every file keeps its own search" {
     provide { std.sys.MemFs } {
-        let count = ui.key("root").child("find").child("count")
+        let count = vellum.view.find_box().child("top").child("count")
         let d = with_files(["a.md", "b.md"])?
         hit(mut d, .Char { ch: 'f' }, CMD)
         say(mut d, "line 7")

@@ -15,6 +15,8 @@ pub struct OpenFile {
     pub scroll: Scroll = Scroll {}
     /// Where the page was scrolled to when another file took its place.
     pub offset: f32 = 0.0
+    /// How much of that is room for the find box above the text.
+    pub inset: f32 = 0.0
     pub pictures: Vec<vellum.pictures.Picture> = []
     /// A press is held: moves extend the selection, plain hover does not.
     pub dragging: bool = false

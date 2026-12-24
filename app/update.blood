@@ -5,6 +5,8 @@ priv const ZOOM_STEP: f32 = 0.15
 
 pub fn on(mut app: vellum.state.App, move msg: vellum.view.Msg, mut cmds: ui.Cmds<vellum.view.Msg>) {
     if !is_for_window(msg) {
+        // One box at a time.
+        if msg is .FindOpen | .ReplaceOpen { app.switcher = .None }
         if on_file(mut app.files[app.active], move msg, mut cmds) is .Some(work) { app.queue(move work) }
         return
     }
@@ -62,7 +64,7 @@ priv fn is_for_window(msg: vellum.view.Msg) -> bool {
 /// What a message about the page does to the file on it. Answers work for the
 /// loop, if there is any.
 priv fn on_file(mut f: vellum.state.OpenFile, move msg: vellum.view.Msg, mut cmds: ui.Cmds<vellum.view.Msg>) -> Option<vellum.state.Work> {
-    if msg is .FindOpen | .FindQuery { .. } | .FindNext | .FindPrev | .FindClose {
+    if msg is .FindOpen | .FindQuery { .. } | .FindNext | .FindPrev | .FindClose | .ReplaceOpen | .ReplaceText { .. } | .ReplaceOne | .ReplaceAll | .UndoReplace | .FindSwap {
         on_find(mut f, move msg, mut cmds)
         return .None
     }
@@ -131,31 +133,58 @@ priv fn on_file(mut f: vellum.state.OpenFile, move msg: vellum.view.Msg, mut cmd
     work
 }
 
-/// The find field keeps the keyboard while matches are walked through.
+/// The box keeps the keyboard while matches are walked through or replaced.
 priv fn on_find(mut f: vellum.state.OpenFile, move msg: vellum.view.Msg, mut cmds: ui.Cmds<vellum.view.Msg>) {
-    if msg is .FindOpen {
-        if f.find is .None || f.doc.has_selected_line() {
-            let find = vellum.document.Find.open(mut f.doc)
-            f.scroll.to_caret = find.has_match()
-            f.find = .Some(move find)
-        }
-        f.scroll.focus_turns = 0
-        f.in_find = true
-        cmds.focus(vellum.view.find_id())
-        return
-    }
+    if msg is .FindOpen | .ReplaceOpen { return open_find(mut f, msg is .ReplaceOpen, mut cmds) }
     let .Some(find) = std.mem.replace(mut f.find, .None) else { return }
     match move msg {
         .FindQuery { text } => {
             f.in_find = true
+            find.in_with = false
             find.search(mut f.doc, text)
         }
         .FindNext => find.step(mut f.doc, true)
         .FindPrev => find.step(mut f.doc, false)
+        .ReplaceText { text } => {
+            f.in_find = true
+            find.in_with = true
+            find.with = move text
+            // Undo is about this field again.
+            find.replaced = 0
+        }
+        .ReplaceOne => find.replace(mut f.doc)
+        .ReplaceAll => find.replace_all(mut f.doc)
+        .UndoReplace => find.undo(mut f.doc)
+        .FindSwap => {
+            find.in_with = find.replacing && !find.in_with
+            f.find = .Some(move find)
+            return focus_find(mut f, mut cmds)
+        }
         _ => return focus_doc(mut f, mut cmds)
     }
     f.scroll.to_caret = find.has_match()
     f.find = .Some(move find)
+}
+
+/// An open search goes on, unless other text was selected meanwhile.
+priv fn open_find(mut f: vellum.state.OpenFile, replacing: bool, mut cmds: ui.Cmds<vellum.view.Msg>) {
+    let old = std.mem.replace(mut f.find, .None)
+    let with = if old is .Some(o) { o.with.clone() } else { "" }
+    let goes_on = if old is .Some(o) { o.is_showing(f.doc) || !f.doc.has_selected_line() } else { false }
+    let find = if goes_on { old ?? vellum.document.Find {} } else { vellum.document.Find.open(mut f.doc) }
+    find.with = with
+    find.replacing = replacing
+    // With something to look for already, what is missing is its replacement.
+    find.in_with = replacing && !find.query.is_empty()
+    f.scroll.to_caret = find.has_match()
+    f.find = .Some(move find)
+    focus_find(mut f, mut cmds)
+}
+
+priv fn focus_find(mut f: vellum.state.OpenFile, mut cmds: ui.Cmds<vellum.view.Msg>) {
+    f.scroll.focus_turns = 0
+    f.in_find = true
+    if f.find is .Some(find) { cmds.focus(vellum.view.find_field(find)) }
 }
 
 priv fn step_block(mut f: vellum.state.OpenFile, down: bool, mut cmds: ui.Cmds<vellum.view.Msg>) {
