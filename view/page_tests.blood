@@ -130,3 +130,40 @@ test "emoji are drawn in colour, whole, rendered and while editing" {
     }
     assert emoji_in(open("1 # * © ™ → ✓ ❤ 日本 ż é ☺︎")) == ""
 }
+test "a quote is indented, uses the column to its right edge, and nests by the same step" {
+    let d = open("above\n\n> outer\n>\n> > inner\n>\n> - item\n\nbelow")
+    let left = word_rect(d, "above").x
+    let step = word_rect(d, "outer").x - left
+    assert step >= 12.0 && step <= 28.0
+    assert (word_rect(d, "inner").x - left - 2.0 * step).abs() < 1.0
+    let q = open("> ${"i ".repeat(400)}")
+    let column = rect(q, vellum.view.column_id())
+    let right: f32 = 0.0
+    for i in 0..q.w.slab.v.decl.id.len() { if text_at(q, i) == "i" { right = std.num.max(right, rect(q, q.w.slab.v.decl.id[i]).x + 8.0) } }
+    assert column.x + column.w - right < 12.0
+}
+test "a bar runs down the left of a quote, along its text and no further" {
+    let d = open("> outer\n>\n> > inner\n>\n> last\n\nbelow")
+    let quote = vellum.view.block_id(0).child("q")
+    let nested = quote.child("in").index(1).child("q")
+    for (bar, first, last) in [(quote.child("bar"), "outer", "last"), (nested.child("bar"), "inner", "inner")] {
+        let (line, top, end) = (rect(d, bar), word_rect(d, first), word_rect(d, last))
+        assert line.w >= 2.0 && line.x + line.w + 6.0 <= top.x
+        assert (line.y - top.y).abs() < 6.0 && (line.y + line.h - end.y - end.h).abs() < 6.0
+    }
+}
+test "what follows a quote is as far away as after a paragraph, inside it and below" {
+    let p = open("one\n\ntwo")
+    let usual = word_rect(p, "two").y - word_rect(p, "one").y
+    let q = open("> one\n\ntwo")
+    assert (word_rect(q, "two").y - word_rect(q, "one").y - usual).abs() < 1.0
+    let n = open("> > one\n>\n> two\n>\n> - three")
+    let inside = word_rect(n, "two").y - word_rect(n, "one").y
+    assert (inside - (word_rect(n, "three").y - word_rect(n, "two").y)).abs() < 3.0
+}
+test "entering a quote does not move the blocks below" {
+    let d = open("> one two\n\n# three")
+    let before = rect(d, vellum.view.block_id(1)).y
+    click_block(mut d, 0)
+    assert d.app.file().doc.focus() == .Some(0) && (rect(d, vellum.view.block_id(1)).y - before).abs() < 0.5
+}

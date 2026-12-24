@@ -38,6 +38,15 @@ priv fn link(light: bool) -> ui.Color {
     if light { ui.Color.srgb(62, 99, 155, 1.0) } else { ui.Color.srgb(120, 152, 200, 1.0) }
 }
 
+/// Text in quotes: a step back from the rest, still easy to read.
+priv fn quoted(light: bool) -> ui.Color {
+    if light { ui.Color.srgb(92, 92, 92, 1.0) } else { ui.Color.srgb(166, 166, 163, 1.0) }
+}
+
+priv fn quote_bar(light: bool) -> ui.Color {
+    if light { ui.Color.srgb(204, 204, 198, 1.0) } else { ui.Color.srgb(74, 74, 78, 1.0) }
+}
+
 priv fn sel(light: bool) -> ui.Color {
     if light { ui.Color.srgb(222, 222, 216, 1.0) } else { ui.Color.srgb(54, 54, 58, 1.0) }
 }
@@ -79,7 +88,7 @@ priv fn bar_font(look: vellum.state.Look, size: f32) -> ui.Font { font_for(vellu
 
 /// Ink of one inline style; `quiet` text (quotes) is dimmed.
 priv fn ink_for(style: vellum.blocks.RunStyle, quiet: bool, look: vellum.state.Look) -> ui.Color {
-    if style.link { link(look.light) } else if quiet { muted(look.light) } else { paper(look.light) }
+    if style.link { link(look.light) } else if quiet { quoted(look.light) } else { paper(look.light) }
 }
 
 /// Column width in a window `window_w` points wide, never wider than the window

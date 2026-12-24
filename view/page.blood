@@ -129,9 +129,10 @@ priv fn draw_rendered(app: vellum.state.App, ix: u64, width: f32, mut v: ui.View
 priv fn draw_edited(app: vellum.state.App, e: vellum.editor.Editor, width: f32, mut v: ui.View<Msg>) {
     let last = e.last_block()
     let para = !e.is_gap() && last < app.file().doc.blocks.len() && app.file().doc.blocks[last].node is .Para { .. }
-    // Keep the space a rendered paragraph ends with, so entering one does not
+    // Keep the space a rendered paragraph or quote ends with, so entering one does not
     // pull up everything below it.
-    let area = ui.Box { w: .Fill, pad: bottom_pad(BLOCK_GAP + if para { PARA_GAP } else { 0.0 }) }
+    let spaced = para || !e.is_gap() && last < app.file().doc.blocks.len() && app.file().doc.blocks[last].node is .Quote { .. }
+    let area = ui.Box { w: .Fill, pad: bottom_pad(BLOCK_GAP + if spaced { PARA_GAP } else { 0.0 }) }
     let layout = lay_out(e, app.look, width, mut v)
     if e.is_gap() {
         v.col("gap", area) { mut v => paint_editor(e, layout, app.look, width, mut v) }

@@ -4,8 +4,9 @@ namespace vellum.view
 
 priv const CODE_PAD_X: f32 = 10.0
 priv const CODE_PAD_Y: f32 = 8.0
-priv const QUOTE_PAD_X: f32 = 14.0
-priv const QUOTE_PAD_Y: f32 = 2.0
+/// The bar beside a quote, and how far its text sits from the bar's left.
+priv const QUOTE_BAR: f32 = 3.0
+priv const QUOTE_INDENT: f32 = 20.0
 /// Space between a list marker and its text.
 priv const LIST_GAP: f32 = 8.0
 priv const TASK_W: f32 = 17.0
@@ -49,11 +50,16 @@ fn Pen.render(mut p: Pen, node: vellum.blocks.Node, at: Spot, mut v: ui.View<Msg
             2.0 * RULE_GAP + 1.0
         }
         .Quote { children } => {
-            let bar = v.style(ui.Style { pad: ui.Insets.xy(QUOTE_PAD_X, QUOTE_PAD_Y), border_w: 1.5, border: .Some(hairline(p.app.look.light)) })
-            let inner = Spot { x: at.x + QUOTE_PAD_X, y: at.y + QUOTE_PAD_Y, width: at.width - 2.0 * QUOTE_PAD_X, quiet: true }
+            let inner = Spot { x: at.x + QUOTE_INDENT, width: at.width - QUOTE_INDENT, quiet: true, ..at }
             let h: f32 = 0.0
-            v.col("q", ui.Box { w: .Fixed(at.width), style: bar }) { mut v => h = p.render_all(children, inner, mut v) }
-            h + 2.0 * QUOTE_PAD_Y
+            v.stack("q", ui.Box { w: .Fixed(at.width), h: .Hug }) { mut v =>
+                v.col("in", ui.Box { w: .Fill, pad: top_left(QUOTE_INDENT, 0.0) }) { mut v => h = p.render_quoted(children, inner, mut v) }
+                v.rect("bar", ui.Box { w: .Fixed(QUOTE_BAR), h: .Fixed(h), style: v.style(ui.Style { bg: .Some(quote_bar(p.app.look.light)), radius: QUOTE_BAR / 2.0 }) })
+            }
+            // Below the bar, not beside it. Inside a quote the outer one spaces.
+            if at.quiet { return h }
+            v.spacer("sp", .Fill, .Fixed(PARA_GAP))
+            h + PARA_GAP
         }
         .List { ordered, start, items, tight } => {
             let marks = [if ordered { "${start + i}." } else { "•" } for i in 0..items.len()]
@@ -69,6 +75,22 @@ priv fn Pen.render_all(mut p: Pen, nodes: Vec<vellum.blocks.Node>, at: Spot, mut
     for i in 0..nodes.len() {
         // Its own group: two paragraphs side by side must not share ids.
         v.col_ix(i, ui.Box { w: .Fill }) { mut v => y += p.render(nodes[i], Spot { y, ..at }, mut v) }
+    }
+    y - at.y
+}
+
+/// The blocks of a quote: evenly spaced, and nothing after the last one, so the
+/// bar ends with the text.
+priv fn Pen.render_quoted(mut p: Pen, nodes: Vec<vellum.blocks.Node>, at: Spot, mut v: ui.View<Msg>) -> f32 {
+    let y = at.y
+    for i in 0..nodes.len() {
+        v.col_ix(i, ui.Box { w: .Fill }) { mut v =>
+            y += if nodes[i] is .Para { runs, .. } { p.render_runs(runs, vellum.layout.text_size(0, p.app.look.scale), Spot { y, ..at }, mut v) } else { p.render(nodes[i], Spot { y, ..at }, mut v) }
+            if i + 1 < nodes.len() {
+                v.spacer("after", .Fill, .Fixed(PARA_GAP))
+                y += PARA_GAP
+            }
+        }
     }
     y - at.y
 }
