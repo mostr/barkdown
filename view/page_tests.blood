@@ -212,3 +212,38 @@ test "an empty quote still shows its bar after the caret has left" {
     let d = open("> \n\nbelow")
     assert rect(d, vellum.view.block_id(0).child("q").child("bar")).h > 10.0
 }
+
+/// Where the round list dots are on screen, top to bottom.
+fn dots(d: Desk) -> Vec<ui.Rect> {
+    let decl = d.w.slab.v.decl
+    let found: Vec<ui.Rect> = []
+    for p in decl.paints {
+        if p.mark.radius <= 0.0 { continue }
+        let box = rect(d, decl.id[p.node.to_u64()])
+        found.push(p.mark.at.offset(box.x, box.y))
+    }
+    found
+}
+test "a list bullet is a round dot, big enough to see, between the margin and its text" {
+    let d = open("- one\n- two\n  - deep\n\n1. first\n\n- [ ] task")
+    let all = dots(d)
+    assert all.len() == 3
+    for (k, word) in [(0u64, "one"), (1, "two"), (2, "deep")] {
+        let (dot, text) = (all[k], word_rect(d, word))
+        assert dot.w >= 4.5 && dot.w <= 6.0 && dot.w == dot.h
+        assert dot.x >= rect(d, vellum.view.column_id()).x && dot.x + dot.w + 4.0 <= text.x
+        assert (dot.y + dot.h / 2.0 - text.y - text.h / 2.0).abs() < 2.0
+    }
+    assert all[2].x > all[1].x
+}
+test "a bullet keeps its size and place when its list is edited, and grows with the text" {
+    let d = open("- one\n- two")
+    let shown = dots(d)
+    click_word(mut d, "one")
+    let edited = dots(d)
+    assert shown.len() == 2 && edited.len() == 2
+    assert edited[0].w == shown[0].w && (edited[0].x - shown[0].x).abs() < 1.0 && (edited[0].y - shown[0].y).abs() < 1.5
+    let app = vellum.state.App.new(vellum.document.Document.new("- one"))
+    app.look.scale = 1.5
+    assert (dots(open_in(move app, 900.0, 600.0))[0].w - 1.5 * shown[0].w).abs() < 0.1
+}

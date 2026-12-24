@@ -6,6 +6,13 @@ priv const CODE_PAD_X: f32 = 10.0
 priv const CODE_PAD_Y: f32 = 8.0
 /// The bar beside a quote.
 priv const QUOTE_BAR: f32 = 3.0
+/// Stands for a bullet among the marks of a list, and gives it its room.
+priv const BULLET: str = "•"
+/// How wide a list bullet is.
+priv const DOT: f32 = 5.0
+/// The middle of lowercase letters, from the top of a rendered line: its text
+/// stands at the top of the row, not in the middle as in the editor.
+priv const LETTER_MID: f32 = 9.5
 /// Space between a list marker and its text.
 priv const LIST_GAP: f32 = 8.0
 priv const TASK_W: f32 = 17.0
@@ -63,7 +70,7 @@ fn Pen.render(mut p: Pen, node: vellum.blocks.Node, at: Spot, mut v: ui.View<Msg
             h + PARA_GAP
         }
         .List { ordered, start, items, tight } => {
-            let marks = [if ordered { "${start + i}." } else { "•" } for i in 0..items.len()]
+            let marks = [if ordered { "${start + i}." } else { BULLET.clone() } for i in 0..items.len()]
             p.render_list(items, marks, if tight { 1.0 } else { 3.0 }, at, mut v)
         }
         .Table { rows, aligns } => p.render_table(rows, aligns, at, mut v)
@@ -82,6 +89,13 @@ priv fn Pen.render_all(mut p: Pen, nodes: Vec<vellum.blocks.Node>, at: Spot, mut
 
 priv fn draw_bar(h: f32, light: bool, mut v: ui.View<Msg>) {
     v.rect("bar", ui.Box { w: .Fixed(QUOTE_BAR), h: .Fixed(h), style: v.style(ui.Style { bg: .Some(quote_bar(light)), radius: QUOTE_BAR / 2.0 }) })
+}
+
+/// A list bullet around the point `x`, `y`. Drawn, because the font's own is tiny.
+priv fn draw_dot(x: f32, y: f32, look: vellum.state.Look, mut v: ui.View<Msg>) {
+    let side = DOT * look.scale
+    let at = ui.Rect.new(x - side / 2.0, y - side / 2.0, side, side)
+    let _ = v.paint_rect(ui.PaintRect { at, fill: muted(look.light), radius: side / 2.0 })
 }
 
 /// The blocks of a quote: evenly spaced, and nothing after the last one, so the
@@ -113,7 +127,9 @@ priv fn Pen.render_list(mut p: Pen, items: Vec<vellum.blocks.Item>, marks: Vec<s
         let h = line_h
         v.row_ix(i, ui.Box { w: .Fixed(at.width), align: .Start, pad: ui.Insets.xy(0.0, pad) }) { mut v =>
             v.row("k", ui.Box { w: .Fixed(indent), h: .Fixed(line_h), align: if items[i].task is .None { .Start } else { .Center } }) { mut v =>
-                if items[i].task is .None {
+                if items[i].task is .None && marks[i] == BULLET {
+                    draw_dot(v.measure_text(BULLET, font) / 2.0, LETTER_MID * look.scale, look, mut v)
+                } else if items[i].task is .None {
                     v.text("m", marks[i], v.style(ui.Style { color: .Some(muted(look.light)), font }))
                 } else {
                     p.render_task_box(items[i].task is .Checked, mut v)

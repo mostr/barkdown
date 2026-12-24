@@ -79,15 +79,18 @@ priv fn paint_row(r: vellum.layout.SourceRow, in_code: bool, look: vellum.state.
         x += p.w
         // Emoji are nodes, not paint: see `place_emoji`.
         if p.w <= 0.0 || p.is_space || p.ink is .Emoji | .Quote { continue }
+        if p.ink is .Bullet {
+            // Lowercase letters sit a little below the middle of their line.
+            draw_dot(at.x + at.w / 2.0, at.y + (at.h + look.scale) / 2.0, look, mut v)
+            continue
+        }
         let marked = p.ink is .Text
         if p.style.code && marked && !in_code { fill(ui.Rect.new(at.x, at.y + 2.0, at.w, at.h - 4.0), code_bg(look.light), mut v) }
         let color = match p.ink {
             .Mark => faint(look.light)
-            .Bullet => muted(look.light)
-            .Text | .Emoji | .Quote => ink_for(p.style, r.quotes > 0, look)
+            .Text | .Emoji | .Quote | .Bullet => ink_for(p.style, r.quotes > 0, look)
         }
-        let shown = if p.ink is .Bullet { "•" } else { p.text }
-        let _ = v.paint_text(shown, ui.PaintText { at, color, font: font_for(p.style, look.plex, r.size) })
+        let _ = v.paint_text(p.text, ui.PaintText { at, color, font: font_for(p.style, look.plex, r.size) })
         if p.style.strike && marked { fill(ui.Rect.new(at.x, at.y + at.h / 2.0, at.w, 1.0), paper(look.light), mut v) }
     }
 }
