@@ -24,7 +24,8 @@ test "lines and paragraphs have air, and the space grows with the text" {
     let size = vellum.layout.text_size(0, 1.0)
     assert vellum.layout.line_height(size, 1.0) >= 1.6 * size
     let step = word_rect(d, "two").y - word_rect(d, "one").y
-    assert step >= 2.6 * size
+    // A whole empty line between paragraphs.
+    assert (step - 2.0 * vellum.layout.line_height(size, 1.0)).abs() < 0.6
     let app = vellum.state.App.new(vellum.document.Document.new("one\n\ntwo"))
     app.look.scale = 2.0
     let big = open_in(move app, 800.0, 600.0)

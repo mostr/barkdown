@@ -223,7 +223,8 @@ test "the blank line after a block draws one row, however many the file has" {
     let before = rect(d, vellum.view.block_id(1)).y
     hit(mut d, .Enter, PLAIN)
     let grown = rect(d, vellum.view.block_id(1)).y - before
-    assert grown > 0.0 && grown < 50.0
+    // The row and the space under it.
+    assert (grown - vellum.layout.LINE_H - vellum.layout.SPACE).abs() < 0.6
 }
 test "the footer counts words and flips the light" {
     let d = open("one two\n\n- three")
