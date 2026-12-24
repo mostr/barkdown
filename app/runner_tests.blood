@@ -3,8 +3,8 @@
 namespace vellum.tests
 
 /// Posts one event to the window and runs the turn that handles it.
-fn post(mut r: ui.app.Runner<ui.app.Main, vellum.view.Msg>, mut app: vellum.state.App, kind: u32, a: i32, b: i32) needs { ui.WindowHost } {
-    let _ = r.with_window(ui.app.MAIN) { mut sh => { let _ = sh.post_event(kind, 0u32, a, b) } }
+fn post(mut r: ui.app.Runner<ui.app.Main, vellum.view.Msg>, mut app: vellum.state.App, kind: u32, a: i32, b: i32, mods: u32 = 0) needs { ui.WindowHost } {
+    let _ = r.with_window(ui.app.MAIN) { mut sh => { let _ = sh.post_event(kind, mods, a, b) } }
     let t = vellum.app.Turn {}
     let _ = vellum.app.pump(mut r, mut app, mut t)
 }
@@ -23,5 +23,38 @@ test "a click and keys reach the document through the window runner" {
         post(mut r, mut app, ui.engine.EV_KEY, 63275, 0)
         post(mut r, mut app, ui.engine.EV_KEY, 13, 0)
         assert app.files[0].doc.text == "- first\n- "
+    }
+}
+
+test "the window's close button asks about unsaved text and the window stays" {
+    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let r = ui.app.Runner.open_headless<ui.app.Main, vellum.view.Msg>()
+        defer r.close()
+        let app = vellum.state.App.new(vellum.document.Document.new("one"))
+        vellum.app.show_window(mut r, app)
+        let t = vellum.app.Turn {}
+        let _ = vellum.app.pump(mut r, mut app, mut t)
+        app.add(vellum.document.Document.new("two"))
+        app.files[0].doc.file.dirty = true
+        post(mut r, mut app, ui.engine.EV_QUIT, 0, 0)
+        for job in move std.mem.take(mut app.work) { vellum.app.perform(mut app, job) }
+        assert r.is_open(ui.app.MAIN) && !r.should_exit() && !app.quit && app.leaving is .Some(_)
+    }
+}
+test "Ctrl+Tab as the system sends it switches files" {
+    provide { ui.WindowHost } {
+        let r = ui.app.Runner.open_headless<ui.app.Main, vellum.view.Msg>()
+        defer r.close()
+        let app = vellum.state.App.new(vellum.document.Document.new("one"))
+        app.files[0].doc.file.dirty = true
+        app.add(vellum.document.Document.new("two"))
+        vellum.app.show_window(mut r, app)
+        let t = vellum.app.Turn {}
+        let _ = vellum.app.pump(mut r, mut app, mut t)
+        // Control is bit 3, Shift bit 1.
+        post(mut r, mut app, ui.engine.EV_KEY, 9, 0, 8)
+        assert app.file().doc.text == "one"
+        post(mut r, mut app, ui.engine.EV_KEY, 9, 0, 10)
+        assert app.file().doc.text == "two"
     }
 }

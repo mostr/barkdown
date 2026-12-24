@@ -87,23 +87,14 @@ test "zoom steps, resets and stops at its ends" {
     hit(mut d, .Char { ch: '0' }, CMD)
     assert text_of(d, zoom) == "100%"
 }
-test "opening and starting anew wait until unsaved text is safe" {
-    let d = open("x")
-    click_block(mut d, 0)
-    say(mut d, "draft ")
-    hit(mut d, .Char { ch: 'o' }, CMD)
-    hit(mut d, .Char { ch: 'n' }, CMD)
-    assert d.app.work.is_empty() && d.app.files[0].doc.text == "draft x"
-    assert d.app.status.contains("Unsaved")
-}
 test "auto-save only writes documents that have a file" {
     let d = open("x")
     let cmds = ui.Cmds.new<vellum.view.Msg>()
     d.app.files[0].doc.file.dirty = true
-    vellum.app.on(mut d.app, .AutoSave, mut cmds)
+    vellum.app.on(mut d.app, .AutoSave { file: 0 }, mut cmds)
     assert d.app.work.is_empty()
     d.app.files[0].doc.file.path = .Some("/a.md")
-    vellum.app.on(mut d.app, .AutoSave, mut cmds)
+    vellum.app.on(mut d.app, .AutoSave { file: 0 }, mut cmds)
     assert d.app.work == [vellum.state.Job { file: 0, work: .Save }]
 }
 
@@ -259,26 +250,26 @@ test "another document starts at its top, without the old one's undo" {
         click_block(mut d, 0)
         say(mut d, "x")
         hit(mut d, .Down, CMD)
-        vellum.app.open(mut d.app, "/d/b.md")
+        vellum.app.open_all(mut d.app, ["/d/b.md"])
         settle(mut d)
         assert scrolled(d) == 0.0
-        undo(mut d.app.files[0].doc)
-        assert d.app.files[0].doc.text == "short"
+        undo(mut d.app.files[d.app.active].doc)
+        assert d.app.file().doc.text == "short"
         hit(mut d, .Char { ch: 'n' }, CMD)
-        undo(mut d.app.files[0].doc)
-        assert d.app.files[0].doc.text == "" && d.app.files[0].doc.file.path is .None
+        undo(mut d.app.files[d.app.active].doc)
+        assert d.app.file().doc.text == "" && d.app.file().doc.file.path is .None
     }
 }
 test "typing goes on after another program shortened the file" {
     provide { std.sys.MemFs } {
         write("/d/a.md", lines(80))?
         let d = open("")
-        vellum.app.open(mut d.app, "/d/a.md")
+        vellum.app.open_all(mut d.app, ["/d/a.md"])
         settle(mut d)
         click_block(mut d, 5)
         hit(mut d, .PageDown, PLAIN)
         write("/d/a.md", "short\n\ntwo")?
-        assert vellum.app.check_file(mut d.app)
+        assert vellum.app.check_files(mut d.app)
         settle(mut d)
         assert is_visible(d, 0)
         say(mut d, "!")

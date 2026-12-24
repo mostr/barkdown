@@ -13,6 +13,7 @@ fn open_in(move app: vellum.state.App, w: f32, h: f32) -> Desk {
 }
 
 fn redraw(mut d: Desk) {
+    vellum.app.turn_page(mut d.w, mut d.app)
     d.w.invalidate()
     let _ = d.w.step_with(d.app, mut d.sh, ui.OutlineText {}, vellum.view.draw)
 }
@@ -26,7 +27,7 @@ fn send(mut d: Desk, move input: ui.Input) {
 fn settle(mut d: Desk) {
     redraw(mut d)
     for _ in 0..4 {
-        if !d.app.files[0].scroll.is_pending() { return }
+        if !d.app.is_scroll_pending() { return }
         vellum.app.after_input(mut d.w, mut d.app)
         redraw(mut d)
     }

@@ -1,0 +1,112 @@
+// The sidebar, the tabs and the bars about files, as they are drawn.
+namespace vellum.tests
+
+/// A window `w` wide with files at `paths` open, without touching a disk.
+fn listing(paths: Vec<str>, w: f32, config: str) -> Desk {
+    let app = vellum.state.App.new(vellum.document.Document.new("text"))
+    app.home = "/Users/me"
+    app.configure(vellum.config.parse(config))
+    for i in 0..paths.len() {
+        if i > 0 { app.add(vellum.document.Document.new("text ${i}")) }
+        app.files[i].doc.file.path = .Some(paths[i].clone())
+    }
+    app.switch_to(0)
+    open_in(move app, w, 600.0)
+}
+fn body(d: Desk) -> ui.Rect { rect(d, vellum.view.sidebar_id()) }
+
+test "one file needs no list, a second one brings the sidebar" {
+    assert !is_drawn(listing(["/a.md"], 900.0, ""), vellum.view.sidebar_id())
+    let d = listing(["/a.md", "/b.md"], 900.0, "")
+    assert sidebar(d) == "a.md | b.md"
+    // The text column is centered in what the sidebar leaves.
+    let side = body(d)
+    let column = rect(d, vellum.view.column_id())
+    assert side.w > 100.0 && side.w < 300.0
+    assert ((column.x - side.w) - (900.0 - column.x - column.w)).abs() < 2.0
+}
+test "the footer button and the shortcut hide and show the sidebar" {
+    let d = listing(["/a.md", "/b.md"], 900.0, "")
+    let button = ui.key("root").child("footer").child("files")
+    assert text_of(d, button) == "2 files"
+    click(mut d, button)
+    assert sidebar(d) == ""
+    hit(mut d, .Char { ch: '\\' }, CMD)
+    assert sidebar(d) == "a.md | b.md"
+    // Also with a single file, and from the config.
+    let one = listing(["/a.md"], 900.0, "")
+    click(mut one, button)
+    assert sidebar(one) == "a.md"
+    assert sidebar(listing(["/a.md", "/b.md"], 900.0, "sidebar = off")) == ""
+    assert sidebar(listing(["/a.md"], 900.0, "sidebar = on")) == "a.md"
+}
+test "files with the same name show the folder that tells them apart" {
+    let d = listing(["/w/one/notes/a.md", "/w/two/notes/a.md", "/w/b.md"], 900.0, "")
+    assert sidebar(d) == "a.md (one/notes) | a.md (two/notes) | b.md"
+    let e = listing(["/x/a.md", "/a.md", "/y/x/a.md"], 900.0, "")
+    assert sidebar(e) == "a.md (/x) | a.md (/) | a.md (y/x)"
+}
+test "names of any length stay inside the sidebar, at any window width" {
+    let long = "/d/${"a-very-long-name-".repeat(12)}.md"
+    for w in [380.0f32, 820.0, 2400.0] {
+        let d = listing([long.clone(), "/e/${"ż".repeat(90)}.md", "/d/日本語の長い名前".repeat(6)], w, "sidebar = on\ntabs = on")
+        let side = body(d)
+        assert side.w > 90.0 && side.w < w / 2.0
+        for f in d.app.files {
+            let row = vellum.view.row_id(f.id)
+            let name = rect(d, row.child("words").child("name"))
+            assert name.w > 0.0 && name.x + name.w <= side.x + side.w
+            let close = rect(d, row.child("close"))
+            assert close.x >= name.x + name.w - 0.5 && close.x + close.w <= side.x + side.w
+            let tab = rect(d, vellum.view.tab_id(f.id))
+            assert tab.x + tab.w <= w + 0.5
+        }
+        assert rect(d, vellum.view.column_id()).x >= side.w
+    }
+}
+test "tabs along the top come from the config, name the files and switch" {
+    let d = listing(["/a.md", "/b.md"], 900.0, "")
+    assert !is_drawn(d, vellum.view.tab_id(d.app.files[0].id))
+    let t = listing(["/a.md", "/b.md"], 900.0, "tabs = on\nsidebar = off")
+    let second = vellum.view.tab_id(t.app.files[1].id)
+    assert text_of(t, second.child("name")) == "b.md" && !is_drawn(t, vellum.view.sidebar_id())
+    click(mut t, second)
+    assert title(t) == "b.md"
+    next(mut t)
+    assert title(t) == "a.md"
+    t.app.files[1].doc.file.dirty = true
+    redraw(mut t)
+    assert text_of(t, second.child("mark")) == "●"
+}
+test "with many files the active one is in sight, in the sidebar and in the tabs" {
+    let d = listing(["/d/file ${i}.md" for i in 0..60u64], 820.0, "tabs = on")
+    let side = body(d)
+    for (k, step) in [(59u64, false), (58, false), (59, true), (0, true)] {
+        if step { next(mut d) } else { previous(mut d) }
+        let id = d.app.files[k].id
+        assert title(d) == "file ${k}.md"
+        let row = rect(d, vellum.view.row_id(id))
+        assert row.h > 0.0 && row.y >= side.y - 0.5 && row.y + row.h <= side.y + side.h + 0.5
+        let tab = rect(d, vellum.view.tab_id(id))
+        assert tab.w >= 60.0 && tab.x >= 0.0 && tab.x + tab.w <= 820.0
+    }
+}
+test "shortcuts from the config work and the old ones no longer do" {
+    let d = listing(["/a.md", "/b.md"], 900.0, "next_file = cmd+shift+]\nclose_file = none")
+    click_block(mut d, 0)
+    next(mut d)
+    assert title(d) == "a.md"
+    hit(mut d, .Char { ch: ']' }, CMD_SHIFT)
+    assert title(d) == "b.md"
+    hit(mut d, .Char { ch: 'w' }, CMD)
+    assert d.app.work.is_empty()
+}
+test "what is wrong in the config is shown until dismissed" {
+    let bar = ui.key("root").child("problem")
+    let d = listing(["/a.md"], 900.0, "tabz = on\nwhat")
+    assert text_of(d, bar.child("what")).contains("line 1")
+    click(mut d, bar.child("ok"))
+    assert text_of(d, bar.child("what")).contains("line 2")
+    click(mut d, bar.child("ok"))
+    assert !is_drawn(d, bar)
+}

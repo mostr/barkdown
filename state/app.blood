@@ -1,4 +1,4 @@
-/// Everything the window shows: the document plus what surrounds it.
+/// Everything the window shows: the open files plus what surrounds them.
 namespace vellum.state
 
 pub struct App {
@@ -17,6 +17,18 @@ pub struct App {
     pub hover: str = ""
     /// The user's home folder, shown as `~`.
     pub home: str = ""
+    pub config: vellum.config.Config = vellum.config.Config {}
+    /// The user's own choice about the sidebar; without one it shows from the
+    /// second file on.
+    pub sidebar: Option<bool> = .None
+    /// The list has to scroll to the file being shown.
+    pub reveal: bool = false
+    /// Pictures of closed files that the window still holds.
+    pub free_pictures: Vec<ui.ImageId> = []
+    /// Closing or quitting, held up by text that is not saved.
+    pub leaving: Option<Leaving> = .None
+    /// Everything is safe: the window may go.
+    pub quit: bool = false
     /// The id the next file gets.
     next_id: u64 = 1
 }
@@ -36,6 +48,33 @@ pub enum Work {
     KeepMine
     LoadTheirs
     FollowLink(str)
+    Close
+    Quit
+    /// The answers to the question about unsaved text.
+    SaveFirst
+    DropText
+}
+
+/// A close or quit that waits for the user to decide about a file.
+pub struct Leaving {
+    /// The one file to close; `.None` when quitting.
+    pub only: Option<u64>
+    /// The file in question.
+    pub asking: u64
+    /// Files the user gave up, with the version of the text that was given up:
+    /// what is typed later is not. The text goes only once the window does.
+    pub dropped: Vec<(u64, u64)> = []
+}
+
+/// Whether the sidebar shows.
+pub fn App.has_sidebar(app: App) -> bool { app.sidebar ?? (app.files.len() > 1) }
+
+/// Tabs that name just the one file would repeat the title.
+pub fn App.has_tabs(app: App) -> bool { app.config.tabs && app.files.len() > 1 }
+
+pub fn App.configure(mut app: App, move config: vellum.config.Config) {
+    app.sidebar = config.sidebar
+    app.config = move config
 }
 
 /// Queues `work` for the file being shown.
@@ -76,8 +115,6 @@ priv const FOCUS_TURNS: u64 = 8
 pub struct Scroll {
     /// Bring the caret into view.
     pub to_caret: bool = false
-    /// Another document was opened: start at its top.
-    pub to_top: bool = false
     /// The text may have become shorter than the scroll position.
     pub check_end: bool = false
     /// Page Down (true) or Page Up.
@@ -86,8 +123,11 @@ pub struct Scroll {
     pub focus_turns: u64 = 0
 }
 
+/// Whether anything waits for the page to be laid out.
+pub fn App.is_scroll_pending(app: App) -> bool { app.reveal || app.file().scroll.is_pending() }
+
 pub fn Scroll.is_pending(s: Scroll) -> bool {
-    s.to_caret || s.to_top || s.check_end || s.focus_turns > 0 || s.page is .Some(_)
+    s.to_caret || s.check_end || s.focus_turns > 0 || s.page is .Some(_)
 }
 
 /// The keyboard should go to the block with the caret once that is drawn.

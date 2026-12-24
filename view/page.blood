@@ -8,7 +8,7 @@ priv const PARA_GAP: f32 = 8.0
 priv const TOP_PAD: f32 = 54.0
 priv const SIDE_PAD: f32 = 26.0
 
-pub fn scroll_id() -> ui.Id { ui.key("root").child("scroll") }
+pub fn scroll_id() -> ui.Id { ui.key("root").child("body").child("scroll") }
 
 /// The column of blocks inside the scroll area.
 pub fn column_id() -> ui.Id { scroll_id().child("blocks") }
@@ -24,18 +24,26 @@ pub fn caret_id(around: ui.Id) -> ui.Id { around.child("ed").child("caret").chil
 
 pub fn draw(app: vellum.state.App, mut v: ui.View<Msg>) {
     bind_keys(app, mut v)
-    // The column is centered: equal side margins around the chosen measure.
     let window_w = v.vp().w
-    let width = column_width(app.look.measure, window_w)
+    let side = sidebar_width(app, window_w)
+    // The column is centered: equal side margins around the chosen measure.
+    let page_w = window_w - side
+    let width = column_width(app.look.measure, page_w)
     v.col("root", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(bg(app.look.light)) }) }) { mut v =>
         draw_title(app, mut v)
-        v.scroll("scroll", ui.Box { h: .Fill, pad: ui.Insets.xy((window_w - width) / 2.0, 0.0) }) { mut v =>
-            v.col("blocks", ui.Box { w: .Fixed(width), h: .Hug, pad: ui.Insets.xy(0.0, TOP_PAD) }) { mut v => draw_blocks(app, width, mut v) }
-            // The empty space under the text: clicking it starts a new line.
-            v.col("tail", ui.Box { w: .Fill, h: .Fixed(v.vp().h * 0.6) }) { mut v => v.spacer("pad", .Fill, .Fill) }
-            v.on_input(|move ev| if ev.kind is .Down { .. } { .Send(Msg.FocusEnd) } else { .Pass })
+        if app.has_tabs() { draw_tabs(app, mut v) }
+        v.row("body", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            if side > 0.0 { draw_sidebar(app, side, mut v) }
+            v.scroll("scroll", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy((page_w - width) / 2.0, 0.0) }) { mut v =>
+                v.col("blocks", ui.Box { w: .Fixed(width), h: .Hug, pad: ui.Insets.xy(0.0, TOP_PAD) }) { mut v => draw_blocks(app, width, mut v) }
+                // The empty space under the text: clicking it starts a new line.
+                v.col("tail", ui.Box { w: .Fill, h: .Fixed(v.vp().h * 0.6) }) { mut v => v.spacer("pad", .Fill, .Fill) }
+                v.on_input(|move ev| if ev.kind is .Down { .. } { .Send(Msg.FocusEnd) } else { .Pass })
+            }
         }
+        if !app.config.problems.is_empty() { draw_problem(app, mut v) }
         if app.file().doc.file.conflict { draw_conflict(app.look, mut v) }
+        if app.leaving is .Some(leaving) { draw_leaving(app, leaving, mut v) }
         if app.file().find is .Some(f) { draw_find(app.look, f, mut v) }
         draw_footer(app, mut v)
     }
@@ -43,27 +51,38 @@ pub fn draw(app: vellum.state.App, mut v: ui.View<Msg>) {
 
 /// Shortcuts that work wherever the keyboard is.
 priv fn bind_keys(app: vellum.state.App, mut v: ui.View<Msg>) {
+    for s in app.config.shortcuts { if s.keys is .Some(keys) { v.key(keys.key, keys.mods, command_msg(app, s.command)) } }
+    // The rest cannot be changed.
     let cmd = ui.Mods { cmd: true }
     let cmd_shift = ui.Mods { cmd: true, shift: true }
-    v.key(.Char { ch: 's' }, cmd, Msg.Save)
-    v.key(.Char { ch: 's' }, cmd_shift, Msg.SaveAs)
-    v.key(.Char { ch: 'o' }, cmd, Msg.Open)
-    v.key(.Char { ch: 'n' }, cmd, Msg.NewDoc)
     v.key(.Up, ui.Mods { opt: true }, Msg.PrevBlock)
     v.key(.Down, ui.Mods { opt: true }, Msg.NextBlock)
     v.key(.PageUp, ui.Mods {}, Msg.Page { down: false })
     v.key(.PageDown, ui.Mods {}, Msg.Page { down: true })
-    v.key(.Escape, ui.Mods {}, if app.file().find is .Some(_) { Msg.FindClose } else { Msg.Blur })
-    v.key(.Char { ch: 'f' }, cmd, Msg.FindOpen)
+    v.key(.Escape, ui.Mods {}, if app.leaving is .Some(_) { Msg.StayOpen } else if app.file().find is .Some(_) { Msg.FindClose } else { Msg.Blur })
     if app.file().find is .Some(_) {
         v.key(.Char { ch: 'g' }, cmd, Msg.FindNext)
         v.key(.Char { ch: 'g' }, cmd_shift, Msg.FindPrev)
     }
-    v.key(.Char { ch: 'l' }, cmd_shift, Msg.ToggleTheme)
-    v.key(.Char { ch: '=' }, cmd, Msg.ZoomIn)
     v.key(.Char { ch: '+' }, cmd_shift, Msg.ZoomIn)
-    v.key(.Char { ch: '-' }, cmd, Msg.ZoomOut)
-    v.key(.Char { ch: '0' }, cmd, Msg.ZoomReset)
+}
+
+priv fn command_msg(app: vellum.state.App, command: vellum.config.Command) -> Msg {
+    match command {
+        .NewFile => Msg.NewDoc
+        .OpenFile => Msg.Open
+        .Save => Msg.Save
+        .SaveAs => Msg.SaveAs
+        .CloseFile => Msg.CloseFile { file: app.file().id }
+        .NextFile => Msg.NextFile
+        .PreviousFile => Msg.PreviousFile
+        .ToggleSidebar => Msg.ToggleSidebar
+        .Find => Msg.FindOpen
+        .ToggleTheme => Msg.ToggleTheme
+        .ZoomIn => Msg.ZoomIn
+        .ZoomOut => Msg.ZoomOut
+        .ZoomReset => Msg.ZoomReset
+    }
 }
 
 priv fn draw_blocks(app: vellum.state.App, width: f32, mut v: ui.View<Msg>) {

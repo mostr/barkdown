@@ -1,79 +1,135 @@
 /// Work queued by messages that needs the disk, a dialog or another app.
+/// Everything here is done for one file, by its place in the list.
 namespace vellum.app
-
-priv const UNSAVED: str = "Unsaved changes - save first"
 
 /// Does one piece of queued work. Clipboard work needs the window and is done
 /// by the loop.
-pub fn perform(mut app: vellum.state.App, work: vellum.state.Work) needs { std.sys.Fs, ui.desktop.Host } {
-    match work {
-        .Save => save(mut app)
-        .SaveAs => save_as(mut app)
-        .KeepMine => after_save(mut app, try { app.files[app.active].doc.save_over()? } catch { std.sys.IoError { .. } => return app.status = NOT_SAVED })
+pub fn perform(mut app: vellum.state.App, job: vellum.state.Job) needs { std.sys.Fs, ui.desktop.Host } {
+    match job.work {
+        .Open => return open_all(mut app, ask_open(mut app))
+        .Quit => return leave(mut app, .None)
+        .SaveFirst => return save_asked(mut app)
+        .DropText => return drop_asked(mut app)
+        _ => ()
+    }
+    // The file may have been closed since.
+    let .Some(ix) = app.find_file(job.file) else { return }
+    match job.work {
+        .Save => save(mut app, ix)
+        .SaveAs => save_as(mut app, ix)
+        .KeepMine => after_save(mut app, ix, try { app.files[ix].doc.save_over()? } catch { std.sys.IoError { .. } => return tell(mut app, ix, NOT_SAVED) })
         .LoadTheirs => {
-            let taken = app.files[app.active].doc.take_file()
-            if taken { followed_file(mut app) }
-            app.status = if taken { "Loaded the file - Cmd+Z brings yours back" } else { "The file cannot be read as text" }
+            let taken = app.files[ix].doc.take_file()
+            if taken { followed_file(mut app.files[ix]) }
+            tell(mut app, ix, if taken { "Loaded the file - Cmd+Z brings yours back" } else { "The file cannot be read as text" })
         }
-        .Open => if ask_open(mut app) is .Some(path) { open(mut app, path) }
-        .FollowLink(target) => follow_link(mut app, target)
-        .ReadClipboard | .WriteClipboard(_) => ()
+        .FollowLink(target) => follow_link(mut app, ix, target)
+        .Close => return leave(mut app, .Some(job.file))
+        _ => return
     }
+    // Any of these may have settled the file a close is waiting for.
+    go_on_leaving(mut app)
 }
 
-/// Opens `path` in this window; on failure the document stays.
-pub fn open(mut app: vellum.state.App, path: str) needs { std.sys.Fs } {
-    try {
-        app.show(vellum.document.Document.load(path)?)
+/// Pastes into `file`, wherever the user has gone since asking for it.
+pub fn paste(mut app: vellum.state.App, file: u64, text: str) {
+    let .Some(ix) = app.find_file(file) else { return }
+    let _ = app.files[ix].doc.paste(text)
+    app.files[ix].scroll.to_caret = true
+    app.files[ix].scroll.wait_for_focus()
+}
+
+/// Opens `paths` beside the files that are open already and shows the first of
+/// them. The ones that cannot be opened are named and change nothing.
+pub fn open_all(mut app: vellum.state.App, paths: Vec<str>) needs { std.sys.Fs } {
+    let first: Option<u64> = .None
+    let failed: Vec<str> = []
+    for path in paths {
+        let why = open(mut app, path)
+        if !why.is_empty() { failed.push(move why) } else if first is .None { first = .Some(app.file().id) }
+    }
+    if first is .Some(id) && app.find_file(id) is .Some(ix) {
+        app.switch_to(ix)
         app.status = "Opened"
+    }
+    if !failed.is_empty() { app.status = std.text.join(failed, "; ") }
+}
+
+/// Opens `path`, or switches to it when it is open. Answers why it could not.
+priv fn open(mut app: vellum.state.App, given: str) -> str needs { std.sys.Fs } {
+    let path = std.path.normalize(given)
+    if already_open(app, path) is .Some(ix) {
+        app.switch_to(ix)
+        return ""
+    }
+    try {
+        app.add(vellum.document.Document.load(path)?)
+        ""
     } catch {
-        std.sys.IoError { .. } => app.status = "Could not open ${path}"
-        std.Malformed { .. } => app.status = "Not a UTF-8 text file"
+        std.sys.IoError { .. } => "Could not open ${path}"
+        std.Malformed { .. } => "Not a UTF-8 text file: ${path}"
     }
 }
 
-/// Looks whether another program changed the open file. True when there is
+priv fn already_open(app: vellum.state.App, path: str) -> Option<u64> needs { std.sys.Fs } {
+    for i in 0..app.files.len() {
+        if app.files[i].doc.file.path is .Some(p) && vellum.paths.same_file(p, path) { return .Some(i) }
+    }
+    .None
+}
+
+/// Looks whether other programs changed the open files. True when there is
 /// something new to show.
-pub fn check_file(mut app: vellum.state.App) -> bool needs { std.sys.Fs } {
-    let news = app.files[app.active].doc.check_file()
-    if news is .Reloaded {
-        followed_file(mut app)
-        app.status = "Reloaded: changed by another program"
+pub fn check_files(mut app: vellum.state.App) -> bool needs { std.sys.Fs } {
+    let any = false
+    for i in 0..app.files.len() {
+        if i != app.active && !has_moved(mut app.files[i]) { continue }
+        let news = app.files[i].doc.check_file()
+        if news is .Reloaded {
+            followed_file(mut app.files[i])
+            tell(mut app, i, "Reloaded: changed by another program")
+        } else if news is .Conflict && i != app.active && app.files[i].doc.file.conflict {
+            tell(mut app, i, "Changed by another program, you have edits too")
+        }
+        any = any || !(news is .None)
     }
-    !(news is .None)
+    any
 }
 
-/// Last chance for unsaved text when the app quits: a named document is written,
-/// an untitled one gets the save dialog. Cancelling it discards the text.
-pub fn save_on_exit(mut app: vellum.state.App) needs { std.sys.Fs, ui.desktop.Host } {
-    if !app.files[app.active].doc.file.dirty { return }
-    let named = app.files[app.active].doc.file.path is .Some(_)
-    if !named && app.files[app.active].doc.text.trim().is_empty() { return }
-    perform(mut app, .Save)
-    // Its place cannot be written, or holds another program's version: offer
-    // another one.
-    if named && app.files[app.active].doc.file.dirty { save_as(mut app) }
+/// Whether a background file is not the one last seen on disk. Its text stands
+/// still, so there is no need to read it again otherwise.
+priv fn has_moved(mut f: vellum.state.OpenFile) -> bool needs { std.sys.Fs } {
+    let .Some(path) = f.doc.file.path else { return false }
+    let now = vellum.paths.stamp(path)
+    if now is .Some(_) && now == f.seen { return false }
+    f.seen = now
+    true
 }
 
 priv const NOT_SAVED: str = "Could not save the file"
 
-priv fn save(mut app: vellum.state.App) needs { std.sys.Fs, ui.desktop.Host } {
-    after_save(mut app, try { app.files[app.active].doc.save()? } catch { std.sys.IoError { .. } => return app.status = NOT_SAVED })
+/// Says something in the footer, with the file's name when it is not the one on
+/// the page.
+priv fn tell(mut app: vellum.state.App, ix: u64, text: str) {
+    app.status = if ix == app.active { text.clone() } else { "${app.files[ix].name()}: ${text}" }
 }
 
-priv fn after_save(mut app: vellum.state.App, saved: vellum.document.Saved) needs { std.sys.Fs, ui.desktop.Host } {
+priv fn save(mut app: vellum.state.App, ix: u64) needs { std.sys.Fs, ui.desktop.Host } {
+    after_save(mut app, ix, try { app.files[ix].doc.save()? } catch { std.sys.IoError { .. } => return tell(mut app, ix, NOT_SAVED) })
+}
+
+priv fn after_save(mut app: vellum.state.App, ix: u64, saved: vellum.document.Saved) needs { std.sys.Fs, ui.desktop.Host } {
     match saved {
-        .Done => app.status = "Saved"
-        .Conflict => app.status = "Not saved"
-        .Untitled => save_as(mut app)
+        // An auto-save in the background is nobody's concern.
+        .Done => if ix == app.active { app.status = "Saved" }
+        .Conflict => tell(mut app, ix, "Not saved")
+        .Untitled => save_as(mut app, ix)
     }
 }
 
-priv fn save_as(mut app: vellum.state.App) needs { std.sys.Fs, ui.desktop.Host } {
-    let suggested = match app.files[app.active].doc.file.path {
-        .Some(p) => if app.files[app.active].doc.file.conflict { "My version of ${vellum.paths.basename(p)}" } else { vellum.paths.basename(p) }
-        .None => "Untitled.md"
-    }
+priv fn save_as(mut app: vellum.state.App, ix: u64) needs { std.sys.Fs, ui.desktop.Host } {
+    let name = app.files[ix].name()
+    let suggested = if app.files[ix].doc.file.path is .None { "${name}.md" } else if app.files[ix].doc.file.conflict { "My version of ${name}" } else { name }
     let picked = try { ui.desktop.save_file(ui.desktop.SaveFileOptions { default_name: .Some(suggested) })? } catch {
         ui.desktop.Error.Unsupported | ui.desktop.Error.InvalidInput { .. } | ui.desktop.Error.InvalidUrl { .. } | ui.desktop.Error.Failed { .. } => {
             app.status = "Save dialog failed"
@@ -81,38 +137,45 @@ priv fn save_as(mut app: vellum.state.App) needs { std.sys.Fs, ui.desktop.Host }
         }
     }
     let .Some(path) = picked else { return }
-    app.status = try {
+    // Two entries on one file would overwrite each other.
+    if already_open(app, path) is .Some(other) && other != ix {
+        app.status = "Not saved: ${app.files[other].name()} is open here. Close it first, or pick another name"
+        return
+    }
+    let done = try {
         // The dialog already asked about an existing file.
-        app.files[app.active].doc.save_as(path)?
+        app.files[ix].doc.save_as(path)?
         "Saved"
     } catch { std.sys.IoError { .. } => NOT_SAVED }
+    tell(mut app, ix, done)
 }
 
-priv fn ask_open(mut app: vellum.state.App) -> Option<str> needs { ui.desktop.Host } {
-    let picked = try { ui.desktop.open_files(ui.desktop.OpenFileOptions {})? } catch {
+priv fn ask_open(mut app: vellum.state.App) -> Vec<str> needs { ui.desktop.Host } {
+    let picked = try { ui.desktop.open_files(ui.desktop.OpenFileOptions { allows_multiple: true })? } catch {
         ui.desktop.Error.Unsupported | ui.desktop.Error.InvalidInput { .. } | ui.desktop.Error.InvalidUrl { .. } | ui.desktop.Error.Failed { .. } => {
             app.status = "Open dialog failed"
             Option<Vec<str>>.None
         }
     }
-    let .Some(paths) = picked else { return .None }
-    if paths.is_empty() { .None } else { .Some(paths[0].clone()) }
+    picked ?? []
 }
 
 /// Follows a link: web and mail addresses in their app, a heading here, a
-/// Markdown file in this window, any other file shown in Finder. Nothing is
+/// Markdown file beside this one, any other file shown in Finder. Nothing is
 /// ever run.
-priv fn follow_link(mut app: vellum.state.App, target: str) needs { std.sys.Fs, ui.desktop.Host } {
-    match vellum.paths.read_link(app.files[app.active].doc.file.path, target) {
+priv fn follow_link(mut app: vellum.state.App, ix: u64, target: str) needs { std.sys.Fs, ui.desktop.Host } {
+    match vellum.paths.read_link(app.files[ix].doc.file.path, target) {
         .Outside => if !open_outside(target) { app.status = "Could not open ${target}" }
-        .Heading(slug) => go_to_heading(mut app, slug)
+        .Heading(slug) => go_to_heading(mut app, ix, slug)
         .Homeless => app.status = "Save this document first: the link is relative to it"
         .Refused(scheme) => app.status = "Links of type ${scheme}: are not opened"
         .File { path, heading } => {
             if !(std.sys.Fs.exists(path) ?? false) {
                 app.status = "Not found: ${path}"
             } else if vellum.paths.is_text_file(path) {
-                open_linked(mut app, path, heading)
+                let why = open(mut app, path)
+                app.status = why.clone()
+                if why.is_empty() && !heading.is_empty() { go_to_heading(mut app, app.active, heading) }
             } else if !show_in_finder(path) {
                 app.status = "Could not show ${path}"
             }
@@ -134,21 +197,11 @@ priv fn show_in_finder(path: str) -> bool needs { ui.desktop.Host } {
     } catch { ui.desktop.Error.Unsupported | ui.desktop.Error.InvalidInput { .. } | ui.desktop.Error.InvalidUrl { .. } | ui.desktop.Error.Failed { .. } => false }
 }
 
-/// The linked file takes this window, so this document must be safe first.
-priv fn open_linked(mut app: vellum.state.App, path: str, heading: str) needs { std.sys.Fs, ui.desktop.Host } {
-    if app.files[app.active].doc.file.dirty && app.files[app.active].doc.file.path is .Some(_) { save(mut app) }
-    if app.files[app.active].doc.file.dirty {
-        if !app.files[app.active].doc.file.conflict { app.status = UNSAVED }
-        return
-    }
-    open(mut app, path)
-    if !heading.is_empty() && app.files[app.active].doc.file.path == .Some(path.clone()) { go_to_heading(mut app, heading) }
-}
-
-priv fn go_to_heading(mut app: vellum.state.App, slug: str) {
-    if app.files[app.active].doc.enter_heading(slug) {
-        app.files[app.active].scroll.to_caret = true
-        app.files[app.active].scroll.wait_for_focus()
+priv fn go_to_heading(mut app: vellum.state.App, ix: u64, slug: str) {
+    if app.files[ix].doc.enter_heading(slug) {
+        app.files[ix].in_find = false
+        app.files[ix].scroll.to_caret = true
+        app.files[ix].scroll.wait_for_focus()
     } else {
         app.status = "No heading called ${slug}"
     }
@@ -156,7 +209,7 @@ priv fn go_to_heading(mut app: vellum.state.App, slug: str) {
 
 /// The document took over the file's text: the block that had the keyboard may
 /// be gone, and the page may be shorter than the scroll position.
-priv fn followed_file(mut app: vellum.state.App) {
-    app.files[app.active].scroll.check_end = true
-    if app.files[app.active].find is .None { app.files[app.active].scroll.wait_for_focus() }
+priv fn followed_file(mut f: vellum.state.OpenFile) {
+    f.scroll.check_end = true
+    if f.find is .None { f.scroll.wait_for_focus() }
 }

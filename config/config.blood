@@ -1,0 +1,109 @@
+/// The config file: one `name = value` a line, `#` starts a comment. Whatever
+/// is missing or wrong keeps its default; wrong lines are named to the user.
+namespace vellum.config
+
+pub struct Config {
+    /// Tabs along the top.
+    pub tabs: bool = false
+    /// `.None` shows the sidebar as soon as a second file is open.
+    pub sidebar: Option<bool> = .None
+    pub shortcuts: Vec<Shortcut> = default_shortcuts()
+    /// What was wrong in the file, one sentence each.
+    pub problems: Vec<str> = []
+}
+
+/// Where the config file is, given the user's home folder and what
+/// `XDG_CONFIG_HOME` says.
+pub fn location(home: str, xdg: str) -> str {
+    let dir = if xdg.starts_with("/") { xdg.clone() } else { std.path.join(home, ".config") }
+    std.path.join(dir, "vellum/config")
+}
+
+/// Reads the config at `path`. Without one everything has its default.
+pub fn load(path: str) -> Config needs { std.sys.Fs } {
+    try { parse(std.sys.Fs.read_text(path)?) } catch {
+        std.Malformed { .. } => Config { problems: ["The config file is not text: ${path}"] }
+        std.sys.IoError { .. } => if std.sys.Fs.exists(path) ?? true { Config { problems: ["The config file cannot be read: ${path}"] } } else { Config {} }
+    }
+}
+
+pub fn parse(text: str) -> Config {
+    let c = Config {}
+    let n: u64 = 0
+    for raw in text.lines() {
+        n += 1
+        let line = without_comment(raw).trim()
+        if line.is_empty() { continue }
+        let wrong = match line.find("=") ?? line.len() {
+            at if at == line.len() => "\"${line}\" is not of the form name = value"
+            at => set(mut c, line[0..at].trim(), unquoted(line[at + 1..].trim()), n)
+        }
+        if !wrong.is_empty() { c.problems.push("Config line ${n}: ${wrong}") }
+    }
+    settle_shortcuts(mut c)
+    c
+}
+
+/// Sets one value; answers what is wrong with it, or "".
+priv fn set(mut c: Config, name: str, value: str, line: u64) -> str {
+    let word = std.text.ascii_lower_str(value)
+    if name == "tabs" || name == "sidebar" {
+        let on = match word {
+            "on" | "true" | "yes" => Option.Some(true)
+            "off" | "false" | "no" => Option.Some(false)
+            _ => Option<bool>.None
+        }
+        if name == "sidebar" && (on is .Some(_) || word == "auto") {
+            c.sidebar = on
+        } else if name == "tabs" && on is .Some(tabs) {
+            c.tabs = tabs
+        } else {
+            return "${name} is on${if name == "tabs" { "" } else { ", auto" }} or off, not \"${value}\""
+        }
+        return ""
+    }
+    let .Some(i) = c.shortcuts.find_index({ s => s.name == name }) else { return "there is no setting \"${name}\"" }
+    if word == "none" {
+        c.shortcuts[i].keys = .None
+    } else {
+        let .Some(keys) = Chord.from_text(value) else { return "\"${value}\" is not a shortcut" }
+        if !keys.is_free() { return "${keys.text()} is needed for typing, editing or by macOS" }
+        c.shortcuts[i].keys = .Some(keys)
+    }
+    c.shortcuts[i].line = line
+    ""
+}
+
+/// Two commands cannot share keys: the later line gives way, and a line gives
+/// way to a default. Its command goes back to its own default.
+priv fn settle_shortcuts(mut c: Config) {
+    while clash(c.shortcuts) is .Some((loser, winner)) {
+        let keys = if c.shortcuts[loser].keys is .Some(k) { k.text() } else { "" }
+        c.problems.push("Config line ${c.shortcuts[loser].line}: ${keys} already belongs to ${c.shortcuts[winner].name}")
+        c.shortcuts[loser].keys = c.shortcuts[loser].standard
+        c.shortcuts[loser].line = 0
+    }
+}
+
+priv fn clash(all: Vec<Shortcut>) -> Option<(u64, u64)> {
+    for i in 0..all.len() {
+        for k in 0..i {
+            if all[i].keys is .None || all[i].keys != all[k].keys { continue }
+            return .Some(if all[i].line > all[k].line { (i, k) } else { (k, i) })
+        }
+    }
+    .None
+}
+
+/// A `#` starts a comment at the line's start and after a space; `cmd+#` is a
+/// shortcut.
+priv fn without_comment(line: str) -> str {
+    for i in 0..line.len() {
+        if line.byte(i) == '#' && (i == 0 || std.text.is_ascii_space(line.byte(i - 1))) { return line[0..i].clone() }
+    }
+    line.clone()
+}
+
+priv fn unquoted(s: str) -> str {
+    if s.len() >= 2 && s.starts_with("\"") && s.ends_with("\"") { s[1..s.len() - 1].clone() } else { s.clone() }
+}

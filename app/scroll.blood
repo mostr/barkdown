@@ -2,19 +2,33 @@
 /// them once the result of an input has been drawn.
 namespace vellum.app
 
-/// Free space kept around what is scrolled into view.
+/// Free space kept around what is scrolled into view on the page.
 priv const MARGIN: f32 = 32.0
 
-/// Does what `app.files[app.active].scroll` asks for.
+/// Puts the page of the file being shown where it was left, and remembers where
+/// the page before it was. Comes before every draw, so a switch never shows one
+/// file at the other's place.
+pub fn turn_page(mut w: ui.Scene<vellum.view.Msg>, mut app: vellum.state.App) {
+    let shown = app.file().id
+    if app.on_page == shown { return }
+    let page = vellum.view.scroll_id()
+    if app.find_file(app.on_page) is .Some(ix) { app.files[ix].offset = w.scroll_of(page) }
+    app.on_page = shown
+    scroll_to(mut w, page, app.file().offset)
+}
+
+/// Does what the file's `scroll` asks for.
 pub fn after_input(mut w: ui.Scene<vellum.view.Msg>, mut app: vellum.state.App) {
-    let asked = app.files[app.active].scroll
+    if std.mem.replace(mut app.reveal, false) { show_row(mut w, mut app) }
+    let asked = app.file().scroll
     app.files[app.active].scroll = vellum.state.Scroll { focus_turns: asked.focus_turns }
-    let .Some(view) = w.rect_of(vellum.view.scroll_id()) else { return }
+    let page = vellum.view.scroll_id()
+    let .Some(view) = w.rect_of(page) else { return }
     let .Some(column) = w.rect_of(vellum.view.column_id()) else { return }
     // A wheel step does nothing once the text fits the window, so after the
     // text got shorter (or changed) the offset itself goes back to the top.
-    if asked.to_top || column.y + column.h < view.y { scroll_to(mut w, 0.0) }
-    retry_focus(mut w, mut app)
+    if column.y + column.h < view.y { scroll_to(mut w, page, 0.0) }
+    retry_focus(mut w, mut app, view)
     if asked.to_caret { show_caret(mut w, mut app, view) }
     if asked.page is .Some(down) {
         // Two lines stay in sight to read on from.
@@ -23,47 +37,70 @@ pub fn after_input(mut w: ui.Scene<vellum.view.Msg>, mut app: vellum.state.App) 
     }
 }
 
-/// Waits for the block with the caret to be drawn, a few turns at most, and
-/// gives it the keyboard.
-priv fn retry_focus(mut w: ui.Scene<vellum.view.Msg>, mut app: vellum.state.App) {
-    if app.files[app.active].scroll.focus_turns == 0 { return }
+/// Waits for what should have the keyboard to be drawn, a few turns at most, and
+/// hands it over.
+priv fn retry_focus(mut w: ui.Scene<vellum.view.Msg>, mut app: vellum.state.App, view: ui.Rect) {
+    if app.file().scroll.focus_turns == 0 { return }
     app.files[app.active].scroll.focus_turns -= 1
-    let id = match app.files[app.active].doc.focus() { .Some(block) => vellum.view.block_id(block), .None => ui.Id.none() }
+    let f = app.file()
+    let id = if f.in_find && f.find is .Some(_) { vellum.view.find_id() } else if f.doc.focus() is .Some(block) { vellum.view.block_id(block) } else { ui.Id.none() }
     let settled = id.is_none() || w.focused() == id
-    if !settled && w.control(id) is .None { return }
-    app.files[app.active].scroll.focus_turns = 0
+    if settled || w.control(id) is .Some(_) {
+        app.files[app.active].scroll.focus_turns = 0
+    } else {
+        // Its block is out of sight, maybe for good. Any block in sight passes
+        // typing on to the caret, and that brings the caret back.
+        id = block_in_sight(w, view, app.file().doc.blocks.len()) ?? ui.Id.none()
+        settled = id.is_none() || w.focused() == id
+    }
     if !settled { w.input_with(mut app, ui.Input.Focus { id }, vellum.view.draw, on_cmd) }
+}
+
+priv fn block_in_sight(w: ui.Scene<vellum.view.Msg>, view: ui.Rect, blocks: u64) -> Option<ui.Id> {
+    for i in 0..blocks {
+        let id = vellum.view.block_id(i)
+        if w.rect_of(id) is .Some(r) && r.y + r.h > view.y && w.control(id) is .Some(_) { return .Some(id) }
+    }
+    .None
 }
 
 /// Scrolls just enough to show the caret's line, and its whole block if that
 /// fits the window.
 priv fn show_caret(mut w: ui.Scene<vellum.view.Msg>, mut app: vellum.state.App, view: ui.Rect) {
-    let .Some(e) = app.files[app.active].doc.editor else { return }
-    let id = vellum.view.editor_id(e)
+    let .Some(id) = (match app.file().doc.editor { .Some(e) => Option.Some(vellum.view.editor_id(e)), .None => Option<ui.Id>.None }) else { return }
     let .Some(target) = w.rect_of(id) else { return }
     if target.h + 2.0 * MARGIN > view.h && w.rect_of(vellum.view.caret_id(id)) is .Some(line) { target = line }
-    let dy = distance_into(view, target)
+    let dy = distance_into(view, target, MARGIN)
     scroll_by(mut w, mut app, view, dy)
     // Far away: be there at once instead of rushing past everything.
-    if dy.abs() > view.h { scroll_to(mut w, w.scroll_of(vellum.view.scroll_id())) }
+    if dy.abs() > view.h { scroll_to(mut w, vellum.view.scroll_id(), w.scroll_of(vellum.view.scroll_id())) }
 }
 
-/// The scroll step that brings `target` into `view`: down is positive, 0 when
-/// it is visible already. Its bottom wins when it is too tall.
-priv fn distance_into(view: ui.Rect, target: ui.Rect) -> f32 {
-    let below = target.y + target.h + MARGIN - (view.y + view.h)
-    let above = target.y - MARGIN - view.y
+/// Scrolls the sidebar to the file being shown.
+priv fn show_row(mut w: ui.Scene<vellum.view.Msg>, mut app: vellum.state.App) {
+    let list = vellum.view.sidebar_id()
+    let .Some(view) = w.rect_of(list) else { return }
+    let .Some(row) = w.rect_of(vellum.view.row_id(app.file().id)) else { return }
+    scroll_by(mut w, mut app, view, distance_into(view, row, 0.0))
+    scroll_to(mut w, list, w.scroll_of(list))
+}
+
+/// The scroll step that brings `target` into `view` with `margin` to spare: down
+/// is positive, 0 when it is visible already. Its bottom wins when it is too tall.
+priv fn distance_into(view: ui.Rect, target: ui.Rect, margin: f32) -> f32 {
+    let below = target.y + target.h + margin - (view.y + view.h)
+    let above = target.y - margin - view.y
     if below > 0.0 { below } else { std.num.min(above, 0.0) }
 }
 
-/// Jumps to scroll offset `y` at once.
-priv fn scroll_to(mut w: ui.Scene<vellum.view.Msg>, y: f32) {
-    for s in mut w.eph.scroll { if s.id == vellum.view.scroll_id() { s.y = ui.engine.Sprung.rest(y) } }
+/// Jumps area `id` to scroll offset `y` at once.
+priv fn scroll_to(mut w: ui.Scene<vellum.view.Msg>, id: ui.Id, y: f32) {
+    for s in mut w.eph.scroll { if s.id == id { s.y = ui.engine.Sprung.rest(y) } }
     w.invalidate()
 }
 
-/// Scrolls by feeding the page a wheel step: ui has no direct scroll-to in this
-/// version.
+/// Scrolls the area at `view` by feeding it a wheel step: ui has no direct
+/// scroll-to in this version.
 priv fn scroll_by(mut w: ui.Scene<vellum.view.Msg>, mut app: vellum.state.App, view: ui.Rect, dy: f32) {
     if dy == 0.0 { return }
     w.input_with(mut app, ui.Input.Wheel { x: view.x + view.w / 2.0, y: view.y + view.h / 2.0, dy }, vellum.view.draw, on_cmd)

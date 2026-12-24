@@ -1,0 +1,317 @@
+// Several open files: opening, switching, and everything a file keeps for
+// itself while another one is shown.
+namespace vellum.tests
+
+/// A window with the files `names` open from /d, the first one shown. Each holds
+/// its own name and enough lines to scroll.
+fn with_files(names: Vec<str>) -> Desk needs { std.sys.Fs } fails { std.sys.IoError } {
+    let paths = names.map { n => "/d/${n}" }
+    for p in paths { write(p, "${p}\n\n${lines(80)}")? }
+    let d = open("")
+    vellum.app.open_all(mut d.app, paths)
+    settle(mut d)
+    d
+}
+
+/// The queued work and the turns that follow, as the window loop does them.
+fn work(mut d: Desk) needs { std.sys.Fs, ui.desktop.Host } {
+    for job in move std.mem.take(mut d.app.work) { vellum.app.perform(mut d.app, job) }
+    settle(mut d)
+}
+fn press_and_work(mut d: Desk, key: ui.KeyIn, mods: ui.Mods) needs { std.sys.Fs, ui.desktop.Host } {
+    hit(mut d, key, mods)
+    work(mut d)
+}
+fn next(mut d: Desk) { hit(mut d, .Tab, CTRL) }
+fn previous(mut d: Desk) { hit(mut d, .Tab, CTRL_SHIFT) }
+
+fn click(mut d: Desk, id: ui.Id) {
+    let r = rect(d, id)
+    assert r.w > 0.0
+    send(mut d, ui.Input.Move { x: r.x + r.w / 2.0, y: r.y + r.h / 2.0 })
+    send(mut d, ui.Input.Down { x: r.x + r.w / 2.0, y: r.y + r.h / 2.0 })
+    send(mut d, ui.Input.Up { x: r.x + r.w / 2.0, y: r.y + r.h / 2.0 })
+}
+
+fn title(d: Desk) -> str { text_of(d, ui.key("root").child("titlebar").child("name")) }
+fn footer(d: Desk) -> str { text_of(d, ui.key("root").child("footer").child("status")) }
+fn shown_text(d: Desk) -> str { d.app.file().doc.text.clone() }
+
+/// The sidebar as it reads, top to bottom.
+fn sidebar(d: Desk) -> str {
+    let out: Vec<str> = []
+    for f in d.app.files {
+        let row = vellum.view.row_id(f.id)
+        if !is_drawn(d, row) { continue }
+        let mark = text_of(d, row.child("mark"))
+        let folder = text_of(d, row.child("words").child("folder"))
+        out.push("${mark}${if mark.is_empty() { "" } else { " " }}${text_of(d, row.child("words").child("name"))}${if folder.is_empty() { "" } else { " (${folder})" }}")
+    }
+    std.text.join(out, " | ")
+}
+
+const CTRL: ui.Mods = ui.Mods { ctrl: true }
+const CTRL_SHIFT: ui.Mods = ui.Mods { ctrl: true, shift: true }
+
+test "Ctrl+Tab and Ctrl+Shift+Tab walk through the open files and around the ends" {
+    provide { std.sys.MemFs } {
+        let d = with_files(["a.md", "b.md", "c.md"])?
+        assert sidebar(d) == "a.md | b.md | c.md" && title(d) == "a.md"
+        for name in ["b.md", "c.md", "a.md"] {
+            next(mut d)
+            assert title(d) == name && shown_text(d).starts_with("/d/${name}")
+        }
+        previous(mut d)
+        assert title(d) == "c.md"
+    }
+}
+test "Ctrl+Tab switches while typing in a block or in the find field, and types nothing" {
+    provide { std.sys.MemFs } {
+        for in_find in [false, true] {
+            let d = with_files(["a.md", "b.md"])?
+            click_block(mut d, 0)
+            if in_find { hit(mut d, .Char { ch: 'f' }, CMD) }
+            next(mut d)
+            assert title(d) == "b.md"
+            previous(mut d)
+            assert title(d) == "a.md"
+        }
+    }
+}
+test "a click in the sidebar switches" {
+    provide { std.sys.MemFs } {
+        let d = with_files(["a.md", "b.md", "c.md"])?
+        click(mut d, vellum.view.row_id(d.app.files[2].id))
+        assert title(d) == "c.md"
+        click(mut d, vellum.view.row_id(d.app.files[0].id))
+        assert title(d) == "a.md"
+    }
+}
+test "every file keeps its text, selection, undo and unsaved mark" {
+    provide { std.sys.MemFs } {
+        let d = with_files(["a.md", "b.md"])?
+        click_block(mut d, 0)
+        say(mut d, "A!")
+        d.app.files[0].doc.select(0, 2)
+        next(mut d)
+        assert title(d) == "b.md"
+        click_block(mut d, 1)
+        say(mut d, "B!")
+        assert sidebar(d) == "● a.md | ● b.md"
+        next(mut d)
+        assert drawn(d.app.file().doc).starts_with("«A!»/d/a.md")
+        hit(mut d, .Char { ch: 'z' }, CMD)
+        assert shown_text(d).starts_with("/d/a.md")
+        next(mut d)
+        assert shown_text(d).contains("B!line 0") && !shown_text(d).contains("A!")
+        hit(mut d, .Char { ch: 'z' }, CMD)
+        assert !shown_text(d).contains("B!")
+    }
+}
+test "every file keeps its place on the page, and typing goes on at its caret" {
+    provide { std.sys.MemFs } {
+        let d = with_files(["a.md", "b.md"])?
+        click_block(mut d, 0)
+        for _ in 0..3 { hit(mut d, .PageDown, PLAIN) }
+        let deep = scrolled(d)
+        assert deep > 1000.0
+        next(mut d)
+        assert scrolled(d) == 0.0
+        hit(mut d, .PageDown, PLAIN)
+        let less = scrolled(d)
+        next(mut d)
+        assert (scrolled(d) - deep).abs() < 1.0
+        next(mut d)
+        assert (scrolled(d) - less).abs() < 1.0
+        // The caret of a.md is far above what is visible.
+        next(mut d)
+        hit(mut d, .Char { ch: '!' }, PLAIN)
+        assert shown_text(d).starts_with("!/d/a.md") && is_visible(d, 0)
+    }
+}
+test "every file keeps its own search" {
+    provide { std.sys.MemFs } {
+        let count = ui.key("root").child("find").child("count")
+        let d = with_files(["a.md", "b.md"])?
+        hit(mut d, .Char { ch: 'f' }, CMD)
+        say(mut d, "line 7")
+        assert text_of(d, count) == "1 of 11"
+        next(mut d)
+        assert !is_drawn(d, count)
+        next(mut d)
+        assert text_of(d, count) == "1 of 11"
+        // The field has the keyboard again: typing must not replace the match.
+        say(mut d, "9")
+        assert text_of(d, count) == "1 of 1" && shown_text(d).contains("line 79")
+    }
+}
+test "opening adds files, and an open one is switched to, however its path is written" {
+    provide { std.sys.MemFs } {
+        let d = with_files(["a.md", "b.md"])?
+        vellum.app.open_all(mut d.app, ["/d/x/../a.md"])
+        settle(mut d)
+        assert title(d) == "a.md" && sidebar(d) == "a.md | b.md"
+        write("/d/c.md", "c")?
+        vellum.app.open_all(mut d.app, ["/d/b.md", "/d/c.md"])
+        settle(mut d)
+        assert title(d) == "b.md" && sidebar(d) == "a.md | b.md | c.md"
+    }
+}
+test "files that cannot be opened are named and do not stop the others" {
+    provide { std.sys.MemFs } {
+        write("/d/a.md", "a")?
+        std.sys.Fs.write("/d/raw.md", [255u8, 254u8, 0u8])?
+        let d = open("")
+        vellum.app.open_all(mut d.app, ["/d/none.md", "/d/a.md", "/d/raw.md"])
+        settle(mut d)
+        assert title(d) == "a.md" && d.app.files.len() == 1
+        assert d.app.status.contains("none.md") && d.app.status.contains("raw.md")
+    }
+}
+test "the open dialog takes several files" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        write("/d/a.md", "a")?
+        write("/d/b.md", "b")?
+        ui.desktop.MemoryDesktopCtrl.push_open_reply(.Some(["/d/a.md", "/d/b.md"]))
+        let d = open("")
+        press_and_work(mut d, .Char { ch: 'o' }, CMD)
+        assert sidebar(d) == "a.md | b.md"
+        assert ui.desktop.MemoryDesktopCtrl.open_calls()[0].allows_multiple
+    }
+}
+test "Cmd+N adds an untitled file and leaves unsaved text alone" {
+    let d = open("x")
+    click_block(mut d, 0)
+    say(mut d, "draft ")
+    hit(mut d, .Char { ch: 'n' }, CMD)
+    assert title(d) == "Untitled 2" && shown_text(d) == ""
+    // An untouched blank one is enough.
+    hit(mut d, .Char { ch: 'n' }, CMD)
+    assert sidebar(d) == "● Untitled | Untitled 2"
+    next(mut d)
+    assert shown_text(d) == "draft x"
+}
+test "a file opened from the untouched start page takes its place" {
+    provide { std.sys.MemFs } {
+        write("/d/a.md", "a")?
+        let d = open("welcome")
+        vellum.app.open_all(mut d.app, ["/d/a.md"])
+        settle(mut d)
+        assert d.app.files.len() == 1 && title(d) == "a.md"
+    }
+}
+test "a late auto-save writes the file it was started for" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let d = with_files(["a.md", "b.md"])?
+        let (a, b) = (d.app.files[0].id, d.app.files[1].id)
+        click_block(mut d, 0)
+        say(mut d, "A!")
+        next(mut d)
+        click_block(mut d, 0)
+        say(mut d, "B!")
+        let cmds = ui.Cmds.new<vellum.view.Msg>()
+        vellum.app.on(mut d.app, .AutoSave { file: a }, mut cmds)
+        work(mut d)
+        assert read("/d/a.md").starts_with("A!") && read("/d/b.md").starts_with("/d/b.md")
+        assert sidebar(d) == "a.md | ● b.md"
+        // b.md is closed (and written) before its own save comes.
+        press_and_work(mut d, .Char { ch: 'w' }, CMD)
+        write("/d/b.md", "theirs")?
+        vellum.app.on(mut d.app, .AutoSave { file: b }, mut cmds)
+        work(mut d)
+        assert read("/d/b.md") == "theirs" && title(d) == "a.md"
+    }
+}
+test "work queued in one file is done there after a switch" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let d = with_files(["a.md", "b.md"])?
+        click_block(mut d, 0)
+        say(mut d, "A!")
+        hit(mut d, .Char { ch: 's' }, CMD)
+        next(mut d)
+        work(mut d)
+        assert read("/d/a.md").starts_with("A!") && read("/d/b.md").starts_with("/d/b.md")
+        next(mut d)
+        hit(mut d, .Char { ch: 'v' }, CMD)
+        let job = d.app.work[0].clone()
+        next(mut d)
+        vellum.app.paste(mut d.app, job.file, "pasted")
+        assert !shown_text(d).contains("pasted") && d.app.files[0].doc.text.contains("pasted")
+    }
+}
+test "a clean file in the background follows its file on disk" {
+    provide { std.sys.MemFs } {
+        let d = with_files(["a.md", "b.md"])?
+        assert !vellum.app.check_files(mut d.app)
+        write("/d/b.md", "new text")?
+        assert vellum.app.check_files(mut d.app)
+        redraw(mut d)
+        assert footer(d).contains("b.md") && title(d) == "a.md" && sidebar(d) == "a.md | b.md"
+        assert !vellum.app.check_files(mut d.app)
+        next(mut d)
+        assert shown_text(d) == "new text"
+    }
+}
+test "an edited file in the background is marked, never overwritten, and still asks" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let d = with_files(["a.md", "b.md"])?
+        click_block(mut d, 0)
+        say(mut d, "mine ")
+        let a = d.app.files[0].id
+        next(mut d)
+        write("/d/a.md", "theirs")?
+        assert vellum.app.check_files(mut d.app)
+        redraw(mut d)
+        assert sidebar(d) == "! a.md | b.md" && footer(d).contains("a.md")
+        assert !is_drawn(d, ui.key("root").child("conflict"))
+        let cmds = ui.Cmds.new<vellum.view.Msg>()
+        vellum.app.on(mut d.app, .AutoSave { file: a }, mut cmds)
+        work(mut d)
+        assert read("/d/a.md") == "theirs"
+        next(mut d)
+        click(mut d, ui.key("root").child("conflict").child("theirs"))
+        work(mut d)
+        assert shown_text(d) == "theirs"
+        // Undo past the reload, then look away: the question stays open.
+        hit(mut d, .Char { ch: 'z' }, CMD)
+        next(mut d)
+        let _ = vellum.app.check_files(mut d.app)
+        vellum.app.on(mut d.app, .AutoSave { file: a }, mut cmds)
+        work(mut d)
+        assert read("/d/a.md") == "theirs" && sidebar(d) == "! a.md | b.md"
+    }
+}
+test "Save As never lands on a file that is open here" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let d = with_files(["a.md", "b.md"])?
+        click_block(mut d, 0)
+        say(mut d, "A!")
+        ui.desktop.MemoryDesktopCtrl.push_save_reply(.Some("/d/b.md"))
+        press_and_work(mut d, .Char { ch: 's' }, CMD_SHIFT)
+        assert read("/d/b.md").starts_with("/d/b.md")
+        assert title(d) == "● a.md" && sidebar(d) == "● a.md | b.md" && footer(d).contains("b.md")
+        // Its own name and a new one are fine.
+        ui.desktop.MemoryDesktopCtrl.push_save_reply(.Some("/d/c.md"))
+        press_and_work(mut d, .Char { ch: 's' }, CMD_SHIFT)
+        assert sidebar(d) == "c.md | b.md" && read("/d/c.md").starts_with("A!")
+    }
+}
+test "a link opens its file beside this one, the edits here stay" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        write("/d/b.md", "# Top\n\n# There")?
+        let app = unsaved("draft", .None)
+        follow(mut app, "/d/b.md#there")
+        assert app.file().doc.text.starts_with("# Top") && app.file().doc.focus() == .Some(1)
+        assert app.files[0].doc.text == "draft"
+    }
+}
+test "a picture is looked for beside the file that shows it" {
+    provide { std.sys.MemFs } {
+        let d = with_files(["x/a.md", "y/a.md"])?
+        for i in 0..2u64 {
+            let shown = vellum.blocks.parse_blocks("![p](pic.png)")
+            let wanted = vellum.pictures.missing(d.app.files[i].pictures, shown, d.app.files[i].doc.file.path)
+            assert wanted == [if i == 0 { "/d/x/pic.png" } else { "/d/y/pic.png" }]
+        }
+    }
+}

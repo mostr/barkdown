@@ -14,6 +14,40 @@ pub fn short_folder(path: str, home: str) -> str {
     if dir.byte(home.len()) == '/' { "~${dir[home.len()..]}" } else { dir }
 }
 
+/// The shortest end of `folder` that is not the end of any of `others` too, whole
+/// folder names only.
+pub fn unlike(folder: str, others: Vec<str>) -> str {
+    let at = folder.len()
+    while at > 0 {
+        at = std.text.rskip_bytes(folder, at) { b => b != '/' }
+        let tail = folder[at..].clone()
+        if !tail.is_empty() && !others.any({ o => o == tail || o.ends_with("/${tail}") }) { return tail }
+        if at > 0 { at -= 1 }
+    }
+    folder.clone()
+}
+
+/// What tells one state of a file on disk from another without reading it.
+@derive(Copy, Eq, Show)
+pub struct Stamp { device: u64, inode: u64, len: u64, modified: i64, changed: i64 }
+
+/// `.None` when there is no file at `path`.
+pub fn stamp(path: str) -> Option<Stamp> needs { std.sys.Fs } {
+    try {
+        let s = std.sys.Fs.stat(std.sys.Fs.resolve(path)?)?
+        Option.Some(Stamp { device: s.dev, inode: s.inode, len: s.len, modified: s.modified.ns, changed: s.changed.ns })
+    } catch { std.sys.IoError { .. } => Option<Stamp>.None }
+}
+
+/// Whether both paths lead to one file: through links, or in another case on a
+/// disk that ignores it.
+pub fn same_file(a: str, b: str) -> bool needs { std.sys.Fs } {
+    if a == b { return true }
+    let .Some(x) = stamp(a) else { return false }
+    let .Some(y) = stamp(b) else { return false }
+    if x.inode != 0 && y.inode != 0 { x.inode == y.inode && x.device == y.device } else { (std.sys.Fs.resolve(a) ?? a.clone()) == (std.sys.Fs.resolve(b) ?? b.clone()) }
+}
+
 @derive(Eq, Show)
 pub enum Link {
     /// Opens in another app: web and mail addresses.

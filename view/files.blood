@@ -1,0 +1,151 @@
+/// The open files: the sidebar, the tabs along the top, and the question asked
+/// before unsaved text goes.
+namespace vellum.view
+
+/// The sidebar takes a share of the window between these widths.
+priv const SIDEBAR_MIN: f32 = 110.0
+priv const SIDEBAR_MAX: f32 = 220.0
+priv const TAB_H: f32 = 28.0
+priv const TAB_MIN: f32 = 110.0
+priv const TAB_MAX: f32 = 200.0
+/// Room for the count of tabs that do not fit, at either end.
+priv const TAB_MORE: f32 = 44.0
+priv const LIST_PT: f32 = 12.5
+/// The mark before a name and the cross after it.
+priv const MARK_W: f32 = 14.0
+priv const CLOSE_W: f32 = 20.0
+
+pub fn sidebar_id() -> ui.Id { ui.key("root").child("body").child("files") }
+
+/// The row of an open file in the sidebar.
+pub fn row_id(file: u64) -> ui.Id { sidebar_id().child("list").index(file) }
+
+pub fn tab_id(file: u64) -> ui.Id { ui.key("root").child("tabs").index(file) }
+
+/// What the sidebar leaves of a window `window_w` wide goes to the page.
+priv fn sidebar_width(app: vellum.state.App, window_w: f32) -> f32 {
+    if app.has_sidebar() { std.num.clamp(window_w * 0.24, SIDEBAR_MIN, SIDEBAR_MAX) } else { 0.0 }
+}
+
+priv fn draw_sidebar(app: vellum.state.App, width: f32, mut v: ui.View<Msg>) {
+    v.scroll("files", ui.Box { w: .Fixed(width - 1.0), h: .Fill, pad: ui.Insets.xy(8.0, 6.0) }) { mut v =>
+        v.col("list", ui.Box { w: .Fill, h: .Hug, gap: 1.0 }) { mut v =>
+            for ix in 0..app.files.len() { draw_row(app, ix, width - 17.0, mut v) }
+        }
+    }
+    v.spacer_styled("edge", .Fixed(1.0), .Fill, v.style(ui.Style { bg: .Some(hairline(app.look.light)) }))
+}
+
+priv fn draw_row(app: vellum.state.App, ix: u64, width: f32, mut v: ui.View<Msg>) {
+    let light = app.look.light
+    let shown = ix == app.active
+    let id = app.files[ix].id
+    let font = bar_font(app.look, LIST_PT)
+    let cells = cells_in(width - 12.0 - MARK_W - CLOSE_W, font, mut v)
+    let folder = app.folder_hint(ix)
+    v.row_ix(id, ui.Box { w: .Fill, h: .Hug, align: .Center, pad: ui.Insets.xy(6.0, 4.0), style: entry_style(shown, light, mut v) }) { mut v =>
+        v.on_click(Msg.SwitchTo { file: id })
+        draw_mark(app.files[ix], app.look, mut v)
+        v.col("words", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+            v.text("name", ui.tokens.fit(app.files[ix].name(), cells, .Middle), v.style(ui.Style { color: .Some(if shown { paper(light) } else { muted(light) }), font }))
+            if !folder.is_empty() { v.text("folder", ui.tokens.fit(folder, cells, .Middle), v.style(ui.Style { color: .Some(faint(light)), font: bar_font(app.look, 11.0) })) }
+        }
+        draw_close(id, shown, app.look, mut v)
+    }
+}
+
+/// The tabs that fit, the shown file's among them.
+priv fn draw_tabs(app: vellum.state.App, mut v: ui.View<Msg>) {
+    let n = app.files.len()
+    let room = v.vp().w - 2.0 * 10.0
+    let fit = std.num.max((room / TAB_MIN).to_u64(), 1)
+    if fit < n { fit = std.num.max(((room - 2.0 * TAB_MORE) / TAB_MIN).to_u64(), 1) }
+    let count = std.num.min(fit, n)
+    let first = std.num.min(app.active - std.num.min(app.active, count / 2), n - count)
+    if count < n { room -= 2.0 * TAB_MORE }
+    let width = std.num.min(room / count.to_f32(), TAB_MAX)
+    v.row("tabs", ui.Box { w: .Fill, h: .Fixed(TAB_H), align: .Center, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
+        if count < n { draw_more("before", first, if first > 0 { first - 1 } else { 0 }, app, mut v) }
+        for ix in first..first + count { draw_tab(app, ix, width, mut v) }
+        if count < n { draw_more("after", n - first - count, std.num.min(first + count, n - 1), app, mut v) }
+    }
+    v.spacer_styled("tabs_edge", .Fill, .Fixed(1.0), v.style(ui.Style { bg: .Some(hairline(app.look.light)) }))
+}
+
+priv fn draw_tab(app: vellum.state.App, ix: u64, width: f32, mut v: ui.View<Msg>) {
+    let light = app.look.light
+    let shown = ix == app.active
+    let id = app.files[ix].id
+    let font = bar_font(app.look, LIST_PT)
+    let cells = cells_in(width - 12.0 - MARK_W - CLOSE_W, font, mut v)
+    let folder = app.folder_hint(ix)
+    let name = if folder.is_empty() { app.files[ix].name() } else { "${app.files[ix].name()} · ${folder}" }
+    v.row_ix(id, ui.Box { w: .Fixed(width), h: .Hug, align: .Center, pad: ui.Insets.xy(6.0, 3.0), style: entry_style(shown, light, mut v) }) { mut v =>
+        v.on_click(Msg.SwitchTo { file: id })
+        draw_mark(app.files[ix], app.look, mut v)
+        v.text("name", ui.tokens.fit(name, cells, .Middle), v.style(ui.Style { color: .Some(if shown { paper(light) } else { muted(light) }), font }))
+        v.space()
+        draw_close(id, shown, app.look, mut v)
+    }
+}
+
+/// How many tabs are out of sight at one end; a click shows the nearest.
+priv fn draw_more(key: str, hidden: u64, nearest: u64, app: vellum.state.App, mut v: ui.View<Msg>) {
+    let label = if hidden == 0 { "" } else if key == "before" { "‹ ${hidden}" } else { "${hidden} ›" }
+    v.text_box(key, label, .Fixed(TAB_MORE), .Hug, v.style(ui.Style { color: .Some(muted(app.look.light)), font: bar_font(app.look, LIST_PT), text_align: .Some(.Center), hover_color: .Some(paper(app.look.light)) }))
+    if hidden > 0 { v.on_click(Msg.SwitchTo { file: app.files[nearest].id }) }
+}
+
+priv fn entry_style(shown: bool, light: bool, mut v: ui.View<Msg>) -> ui.StyleId {
+    v.style(ui.Style { radius: 5.0, bg: if shown { .Some(code_bg(light)) } else { .None }, hover_bg: .Some(code_bg(light)) })
+}
+
+/// A dot for unsaved edits, "!" when another program changed the file as well.
+priv fn draw_mark(f: vellum.state.OpenFile, look: vellum.state.Look, mut v: ui.View<Msg>) {
+    let mark = if f.doc.file.conflict { "!" } else if f.doc.file.dirty { "●" } else { "" }
+    let ink = if f.doc.file.conflict { link(look.light) } else { muted(look.light) }
+    v.text_box("mark", mark, .Fixed(MARK_W), .Hug, v.style(ui.Style { color: .Some(ink), font: bar_font(look, 10.0) }))
+}
+
+/// The cross that closes a file. On the other rows it waits for the pointer.
+priv fn draw_close(file: u64, shown: bool, look: vellum.state.Look, mut v: ui.View<Msg>) {
+    v.text_box("close", "×", .Fixed(CLOSE_W), .Hug, v.style(ui.Style {
+        color: .Some(muted(look.light))
+        hover_color: .Some(paper(look.light))
+        font: bar_font(look, 14.0)
+        text_align: .Some(.Center)
+        opacity: if shown { 1.0 } else { 0.0 }
+        hover_opacity: .Some(1.0)
+        inherit_hover: true
+    }))
+    v.on_click(Msg.CloseFile { file })
+}
+
+/// Text that is not saved holds up a close or quit: what to do with it?
+priv fn draw_leaving(app: vellum.state.App, leaving: vellum.state.Leaving, mut v: ui.View<Msg>) {
+    let .Some(ix) = app.find_file(leaving.asking) else { return }
+    let f = app.files[ix].doc.file
+    let what = if f.path is .None { "is not saved" } else if f.conflict { "changed on disk, your edits are not saved" } else { "could not be saved" }
+    let text = "${app.files[ix].name()} ${what}. Save before ${if leaving.only is .Some(_) { "closing" } else { "quitting" }}?"
+    v.row("leaving", bar_box(app.look, mut v)) { mut v =>
+        let action = action_style(app.look, mut v)
+        let font = bar_font(app.look, STATUS_PT)
+        let cells = cells_in(v.vp().w - 2.0 * SIDE_PAD - 270.0, font, mut v)
+        v.text("what", ui.tokens.fit(text, cells, .Middle), v.style(ui.Style { color: .Some(paper(app.look.light)), font }))
+        v.space()
+        button("save", "Save…", Msg.SaveFirst, action, mut v)
+        button("drop", "Don't save", Msg.DropText, action, mut v)
+        button("cancel", "Cancel", Msg.StayOpen, action, mut v)
+    }
+}
+
+/// The first thing wrong with the config file.
+priv fn draw_problem(app: vellum.state.App, mut v: ui.View<Msg>) {
+    v.row("problem", bar_box(app.look, mut v)) { mut v =>
+        let font = bar_font(app.look, STATUS_PT)
+        let cells = cells_in(v.vp().w - 2.0 * SIDE_PAD - 60.0, font, mut v)
+        v.text("what", ui.tokens.fit(app.config.problems[0], cells, .Middle), v.style(ui.Style { color: .Some(paper(app.look.light)), font }))
+        v.space()
+        button("ok", "OK", Msg.DismissProblem, action_style(app.look, mut v), mut v)
+    }
+}

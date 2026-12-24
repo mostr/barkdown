@@ -11,20 +11,29 @@ pub fn on(mut app: vellum.state.App, move msg: vellum.view.Msg, mut cmds: ui.Cmd
         return
     }
     match move msg {
+        .SwitchTo { file } => if app.find_file(file) is .Some(ix) { app.switch_to(ix) }
+        .NextFile => app.step(true)
+        .PreviousFile => app.step(false)
+        .CloseFile { file } => app.work.push(vellum.state.Job { file, work: .Close })
+        .ToggleSidebar => app.sidebar = .Some(!app.has_sidebar())
         .FollowLink { target } => app.queue(.FollowLink(move target))
         .Hover { target } => app.hover = move target
         .Save => app.queue(.Save)
         .SaveAs => app.queue(.SaveAs)
-        .AutoSave => if app.file().doc.file.dirty && app.file().doc.file.path is .Some(_) { app.queue(.Save) }
+        .AutoSave { file } => {
+            if app.find_file(file) is .Some(ix) && app.files[ix].doc.file.dirty && app.files[ix].doc.file.path is .Some(_) {
+                app.work.push(vellum.state.Job { file, work: .Save })
+            }
+        }
         .KeepMine => app.queue(.KeepMine)
         .LoadTheirs => app.queue(.LoadTheirs)
-        // Both replace the document, so unsaved text blocks them.
-        .Open | .NewDoc if app.file().doc.file.dirty => app.status = UNSAVED
         .Open => app.queue(.Open)
-        .NewDoc => {
-            app.show(vellum.document.Document.new(""))
-            app.status = ""
-        }
+        .NewDoc => app.add(vellum.document.Document.new(""))
+        .Quit => app.queue(.Quit)
+        .SaveFirst => app.queue(.SaveFirst)
+        .DropText => app.queue(.DropText)
+        .StayOpen => app.leaving = .None
+        .DismissProblem => if !app.config.problems.is_empty() { app.config.problems.drop_front(1) }
         .ToggleTheme => app.look.light = !app.look.light
         .CycleMeasure => app.look.measure = app.look.measure.next()
         .ZoomIn => app.look.zoom(ZOOM_STEP)
@@ -36,8 +45,9 @@ pub fn on(mut app: vellum.state.App, move msg: vellum.view.Msg, mut cmds: ui.Cmd
 
 /// Messages about the window or the list of files, not the text on the page.
 priv fn is_for_window(msg: vellum.view.Msg) -> bool {
-    msg is .FollowLink { .. } | .Hover { .. } | .Save | .SaveAs | .AutoSave | .KeepMine | .LoadTheirs | .Open | .NewDoc
-        | .ToggleTheme | .CycleMeasure | .ZoomIn | .ZoomOut | .ZoomReset
+    msg is .FollowLink { .. } | .Hover { .. } | .Save | .SaveAs | .AutoSave { .. } | .KeepMine | .LoadTheirs | .Open | .NewDoc
+        | .SwitchTo { .. } | .NextFile | .PreviousFile | .CloseFile { .. } | .ToggleSidebar | .Quit | .SaveFirst | .DropText | .StayOpen
+        | .DismissProblem | .ToggleTheme | .CycleMeasure | .ZoomIn | .ZoomOut | .ZoomReset
 }
 
 /// What a message about the page does to the file on it. Answers work for the
@@ -121,12 +131,16 @@ priv fn on_find(mut f: vellum.state.OpenFile, move msg: vellum.view.Msg, mut cmd
             f.find = .Some(move find)
         }
         f.scroll.focus_turns = 0
+        f.in_find = true
         cmds.focus(vellum.view.find_id())
         return
     }
     let .Some(find) = std.mem.replace(mut f.find, .None) else { return }
     match move msg {
-        .FindQuery { text } => find.search(mut f.doc, text)
+        .FindQuery { text } => {
+            f.in_find = true
+            find.search(mut f.doc, text)
+        }
         .FindNext => find.step(mut f.doc, true)
         .FindPrev => find.step(mut f.doc, false)
         _ => return focus_doc(mut f, mut cmds)
@@ -144,12 +158,13 @@ priv fn step_block(mut f: vellum.state.OpenFile, down: bool, mut cmds: ui.Cmds<v
 /// After an edit: keep the caret in view, and save soon.
 priv fn edited(mut f: vellum.state.OpenFile, mut cmds: ui.Cmds<vellum.view.Msg>) {
     f.scroll.to_caret = true
-    if f.doc.file.path is .Some(_) { cmds.after(std.time.millis(AUTOSAVE_MS), .AutoSave) }
+    if f.doc.file.path is .Some(_) { cmds.after(std.time.millis(AUTOSAVE_MS), .AutoSave { file: f.id }) }
 }
 
 /// Gives the keyboard to the block with the caret. ui drops the request for a
 /// block that is still off screen, so the loop tries again.
 priv fn focus_doc(mut f: vellum.state.OpenFile, mut cmds: ui.Cmds<vellum.view.Msg>) {
+    f.in_find = false
     let .Some(block) = f.doc.focus() else { return }
     cmds.focus(vellum.view.block_id(block))
     f.scroll.wait_for_focus()

@@ -22,8 +22,8 @@ pub enum Msg {
     Open
     NewDoc
     ToggleTask { block: u64, task: u64 }
-    /// Fired by the idle auto-save timer.
-    AutoSave
+    /// Fired by the idle auto-save timer, for the file that was edited.
+    AutoSave { file: u64 }
     /// Switches the light/dark palette.
     ToggleTheme
     /// Text size steps (Cmd+=, Cmd+-, Cmd+0).
@@ -57,4 +57,19 @@ pub enum Msg {
     /// The conflict bar's two answers.
     KeepMine
     LoadTheirs
+    /// The open files.
+    SwitchTo { file: u64 }
+    NextFile
+    PreviousFile
+    CloseFile { file: u64 }
+    ToggleSidebar
+    /// The window's close button, or Quit.
+    Quit
+    /// Answers to the question about unsaved text: save it, give it up, or
+    /// don't close after all.
+    SaveFirst
+    DropText
+    StayOpen
+    /// The user has read the first problem with the config.
+    DismissProblem
 }

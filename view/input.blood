@@ -14,12 +14,16 @@ priv fn typing_reply(kind: ui.InputKind, mods: ui.Mods) -> ui.Reply<Msg> {
 }
 
 priv fn key_reply(key: ui.KeyIn, mods: ui.Mods) -> ui.Reply<Msg> {
+    // Free for shortcuts, though `ui` reads it as Cmd with an arrow.
+    if mods.cmd && mods.opt && (key is .Left | .Right | .Up | .Down) { return .Pass }
     let ours = match key {
         // Printable characters also arrive as plain keys.
         .Char { ch } if mods == (ui.Mods {}) => return .Send(Msg.Typed { text: std.text.from_scalar(ch) })
         .Space if mods == (ui.Mods {}) => return .Send(Msg.Typed { text: " " })
         .Char { ch } if ch == 'b' || ch == 'i' => mods == (ui.Mods { cmd: true })
-        .Enter | .Tab | .Up | .Down | .Home | .End => true
+        // With other modifiers they are free for shortcuts.
+        .Enter | .Tab => !mods.cmd && !mods.ctrl && !mods.opt
+        .Up | .Down | .Home | .End => !mods.ctrl
         _ => false
     }
     if ours || !(ui.edit_key(key, mods) is .Pass) { .Send(Msg.Key { key, mods }) } else { .Pass }
@@ -58,6 +62,7 @@ priv fn row_key_reply(layout: EditorLayout, key: ui.KeyIn, mods: ui.Mods) -> ui.
     let rows = layout.rows
     let k = layout.caret_row
     let extend = mods.shift
+    if mods.ctrl || mods.cmd && mods.opt { return key_reply(key, mods) }
     match key {
         // To the ends of the document: not a matter of rows.
         .Up | .Down if mods.cmd => key_reply(key, mods)

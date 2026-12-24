@@ -1,0 +1,192 @@
+// Closing files and quitting: no unsaved text goes without the user saying so.
+namespace vellum.tests
+
+fn question(d: Desk) -> str { text_of(d, ui.key("root").child("leaving").child("what")) }
+fn answer(mut d: Desk, key: str) needs { std.sys.Fs, ui.desktop.Host } {
+    click(mut d, ui.key("root").child("leaving").child(key))
+    work(mut d)
+}
+fn close_shown(mut d: Desk) needs { std.sys.Fs, ui.desktop.Host } { press_and_work(mut d, .Char { ch: 'w' }, CMD) }
+fn quit(mut d: Desk) needs { std.sys.Fs, ui.desktop.Host } {
+    let cmds = ui.Cmds.new<vellum.view.Msg>()
+    vellum.app.on(mut d.app, .Quit, mut cmds)
+    work(mut d)
+}
+/// Adds an untitled file holding `text`.
+fn draft(mut d: Desk, text: str) {
+    hit(mut d, .Char { ch: 'n' }, CMD)
+    click_block(mut d, 0)
+    say(mut d, text)
+}
+
+test "closing a file shows its neighbour, closing the last leaves a blank page" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let d = with_files(["a.md", "b.md", "c.md"])?
+        next(mut d)
+        close_shown(mut d)
+        assert sidebar(d) == "a.md | c.md" && title(d) == "c.md"
+        close_shown(mut d)
+        assert title(d) == "a.md"
+        close_shown(mut d)
+        assert title(d) == "Untitled" && shown_text(d) == "" && d.app.files.len() == 1
+        close_shown(mut d)
+        assert title(d) == "Untitled"
+        click_block(mut d, 0)
+        say(mut d, "on")
+        assert shown_text(d) == "on"
+    }
+}
+test "a file closes from its row in the sidebar without being shown first" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let d = with_files(["a.md", "b.md", "c.md"])?
+        next(mut d)
+        click(mut d, vellum.view.row_id(d.app.files[0].id).child("close"))
+        work(mut d)
+        assert sidebar(d) == "b.md | c.md" && title(d) == "b.md"
+        click(mut d, vellum.view.row_id(d.app.files[1].id).child("close"))
+        work(mut d)
+        assert title(d) == "b.md" && d.app.files.len() == 1
+    }
+}
+test "closing a file with a name writes its last edits" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let d = with_files(["a.md", "b.md"])?
+        click_block(mut d, 0)
+        say(mut d, "last ")
+        next(mut d)
+        click(mut d, vellum.view.row_id(d.app.files[0].id).child("close"))
+        work(mut d)
+        assert read("/d/a.md").starts_with("last ") && sidebar(d) == "" && title(d) == "b.md"
+    }
+}
+test "closing an untitled file with text asks: cancel keeps it, Don't save drops it" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let d = with_files(["a.md"])?
+        draft(mut d, "words")
+        close_shown(mut d)
+        assert question(d).contains("Untitled")
+        answer(mut d, "cancel")
+        assert question(d) == "" && shown_text(d) == "words"
+        close_shown(mut d)
+        hit(mut d, .Escape, PLAIN)
+        assert question(d) == "" && shown_text(d) == "words"
+        close_shown(mut d)
+        answer(mut d, "drop")
+        assert title(d) == "a.md" && d.app.files.len() == 1
+    }
+}
+test "saving from the question closes the file, a cancelled dialog asks again" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let d = with_files(["a.md"])?
+        draft(mut d, "words")
+        close_shown(mut d)
+        ui.desktop.MemoryDesktopCtrl.push_save_reply(.None)
+        answer(mut d, "save")
+        assert question(d) != "" && shown_text(d) == "words"
+        ui.desktop.MemoryDesktopCtrl.push_save_reply(.Some("/d/a.md"))
+        answer(mut d, "save")
+        assert question(d) != "" && read("/d/a.md").starts_with("/d/a.md")
+        ui.desktop.MemoryDesktopCtrl.push_save_reply(.Some("/d/new.md"))
+        answer(mut d, "save")
+        assert read("/d/new.md") == "words" && title(d) == "a.md"
+    }
+}
+test "closing in a conflict or without a writable place asks and leaves the disk alone" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let d = with_files(["a.md", "b.md"])?
+        click_block(mut d, 0)
+        say(mut d, "mine ")
+        write("/d/a.md", "theirs")?
+        close_shown(mut d)
+        assert question(d).contains("a.md") && read("/d/a.md") == "theirs"
+        // The conflict bar's answers settle it as well.
+        click(mut d, ui.key("root").child("conflict").child("mine"))
+        work(mut d)
+        assert read("/d/a.md").starts_with("mine ") && title(d) == "b.md"
+        click_block(mut d, 0)
+        say(mut d, "more ")
+        d.app.files[0].doc.file.path = .Some("/no-such-folder/b.md")
+        close_shown(mut d)
+        assert question(d).contains("b.md") && shown_text(d).starts_with("more ")
+    }
+}
+test "quitting without unsaved text asks nothing" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let d = with_files(["a.md", "b.md"])?
+        draft(mut d, "  ")
+        quit(mut d)
+        assert d.app.quit
+        let welcome = open("welcome")
+        quit(mut welcome)
+        assert welcome.app.quit
+    }
+}
+test "quitting writes files with a name, in the background too, and asks for each other one" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let d = with_files(["a.md", "b.md"])?
+        click_block(mut d, 0)
+        say(mut d, "last ")
+        draft(mut d, "one")
+        draft(mut d, "two")
+        next(mut d)
+        next(mut d)
+        quit(mut d)
+        assert !d.app.quit && read("/d/a.md").starts_with("last ")
+        assert shown_text(d) == "one" && question(d).contains(title(d).replace("● ", ""))
+        ui.desktop.MemoryDesktopCtrl.push_save_reply(.Some("/d/one.md"))
+        answer(mut d, "save")
+        assert !d.app.quit && read("/d/one.md") == "one" && shown_text(d) == "two"
+        answer(mut d, "drop")
+        assert d.app.quit
+    }
+}
+test "cancelling a quit part-way keeps every file, also the ones already given up" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let d = open("")
+        draft(mut d, "one")
+        draft(mut d, "two")
+        quit(mut d)
+        assert shown_text(d) == "one"
+        answer(mut d, "drop")
+        assert !d.app.quit && shown_text(d) == "two"
+        answer(mut d, "cancel")
+        assert !d.app.quit && d.app.files.len() == 2
+        next(mut d)
+        assert shown_text(d) == "one"
+        // The next quit starts over.
+        quit(mut d)
+        assert question(d) != "" && shown_text(d) == "one"
+    }
+}
+test "text typed after giving a file up is asked about again" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let d = open("")
+        draft(mut d, "one")
+        draft(mut d, "two")
+        quit(mut d)
+        answer(mut d, "drop")
+        next(mut d)
+        click_block(mut d, 0)
+        say(mut d, "more ")
+        next(mut d)
+        answer(mut d, "drop")
+        assert !d.app.quit && shown_text(d).contains("more ")
+    }
+}
+test "quitting in a conflict in the background keeps both versions until the user picks" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let d = with_files(["a.md", "b.md"])?
+        click_block(mut d, 0)
+        say(mut d, "mine ")
+        next(mut d)
+        write("/d/a.md", "theirs")?
+        quit(mut d)
+        assert !d.app.quit && title(d) == "● a.md" && question(d).contains("a.md")
+        ui.desktop.MemoryDesktopCtrl.push_save_reply(.None)
+        answer(mut d, "save")
+        assert !d.app.quit && shown_text(d).starts_with("mine ")
+        ui.desktop.MemoryDesktopCtrl.push_save_reply(.Some("/d/mine.md"))
+        answer(mut d, "save")
+        assert d.app.quit && read("/d/a.md") == "theirs" && read("/d/mine.md").starts_with("mine ")
+    }
+}

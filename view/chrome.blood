@@ -7,7 +7,7 @@ priv const TITLE_H: f32 = 30.0
 /// title stays centered.
 priv const TITLE_SIDE: f32 = 84.0
 /// Footer width taken by its controls, gaps and padding.
-priv const FOOTER_FIXED: f32 = 345.0
+priv const FOOTER_FIXED: f32 = 425.0
 /// A shortened text says nothing below this many characters.
 priv const MIN_CELLS: u64 = 6
 
@@ -41,6 +41,7 @@ priv fn draw_footer(app: vellum.state.App, mut v: ui.View<Msg>) {
             hover_color: .Some(paper(light))
             hover_bg: .Some(code_bg(light))
         })
+        button("files", "${app.files.len()} file${if app.files.len() == 1 { "" } else { "s" }}", Msg.ToggleSidebar, control, mut v)
         button("theme", if light { "light" } else { "dark" }, Msg.ToggleTheme, control, mut v)
         button("measure", measure_label(app.look.measure), Msg.CycleMeasure, control, mut v)
         // Zoom: smaller, the level (click resets), larger.

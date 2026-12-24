@@ -1,0 +1,131 @@
+/// Keyboard shortcuts: the commands that have one, and how one is written.
+namespace vellum.config
+
+@derive(Copy, Eq, Show)
+pub enum Command {
+    NewFile
+    OpenFile
+    Save
+    SaveAs
+    CloseFile
+    NextFile
+    PreviousFile
+    ToggleSidebar
+    Find
+    ToggleTheme
+    ZoomIn
+    ZoomOut
+    ZoomReset
+}
+
+pub struct Shortcut {
+    pub command: Command
+    /// What the command is called in the config file.
+    pub name: str
+    /// `.None` when the user took the shortcut away.
+    pub keys: Option<Chord>
+    standard: Option<Chord>
+    /// The config line that set it, 0 for the default.
+    line: u64 = 0
+}
+
+/// A key with the modifiers held.
+@derive(Copy, Eq, Show)
+pub struct Chord { pub key: ui.KeyIn, pub mods: ui.Mods }
+
+priv fn default_shortcuts() -> Vec<Shortcut> {
+    let out: Vec<Shortcut> = []
+    for (command, name, keys) in [
+        (Command.NewFile, "new_file", "cmd+n")
+        (Command.OpenFile, "open_file", "cmd+o")
+        (Command.Save, "save", "cmd+s")
+        (Command.SaveAs, "save_as", "cmd+shift+s")
+        (Command.CloseFile, "close_file", "cmd+w")
+        (Command.NextFile, "next_file", "ctrl+tab")
+        (Command.PreviousFile, "previous_file", "ctrl+shift+tab")
+        (Command.ToggleSidebar, "toggle_sidebar", "cmd+\\")
+        (Command.Find, "find", "cmd+f")
+        (Command.ToggleTheme, "toggle_theme", "cmd+shift+l")
+        (Command.ZoomIn, "zoom_in", "cmd+=")
+        (Command.ZoomOut, "zoom_out", "cmd+-")
+        (Command.ZoomReset, "zoom_reset", "cmd+0")
+    ] {
+        let chord = Chord.from_text(keys)
+        out.push(Shortcut { command, name: name.clone(), keys: chord, standard: chord })
+    }
+    out
+}
+
+/// The shortcut of the command called `name`, as it is written in the file.
+pub fn Config.shortcut_text(c: Config, name: str) -> str {
+    let .Some(i) = c.shortcuts.find_index({ s => s.name == name }) else { return "" }
+    if c.shortcuts[i].keys is .Some(keys) { keys.text() } else { "none" }
+}
+
+priv const KEY_NAMES: [(str, ui.KeyIn); 15] = [
+    ("tab", .Tab), ("enter", .Enter), ("escape", .Escape), ("space", .Space), ("backspace", .Backspace)
+    ("delete", .Delete), ("home", .Home), ("end", .End), ("pageup", .PageUp), ("pagedown", .PageDown)
+    ("left", .Left), ("right", .Right), ("up", .Up), ("down", .Down), ("plus", .Char { ch: 43 })
+]
+
+/// Reads "cmd+shift+s": modifiers, then one key.
+pub fn Chord.from_text(text: str) -> Option<Chord> {
+    let parts = std.text.ascii_lower_str(text).split("+").map { p => p.trim() }
+    let mods = ui.Mods {}
+    for i in 0..parts.len() - 1 {
+        match parts[i] {
+            "cmd" | "command" => mods.cmd = true
+            "ctrl" | "control" => mods.ctrl = true
+            "opt" | "option" | "alt" => mods.opt = true
+            "shift" => mods.shift = true
+            _ => return .None
+        }
+    }
+    .Some(Chord { key: key_named(parts[parts.len() - 1])?, mods })
+}
+
+priv fn key_named(name: str) -> Option<ui.KeyIn> {
+    for (known, key) in KEY_NAMES { if known == name { return .Some(key) } }
+    if std.text.char_count(name) == 1 { return .Some(.Char { ch: std.text.decode_char(name, 0).c }) }
+    if !name.starts_with("f") { return .None }
+    let n = std.num.parse_u64(name[1..]) ?? 0
+    if n >= 1 && n <= 12 { .Some(.F { n: n.to_u8() }) } else { .None }
+}
+
+pub fn Chord.text(c: Chord) -> str {
+    let out = ""
+    for (held, name) in [(c.mods.ctrl, "ctrl+"), (c.mods.cmd, "cmd+"), (c.mods.opt, "opt+"), (c.mods.shift, "shift+")] {
+        if held { out.push(name) }
+    }
+    out.push(key_text(c.key))
+    out
+}
+
+priv fn key_text(key: ui.KeyIn) -> str {
+    for (name, known) in KEY_NAMES { if known == key { return name.clone() } }
+    match key {
+        .Char { ch } => std.text.from_scalar(ch)
+        .F { n } => "f${n}"
+        _ => ""
+    }
+}
+
+/// Whether a command can have these keys: they type nothing, the editor does
+/// not use them, and macOS' own menu does not take them first.
+pub fn Chord.is_free(c: Chord) -> bool {
+    let m = c.mods
+    if c.key is .F { .. } { return true }
+    if !m.cmd && !m.ctrl && !m.opt { return false }
+    if m.cmd && m.opt && (c.key is .Left | .Right | .Up | .Down) { return true }
+    if !(ui.edit_key(c.key, m) is .Pass) { return false }
+    match c.key {
+        // Option with a letter types a special character.
+        .Char { .. } if !m.cmd && !m.ctrl => false
+        .Up | .Down | .Home | .End => m.ctrl
+        // Bold, italic and find next; Quit, Hide, Minimize, Close Window and
+        // Enter Full Screen.
+        .Char { ch } if m.cmd && !m.ctrl && !m.opt => !(ch == 'b' && !m.shift || ch == 'i' && !m.shift || ch == 'g' || ch == 'q' || ch == 'h' || ch == 'm' || ch == 'w' && m.shift)
+        .Char { ch } if m.cmd && (m.opt || m.ctrl) => ch != 'h' && !(ch == 'f' && m.ctrl)
+        _ => true
+    }
+}
