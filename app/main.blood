@@ -24,6 +24,8 @@ struct Turn {
     laid_out: bool = false
     has_fonts: bool = false
     size: ui.Size = ui.Size { w: 0.0, h: 0.0 }
+    /// The window has the keyboard.
+    focused: bool = false
     looked_at: u64 = 0
     /// The file the pictures were last gathered for.
     pictured: u64 = std.u64.MAX
@@ -122,13 +124,18 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, vellum.view.Msg>, mut app: vellum.stat
 }
 
 /// Everything that follows from the turn's messages.
-priv fn finish_turn(mut r: ui.app.Runner<ui.app.Main, vellum.view.Msg>, mut app: vellum.state.App, mut t: Turn) needs { ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+fn finish_turn(mut r: ui.app.Runner<ui.app.Main, vellum.view.Msg>, mut app: vellum.state.App, mut t: Turn) needs { ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
     // A resize lays out against the previous viewport for one frame; draw
     // again once the size settles, so the column centers.
     if r.window(ui.app.MAIN) is .Some(info) && (info.w != t.size.w || info.h != t.size.h) {
         t.size = ui.Size { w: info.w, h: info.h }
         r.invalidate(ui.app.MAIN)
     }
+    show_cursor(mut r)
+    // Moving on to another app counts as leaving the file.
+    let focused = if r.window(ui.app.MAIN) is .Some(info) { info.focused } else { false }
+    if t.focused && !focused { app.save_left() }
+    t.focused = focused
     if app.is_scroll_pending() {
         if t.laid_out && r.find_slot(ui.app.MAIN) is .Some(slot) && move r.take_slot(slot) is .Some(lease) {
             defer r.restore_slot(slot, move lease)
@@ -148,6 +155,16 @@ priv fn finish_turn(mut r: ui.app.Runner<ui.app.Main, vellum.view.Msg>, mut app:
     if load_pictures(mut r, mut app, mut t, look) || changed {
         t.laid_out = false
         redraw(mut r)
+    }
+}
+
+/// The sidebar's edge shows that it can be dragged.
+priv fn show_cursor(mut r: ui.app.Runner<ui.app.Main, vellum.view.Msg>) needs { ui.WindowHost } {
+    let .Some(slot) = r.find_slot(ui.app.MAIN) else { return }
+    if move r.take_slot(slot) is .Some(lease) {
+        defer r.restore_slot(slot, move lease)
+        let on_grip = lease.session.scene.hovered() == vellum.view.grip_id()
+        let _ = lease.sh.set_cursor(if on_grip { .ResizeEW } else { .Default })
     }
 }
 

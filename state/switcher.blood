@@ -1,0 +1,98 @@
+/// The search box that goes to an open file, by its name or by what it says.
+namespace vellum.state
+
+pub struct Switcher {
+    pub query: str = ""
+    pub hits: Vec<Hit> = []
+    /// The chosen one.
+    pub at: u64 = 0
+}
+
+pub struct Hit {
+    /// The id of the file.
+    pub file: u64
+    /// Where in its text; `.None` when the name itself matched.
+    pub place: Option<Place> = .None
+}
+
+/// A match in a text, with the line around it.
+pub struct Place {
+    pub before: str
+    pub found: str
+    pub after: str
+    start: u64
+    end: u64
+    /// The text this was found in.
+    version: u64
+}
+
+/// Results taken from the text of one file, and in total.
+priv const PER_FILE: u64 = 5
+priv const MOST: u64 = 60
+/// How much of the line to show before a match.
+priv const LEAD: u64 = 24
+priv const TAIL: u64 = 160
+
+/// Opens the search box with every open file in it, the one being shown chosen.
+pub fn App.open_switcher(mut app: App) {
+    app.search_files("")
+    if app.switcher is .Some(s) { app.switcher = .Some(Switcher { at: app.active, ..s.clone() }) }
+}
+
+/// Closes it; the keyboard goes back to where it was.
+pub fn App.close_switcher(mut app: App) {
+    app.switcher = .None
+    app.files[app.active].scroll.wait_for_focus()
+}
+
+/// Looks for `query`: files called so come first, then lines that contain it.
+pub fn App.search_files(mut app: App, query: str) {
+    let hits: Vec<Hit> = []
+    for f in app.files { if query.is_empty() || is_in(f.name(), query) { hits.push(Hit { file: f.id }) } }
+    if !query.is_empty() {
+        for f in app.files {
+            if !is_in(f.name(), query) && f.doc.file.path is .Some(p) && is_in(vellum.paths.short_folder(p, app.home), query) { hits.push(Hit { file: f.id }) }
+        }
+        for f in app.files {
+            for (start, end) in vellum.document.matches(f.doc.text, query, PER_FILE) {
+                if hits.len() < MOST { hits.push(Hit { file: f.id, place: .Some(place_in(f.doc, start, end)) }) }
+            }
+        }
+    }
+    app.switcher = .Some(Switcher { query: query.clone(), hits })
+}
+
+priv fn is_in(text: str, query: str) -> bool { !vellum.document.matches(text, query, 1).is_empty() }
+
+priv fn place_in(d: vellum.document.Document, start: u64, end: u64) -> Place {
+    let from = vellum.source.line_start(d.text, start)
+    let to = std.num.max(vellum.source.line_end(d.text, end), end)
+    let near = if start - from > LEAD { d.text.floor_char_boundary(start - LEAD) } else { from }
+    let far = if to - end > TAIL { d.text.floor_char_boundary(end + TAIL) } else { to }
+    let before = std.text.trim_start(d.text[near..start])
+    let found = d.text[start..end].clone().replace("\n", " ")
+    Place { before: "${if near > from { "…" } else { "" }}${before}", found, after: d.text[end..far].clone(), start, end, version: d.version }
+}
+
+/// Moves the choice, around the ends.
+pub fn App.step_switcher(mut app: App, down: bool) {
+    let .Some(s) = std.mem.replace(mut app.switcher, .None) else { return }
+    let n = s.hits.len()
+    if n > 0 { s.at = (s.at + (if down { 1 } else { n - 1 })) % n }
+    app.switcher = .Some(move s)
+}
+
+/// Shows the chosen result, or number `at`, and closes the box.
+pub fn App.go_to_hit(mut app: App, at: Option<u64>) {
+    let .Some(s) = std.mem.replace(mut app.switcher, .None) else { return }
+    let k = at ?? s.at
+    if k >= s.hits.len() { return app.close_switcher() }
+    let .Some(ix) = app.find_file(s.hits[k].file) else { return app.close_switcher() }
+    app.switch_to(ix)
+    let .Some(place) = s.hits[k].place else { return }
+    // Another program may have changed the text since.
+    if app.files[ix].doc.version != place.version { return }
+    app.files[ix].doc.select(place.start, place.end)
+    app.files[ix].in_find = false
+    app.files[ix].scroll.to_caret = true
+}

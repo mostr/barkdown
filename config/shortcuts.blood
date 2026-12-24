@@ -11,6 +11,7 @@ pub enum Command {
     NextFile
     PreviousFile
     ToggleSidebar
+    SearchFiles
     Find
     ToggleTheme
     ZoomIn
@@ -43,7 +44,8 @@ priv fn default_shortcuts() -> Vec<Shortcut> {
         (Command.CloseFile, "close_file", "cmd+w")
         (Command.NextFile, "next_file", "ctrl+tab")
         (Command.PreviousFile, "previous_file", "ctrl+shift+tab")
-        (Command.ToggleSidebar, "toggle_sidebar", "cmd+\\")
+        (Command.ToggleSidebar, "toggle_sidebar", "cmd+1")
+        (Command.SearchFiles, "search_files", "cmd+p")
         (Command.Find, "find", "cmd+f")
         (Command.ToggleTheme, "toggle_theme", "cmd+shift+l")
         (Command.ZoomIn, "zoom_in", "cmd+=")

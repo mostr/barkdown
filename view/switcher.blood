@@ -1,0 +1,76 @@
+/// The search box over the page: open files by name, and by what they say.
+namespace vellum.view
+
+priv const BOX_W: f32 = 540.0
+priv const RESULT_H: f32 = 27.0
+/// More results than this move past as the choice does.
+priv const ROWS: u64 = 9
+
+pub fn switcher_id() -> ui.Id { ui.key("root").child("body").child("page").child("switcher") }
+
+/// The field, for keyboard focus.
+pub fn switcher_field() -> ui.Id { switcher_id().child("panel").child("q") }
+
+priv fn draw_switcher(app: vellum.state.App, found: vellum.state.Switcher, page_w: f32, mut v: ui.View<Msg>) {
+    let light = app.look.light
+    let width = std.num.min(BOX_W, page_w - 24.0)
+    v.stack("switcher", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { overlay: true }), pad: top_left((page_w - width) / 2.0, 24.0) }) { mut v =>
+        // A press beside the box closes it.
+        v.on_click(Msg.ToggleSwitcher)
+        let frame = v.style(ui.Style { overlay: true, bg: .Some(bg(light)), border_w: 1.0, border: .Some(hairline(light)), radius: 8.0, shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: if light { 0.12 } else { 0.4 } })
+        v.col("panel", ui.Box { w: .Fixed(width), h: .Hug, gap: 1.0, pad: ui.Insets.xy(6.0, 6.0), style: frame }) { mut v =>
+            // Presses inside do not reach what is behind.
+            v.on_input(|move _ev| .Take)
+            let ink = v.style(ui.Style { bg: .Some(code_bg(light)), radius: 5.0, color: .Some(if found.query.is_empty() { faint(light) } else { paper(light) }), font: bar_font(app.look, vellum.layout.BODY_PT) })
+            v.field("q", "Search open files", found.query, ui.FieldSpec { h: .Fixed(32.0), style: ink }, |move text| Msg.SwitcherQuery { text })
+            v.on_key(.Up, ui.Mods {}, Msg.SwitcherStep { down: false })
+            v.on_key(.Down, ui.Mods {}, Msg.SwitcherStep { down: true })
+            v.on_key(.Enter, ui.Mods {}, Msg.SwitcherGo { at: .None })
+            v.on_key(.Escape, ui.Mods {}, Msg.ToggleSwitcher)
+            draw_results(app, found, width - 14.0, mut v)
+        }
+    }
+}
+
+priv fn draw_results(app: vellum.state.App, found: vellum.state.Switcher, width: f32, mut v: ui.View<Msg>) {
+    let light = app.look.light
+    let n = found.hits.len()
+    if n == 0 { return v.text("none", "Nothing found", v.style(ui.Style { color: .Some(muted(light)), font: bar_font(app.look, LIST_PT), pad: ui.Insets.xy(10.0, 6.0) })) }
+    let count = std.num.min(n, ROWS)
+    let first = std.num.min(found.at - std.num.min(found.at, count / 2), n - count)
+    for i in first..first + count { draw_result(app, found, i, width, mut v) }
+}
+
+priv fn draw_result(app: vellum.state.App, found: vellum.state.Switcher, i: u64, width: f32, mut v: ui.View<Msg>) {
+    let light = app.look.light
+    let hit = found.hits[i]
+    let .Some(ix) = app.find_file(hit.file) else { return }
+    let fill = if i == found.at { sel(light) } else { ui.Color.clear() }
+    let font = bar_font(app.look, LIST_PT)
+    let quiet = v.style(ui.Style { color: .Some(muted(light)), font })
+    let strong = v.style(ui.Style { color: .Some(paper(light)), font })
+    let cells = cells_in(width - 32.0, font, mut v)
+    v.row_ix(i, ui.Box { w: .Fill, h: .Fixed(RESULT_H), align: .Center, pad: ui.Insets.xy(10.0, 0.0), style: v.style(ui.Style { radius: 5.0, bg: .Some(fill), hover_bg: .Some(if i == found.at { fill } else { code_bg(light) }), pressed_bg: .Some(fill) }) }) { mut v =>
+        v.on_click(Msg.SwitcherGo { at: .Some(i) })
+        if hit.place is .Some(place) {
+            // A third for the name, the rest for the line; the match shows whole.
+            let name = ui.tokens.fit(app.files[ix].name(), cells / 3, .Middle)
+            let left = cells - std.num.min(cells, name.str_width())
+            v.text("name", name, quiet)
+            v.spacer("gap", .Fixed(12.0), .Fixed(1.0))
+            let found_text = ui.tokens.fit(place.found, left, .Right)
+            left -= std.num.min(left, found_text.str_width())
+            let before = if place.before.str_width() * 2 <= left { place.before.clone() } else { "" }
+            left -= before.str_width()
+            v.text("before", before, quiet)
+            v.text("found", found_text, strong)
+            v.text("after", ui.tokens.fit(place.after, left, .Right), quiet)
+        } else {
+            let name = ui.tokens.fit(app.files[ix].name(), cells, .Middle)
+            let left = cells - std.num.min(cells, name.str_width())
+            v.text("name", name, strong)
+            v.spacer("gap", .Fixed(12.0), .Fixed(1.0))
+            if app.files[ix].doc.file.path is .Some(p) && left >= MIN_CELLS { v.text("folder", ui.tokens.fit(vellum.paths.short_folder(p, app.home), left, .Middle), v.style(ui.Style { color: .Some(faint(light)), font })) }
+        }
+    }
+}

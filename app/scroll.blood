@@ -19,6 +19,8 @@ pub fn turn_page(mut w: ui.Scene<vellum.view.Msg>, mut app: vellum.state.App) {
 
 /// Does what the file's `scroll` asks for.
 pub fn after_input(mut w: ui.Scene<vellum.view.Msg>, mut app: vellum.state.App) {
+    // Right after a switch the old page may still be the one laid out.
+    if w.rect_of(vellum.view.page_mark(app.file().id)) is .None { return }
     if std.mem.replace(mut app.reveal, false) { show_row(mut w, mut app) }
     let asked = app.file().scroll
     app.files[app.active].scroll = vellum.state.Scroll { focus_turns: asked.focus_turns }
@@ -43,13 +45,14 @@ priv fn retry_focus(mut w: ui.Scene<vellum.view.Msg>, mut app: vellum.state.App,
     if app.file().scroll.focus_turns == 0 { return }
     app.files[app.active].scroll.focus_turns -= 1
     let f = app.file()
-    let id = if f.in_find && f.find is .Some(_) { vellum.view.find_id() } else if f.doc.focus() is .Some(block) { vellum.view.block_id(block) } else { ui.Id.none() }
-    let settled = id.is_none() || w.focused() == id
-    if settled || w.control(id) is .Some(_) {
+    let id = if app.switcher is .Some(_) { vellum.view.switcher_field() } else if f.in_find && f.find is .Some(_) { vellum.view.find_id() } else if f.doc.focus() is .Some(block) { vellum.view.block_id(block) } else { ui.Id.none() }
+    let settled = w.focused() == id
+    if settled || !id.is_none() && w.control(id) is .Some(_) {
         app.files[app.active].scroll.focus_turns = 0
     } else {
-        // Its block is out of sight, maybe for good. Any block in sight passes
-        // typing on to the caret, and that brings the caret back.
+        // No caret, or its block is out of sight, maybe for good. Any block in
+        // sight passes typing on to the caret, and that brings the caret back;
+        // it also takes the keyboard from the button that was clicked.
         id = block_in_sight(w, view, app.file().doc.blocks.len()) ?? ui.Id.none()
         settled = id.is_none() || w.focused() == id
     }
@@ -57,7 +60,8 @@ priv fn retry_focus(mut w: ui.Scene<vellum.view.Msg>, mut app: vellum.state.App,
 }
 
 priv fn block_in_sight(w: ui.Scene<vellum.view.Msg>, view: ui.Rect, blocks: u64) -> Option<ui.Id> {
-    for i in 0..blocks {
+    // An empty page draws its hint as block 0.
+    for i in 0..std.num.max(blocks, 1) {
         let id = vellum.view.block_id(i)
         if w.rect_of(id) is .Some(r) && r.y + r.h > view.y && w.control(id) is .Some(_) { return .Some(id) }
     }

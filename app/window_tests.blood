@@ -87,17 +87,6 @@ test "zoom steps, resets and stops at its ends" {
     hit(mut d, .Char { ch: '0' }, CMD)
     assert text_of(d, zoom) == "100%"
 }
-test "auto-save only writes documents that have a file" {
-    let d = open("x")
-    let cmds = ui.Cmds.new<vellum.view.Msg>()
-    d.app.files[0].doc.file.dirty = true
-    vellum.app.on(mut d.app, .AutoSave { file: 0 }, mut cmds)
-    assert d.app.work.is_empty()
-    d.app.files[0].doc.file.path = .Some("/a.md")
-    vellum.app.on(mut d.app, .AutoSave { file: 0 }, mut cmds)
-    assert d.app.work == [vellum.state.Job { file: 0, work: .Save }]
-}
-
 test "typing at the end keeps the caret in sight" {
     let d = open(lines(40))
     d.app.files[0].doc.enter_end()

@@ -2,9 +2,14 @@
 /// before unsaved text goes.
 namespace vellum.view
 
-/// The sidebar takes a share of the window between these widths.
+/// Until the user drags its edge, the sidebar takes a share of the window
+/// between these widths.
 priv const SIDEBAR_MIN: f32 = 130.0
 priv const SIDEBAR_MAX: f32 = 220.0
+/// The user can go narrower, and up to half of the window.
+priv const SIDEBAR_LEAST: f32 = 100.0
+/// The part of its edge that takes the pointer; the line is in the middle.
+priv const GRIP_W: f32 = 7.0
 priv const TAB_H: f32 = 28.0
 priv const TAB_MIN: f32 = 110.0
 priv const TAB_MAX: f32 = 200.0
@@ -17,21 +22,32 @@ priv const CLOSE_W: f32 = 20.0
 
 pub fn sidebar_id() -> ui.Id { ui.key("root").child("body").child("files") }
 
+/// The edge between the sidebar and the page.
+pub fn grip_id() -> ui.Id { ui.key("root").child("body").child("grip") }
+
 /// The row of an open file in the sidebar.
 pub fn row_id(file: u64) -> ui.Id { sidebar_id().child("list").index(file) }
 
 /// What the sidebar leaves of a window `window_w` wide goes to the page.
 priv fn sidebar_width(app: vellum.state.App, window_w: f32) -> f32 {
-    if app.has_sidebar() { std.num.clamp(window_w * 0.25, SIDEBAR_MIN, SIDEBAR_MAX) } else { 0.0 }
+    if !app.has_sidebar() { return 0.0 }
+    let wanted = app.sidebar_w ?? std.num.clamp(window_w * 0.25, SIDEBAR_MIN, SIDEBAR_MAX)
+    std.num.clamp(wanted, SIDEBAR_LEAST, std.num.max(window_w / 2.0, SIDEBAR_LEAST))
 }
 
 priv fn draw_sidebar(app: vellum.state.App, width: f32, mut v: ui.View<Msg>) {
-    v.scroll("files", ui.Box { w: .Fixed(width - 1.0), h: .Fill, pad: ui.Insets.xy(8.0, 6.0) }) { mut v =>
+    let list_w = width - GRIP_W
+    v.scroll("files", ui.Box { w: .Fixed(list_w), h: .Fill, pad: ui.Insets.xy(4.0, 6.0) }) { mut v =>
         v.col("list", ui.Box { w: .Fill, h: .Hug, gap: 1.0 }) { mut v =>
-            for ix in 0..app.files.len() { draw_row(app, ix, width - 17.0, mut v) }
+            for ix in 0..app.files.len() { draw_row(app, ix, list_w - 8.0, mut v) }
         }
     }
-    v.rect("edge", ui.Box { w: .Fixed(1.0), h: .Fill, style: v.style(ui.Style { bg: .Some(hairline(app.look.light)) }) })
+    v.row("grip", ui.Box { w: .Fixed(GRIP_W), h: .Fill, justify: .Center }) { mut v =>
+        // Where the pointer went from where it took hold, however fast it moves.
+        v.on_drag(|ev| if ev.kind is .Move { .Some(Msg.ResizeSidebar { width: ev.rect.x + ev.rect.w + ev.x - ev.start_x }) } else { .None })
+        let ink = if v.hover_within(grip_id()) { faint(app.look.light) } else { hairline(app.look.light) }
+        v.rect("edge", ui.Box { w: .Fixed(1.0), h: .Fill, style: v.style(ui.Style { bg: .Some(ink) }) })
+    }
 }
 
 priv fn draw_row(app: vellum.state.App, ix: u64, width: f32, mut v: ui.View<Msg>) {
@@ -45,7 +61,7 @@ priv fn draw_row(app: vellum.state.App, ix: u64, width: f32, mut v: ui.View<Msg>
         v.on_click(Msg.SwitchTo { file: id })
         draw_mark(app.files[ix], app.look, mut v)
         v.col("words", ui.Box { w: .Fill, h: .Hug }) { mut v =>
-            v.text("name", ui.tokens.fit(app.files[ix].name(), cells, .Middle), v.style(ui.Style { color: .Some(if shown { paper(light) } else { muted(light) }), font }))
+            v.text("name", ui.tokens.fit(app.files[ix].name(), cells, .Middle), name_style(shown, font, light, mut v))
             if !folder.is_empty() { v.text("folder", ui.tokens.fit(folder, cells, .Middle), v.style(ui.Style { color: .Some(faint(light)), font: bar_font(app.look, 11.0) })) }
         }
         draw_close(id, shown, app.look, mut v)
@@ -85,7 +101,7 @@ priv fn draw_tab(app: vellum.state.App, ix: u64, width: f32, mut v: ui.View<Msg>
     v.row_ix(id, ui.Box { w: .Fixed(width), h: .Hug, align: .Center, pad: ui.Insets.xy(6.0, 3.0), style: entry_style(shown, light, mut v) }) { mut v =>
         v.on_click(Msg.SwitchTo { file: id })
         draw_mark(app.files[ix], app.look, mut v)
-        v.text("name", ui.tokens.fit(app.files[ix].name(), cells, .Middle), v.style(ui.Style { color: .Some(if shown { paper(light) } else { muted(light) }), font }))
+        v.text("name", ui.tokens.fit(app.files[ix].name(), cells, .Middle), name_style(shown, font, light, mut v))
         if !hint.is_empty() { v.text("folder", hint, v.style(ui.Style { color: .Some(faint(light)), font: small, pad: ui.Insets { left: 6.0, top: 0.0, right: 0.0, bottom: 0.0, specified: true } })) }
         v.space()
         draw_close(id, shown, app.look, mut v)
@@ -99,8 +115,14 @@ priv fn draw_more(key: str, hidden: u64, nearest: u64, app: vellum.state.App, mu
     if hidden > 0 { v.on_click(Msg.SwitchTo { file: app.files[nearest].id }) }
 }
 
+/// Only the shown file is filled in, whatever the pointer or the keyboard are on.
 priv fn entry_style(shown: bool, light: bool, mut v: ui.View<Msg>) -> ui.StyleId {
-    v.style(ui.Style { radius: 5.0, bg: if shown { .Some(code_bg(light)) } else { .None }, hover_bg: .Some(code_bg(light)) })
+    let fill = if shown { code_bg(light) } else { ui.Color.clear() }
+    v.style(ui.Style { radius: 5.0, bg: .Some(fill), hover_bg: .Some(fill), pressed_bg: .Some(fill) })
+}
+
+priv fn name_style(shown: bool, font: ui.Font, light: bool, mut v: ui.View<Msg>) -> ui.StyleId {
+    v.style(ui.Style { color: .Some(if shown { paper(light) } else { muted(light) }), hover_color: .Some(paper(light)), inherit_hover: true, font })
 }
 
 /// A dot for unsaved edits, "!" when another program changed the file as well.
@@ -128,7 +150,7 @@ priv fn draw_close(file: u64, shown: bool, look: vellum.state.Look, mut v: ui.Vi
 priv fn draw_leaving(app: vellum.state.App, leaving: vellum.state.Leaving, mut v: ui.View<Msg>) {
     let .Some(ix) = app.find_file(leaving.asking) else { return }
     let f = app.files[ix].doc.file
-    let what = if f.path is .None { "is not saved" } else if f.conflict { "changed on disk, your edits are not saved" } else { "could not be saved" }
+    let what = if f.path is .None { "is not saved" } else if f.conflict { "changed on disk, your edits are not saved" } else { "has unsaved changes" }
     let text = "${app.files[ix].name()} ${what}. Save before ${if leaving.only is .Some(_) { "closing" } else { "quitting" }}?"
     v.row("leaving", bar_box(app.look, mut v)) { mut v =>
         let action = action_style(app.look, mut v)
@@ -136,7 +158,7 @@ priv fn draw_leaving(app: vellum.state.App, leaving: vellum.state.Leaving, mut v
         let cells = cells_in(v.vp().w - 2.0 * SIDE_PAD - 270.0, font, mut v)
         v.text("what", ui.tokens.fit(text, cells, .Middle), v.style(ui.Style { color: .Some(paper(app.look.light)), font }))
         v.space()
-        button("save", "Save…", Msg.SaveFirst, action, mut v)
+        button("save", if f.path is .None || f.conflict { "Save…" } else { "Save" }, Msg.SaveFirst, action, mut v)
         // The next file's question comes up in the same place: the second half
         // of a double click must not answer it.
         v.text("drop", "Don't save", action)

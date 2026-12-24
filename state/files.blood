@@ -41,12 +41,27 @@ pub fn App.add(mut app: App, move doc: vellum.document.Document) {
         app.files[app.active] = move fresh
         return page_changed(mut app)
     }
+    app.save_left()
     while app.files.any({ f => f.doc.file.path is .None && f.number == fresh.number }) { fresh.number += 1 }
     app.files.push(move fresh)
-    app.switch_to(app.files.len() - 1)
+    app.turn_to(app.files.len() - 1)
 }
 
+/// The user moves on to the file at `ix`.
 pub fn App.switch_to(mut app: App, ix: u64) {
+    if ix != app.active { app.save_left() }
+    app.turn_to(ix)
+}
+
+/// Auto-save: has the edits of the file being shown written, now that the user
+/// leaves it. An untitled one has nowhere to go, and while a question about
+/// unsaved text is up, that decides.
+pub fn App.save_left(mut app: App) {
+    if app.config.autosave && app.leaving is .None && app.file().doc.file.dirty && app.file().doc.file.path is .Some(_) { app.queue(.Save) }
+}
+
+/// Shows the file at `ix` without that.
+pub fn App.turn_to(mut app: App, ix: u64) {
     if ix >= app.files.len() { return }
     if ix != app.active {
         // What was half done with the pointer or an input method stays behind.
@@ -82,6 +97,7 @@ pub fn App.remove(mut app: App, ix: u64) {
 priv fn page_changed(mut app: App) {
     app.hover = ""
     app.status = ""
+    app.switcher = .None
     app.reveal = true
     app.files[app.active].scroll.wait_for_focus()
 }

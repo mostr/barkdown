@@ -48,15 +48,49 @@ test "a file closes from its row in the sidebar without being shown first" {
         assert title(d) == "b.md" && d.app.files.len() == 1
     }
 }
-test "closing a file with a name writes its last edits" {
+test "closing a file with unsaved edits asks, and does what is answered" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        for key in ["save", "drop", "cancel"] {
+            let d = with_files(["a.md", "b.md"])?
+            click_block(mut d, 0)
+            say(mut d, "last ")
+            close_shown(mut d)
+            assert question(d).contains("a.md") && title(d) == "● a.md"
+            assert read("/d/a.md").starts_with("/d/a.md")
+            answer(mut d, key)
+            assert question(d) == "" && read("/d/a.md").starts_with("last ") == (key == "save")
+            assert title(d) == if key == "cancel" { "● a.md" } else { "b.md" }
+        }
+        assert ui.desktop.MemoryDesktopCtrl.save_calls().is_empty()
+    }
+}
+test "quitting asks for every file with unsaved edits" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let d = with_files(["a.md", "b.md"])?
+        d.app.configure(vellum.config.parse("autosave = off"))
+        for _ in 0..2 {
+            click_block(mut d, 0)
+            say(mut d, "last ")
+            next(mut d)
+        }
+        quit(mut d)
+        assert !d.app.quit && question(d).contains("a.md")
+        answer(mut d, "save")
+        assert !d.app.quit && question(d).contains("b.md") && read("/d/a.md").starts_with("last ")
+        answer(mut d, "drop")
+        assert d.app.quit && read("/d/b.md").starts_with("/d/b.md")
+    }
+}
+test "moving to another file saves the one left, so closing it asks nothing" {
     provide { std.sys.MemFs, ui.desktop.Host.Memory } {
         let d = with_files(["a.md", "b.md"])?
         click_block(mut d, 0)
         say(mut d, "last ")
-        next(mut d)
+        press_and_work(mut d, .Tab, CTRL)
+        assert read("/d/a.md").starts_with("last ") && sidebar(d) == "a.md | b.md"
         click(mut d, vellum.view.row_id(d.app.files[0].id).child("close"))
         work(mut d)
-        assert read("/d/a.md").starts_with("last ") && sidebar(d) == "" && title(d) == "b.md"
+        assert question(d) == "" && sidebar(d) == "" && title(d) == "b.md"
     }
 }
 test "closing an untitled file with text asks: cancel keeps it, Don't save drops it" {
@@ -121,7 +155,7 @@ test "quitting without unsaved text asks nothing" {
         assert welcome.app.quit
     }
 }
-test "quitting writes files with a name, in the background too, and asks for each other one" {
+test "quitting asks for each untitled file; the ones left earlier are saved" {
     provide { std.sys.MemFs, ui.desktop.Host.Memory } {
         let d = with_files(["a.md", "b.md"])?
         click_block(mut d, 0)
@@ -198,5 +232,24 @@ test "quitting in a conflict in the background keeps both versions until the use
         ui.desktop.MemoryDesktopCtrl.push_save_reply(.Some("/d/mine.md"))
         answer(mut d, "save")
         assert d.app.quit && read("/d/a.md") == "theirs" && read("/d/mine.md").starts_with("mine ")
+    }
+}
+
+test "Don't save is not undone by moving on to the next question" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let d = with_files(["a.md"])?
+        draft(mut d, "one")
+        next(mut d)
+        click_block(mut d, 0)
+        say(mut d, "unwanted ")
+        quit(mut d)
+        assert question(d).contains("a.md")
+        answer(mut d, "drop")
+        assert question(d).contains("Untitled")
+        work(mut d)
+        // A press in between: the next one is no double click.
+        click_block(mut d, 0)
+        answer(mut d, "drop")
+        assert d.app.quit && read("/d/a.md").starts_with("/d/a.md")
     }
 }

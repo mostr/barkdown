@@ -22,8 +22,6 @@ pub enum Msg {
     Open
     NewDoc
     ToggleTask { block: u64, task: u64 }
-    /// Fired by the idle auto-save timer, for the file that was edited.
-    AutoSave { file: u64 }
     /// Switches the light/dark palette.
     ToggleTheme
     /// Text size steps (Cmd+=, Cmd+-, Cmd+0).
@@ -63,6 +61,14 @@ pub enum Msg {
     PreviousFile
     CloseFile { file: u64 }
     ToggleSidebar
+    /// The sidebar's edge was dragged.
+    ResizeSidebar { width: f32 }
+    /// The search box: open it, or close it when it is open.
+    ToggleSwitcher
+    SwitcherQuery { text: str }
+    SwitcherStep { down: bool }
+    /// Go to the chosen result, or to number `at`.
+    SwitcherGo { at: Option<u64> }
     /// The window's close button, or Quit.
     Quit
     /// Answers to the question about unsaved text: save it, give it up, or

@@ -1,8 +1,6 @@
 /// What each message does to the app.
 namespace vellum.app
 
-/// How long after the last edit a named document saves itself.
-priv const AUTOSAVE_MS: i64 = 700
 priv const ZOOM_STEP: f32 = 0.15
 
 pub fn on(mut app: vellum.state.App, move msg: vellum.view.Msg, mut cmds: ui.Cmds<vellum.view.Msg>) {
@@ -16,15 +14,18 @@ pub fn on(mut app: vellum.state.App, move msg: vellum.view.Msg, mut cmds: ui.Cmd
         .PreviousFile => app.step(false)
         .CloseFile { file } => app.work.push(vellum.state.Job { file, work: .Close })
         .ToggleSidebar => app.sidebar = .Some(!app.has_sidebar())
+        .ResizeSidebar { width } => app.sidebar_w = .Some(width)
+        .ToggleSwitcher => if app.switcher is .Some(_) { app.close_switcher() } else {
+            app.open_switcher()
+            cmds.focus(vellum.view.switcher_field())
+        }
+        .SwitcherQuery { text } => app.search_files(text)
+        .SwitcherStep { down } => app.step_switcher(down)
+        .SwitcherGo { at } => app.go_to_hit(at)
         .FollowLink { target } => app.queue(.FollowLink(move target))
         .Hover { target } => app.hover = move target
         .Save => app.queue(.Save)
         .SaveAs => app.queue(.SaveAs)
-        .AutoSave { file } => {
-            if app.find_file(file) is .Some(ix) && app.files[ix].doc.file.dirty && app.files[ix].doc.file.path is .Some(_) {
-                app.work.push(vellum.state.Job { file, work: .Save })
-            }
-        }
         .KeepMine => app.queue(.KeepMine)
         .LoadTheirs => app.queue(.LoadTheirs)
         .Open => app.queue(.Open)
@@ -33,7 +34,10 @@ pub fn on(mut app: vellum.state.App, move msg: vellum.view.Msg, mut cmds: ui.Cmd
             let _ = page.enter(0, 0)
             app.add(move page)
         }
-        .Quit => app.queue(.Quit)
+        .Quit => {
+            if app.switcher is .Some(_) { app.close_switcher() }
+            app.queue(.Quit)
+        }
         .SaveFirst => app.queue(.SaveFirst)
         .DropText => app.queue(.DropText)
         .StayOpen => app.leaving = .None
@@ -49,8 +53,9 @@ pub fn on(mut app: vellum.state.App, move msg: vellum.view.Msg, mut cmds: ui.Cmd
 
 /// Messages about the window or the list of files, not the text on the page.
 priv fn is_for_window(msg: vellum.view.Msg) -> bool {
-    msg is .FollowLink { .. } | .Hover { .. } | .Save | .SaveAs | .AutoSave { .. } | .KeepMine | .LoadTheirs | .Open | .NewDoc
-        | .SwitchTo { .. } | .NextFile | .PreviousFile | .CloseFile { .. } | .ToggleSidebar | .Quit | .SaveFirst | .DropText | .StayOpen
+    msg is .FollowLink { .. } | .Hover { .. } | .Save | .SaveAs | .KeepMine | .LoadTheirs | .Open | .NewDoc
+        | .SwitchTo { .. } | .NextFile | .PreviousFile | .CloseFile { .. } | .ToggleSidebar | .ResizeSidebar { .. } | .ToggleSwitcher
+        | .SwitcherQuery { .. } | .SwitcherStep { .. } | .SwitcherGo { .. } | .Quit | .SaveFirst | .DropText | .StayOpen
         | .DismissProblem | .ToggleTheme | .CycleMeasure | .ZoomIn | .ZoomOut | .ZoomReset
 }
 
@@ -67,7 +72,7 @@ priv fn on_file(mut f: vellum.state.OpenFile, move msg: vellum.view.Msg, mut cmd
         .Typed { text } => {
             let _ = f.doc.type_text(text)
             f.doc.compose("", 0)
-            edited(mut f, mut cmds)
+            f.scroll.to_caret = true
         }
         .Key { key, mods } => {
             match move f.doc.key(key, mods) {
@@ -75,12 +80,12 @@ priv fn on_file(mut f: vellum.state.OpenFile, move msg: vellum.view.Msg, mut cmd
                 .Copied(text) => work = .Some(.WriteClipboard(move text))
                 .None | .Changed => ()
             }
-            edited(mut f, mut cmds)
+            f.scroll.to_caret = true
         }
         .Compose { text, caret } => f.doc.compose(text, caret)
         .ToggleTask { block, task } => {
             f.doc.toggle_task(block, task)
-            edited(mut f, mut cmds)
+            f.scroll.to_caret = true
             f.scroll.to_caret = false
         }
         .Focus { block, at } => {
@@ -157,12 +162,6 @@ priv fn step_block(mut f: vellum.state.OpenFile, down: bool, mut cmds: ui.Cmds<v
     f.doc.step_block(down)
     f.scroll.to_caret = true
     focus_doc(mut f, mut cmds)
-}
-
-/// After an edit: keep the caret in view, and save soon.
-priv fn edited(mut f: vellum.state.OpenFile, mut cmds: ui.Cmds<vellum.view.Msg>) {
-    f.scroll.to_caret = true
-    if f.doc.file.path is .Some(_) { cmds.after(std.time.millis(AUTOSAVE_MS), .AutoSave { file: f.id }) }
 }
 
 /// Gives the keyboard to the block with the caret. ui drops the request for a

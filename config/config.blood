@@ -7,6 +7,10 @@ pub struct Config {
     pub tabs: bool = false
     /// `.None` shows the sidebar as soon as a second file is open.
     pub sidebar: Option<bool> = .None
+    /// How wide the sidebar starts, in points.
+    pub sidebar_width: Option<u64> = .None
+    /// Edits are saved when the user moves on to another file or another app.
+    pub autosave: bool = true
     pub shortcuts: Vec<Shortcut> = default_shortcuts()
     /// What was wrong in the file, one sentence each.
     pub problems: Vec<str> = []
@@ -47,7 +51,13 @@ pub fn parse(text: str) -> Config {
 /// Sets one value; answers what is wrong with it, or "".
 priv fn set(mut c: Config, name: str, value: str, line: u64) -> str {
     let word = std.text.ascii_lower_str(value)
-    if name == "tabs" || name == "sidebar" {
+    if name == "sidebar_width" {
+        let width = std.num.parse_u64(value) ?? 0
+        if width < 100 || width > 2000 { return "sidebar_width is a number from 100 to 2000, not \"${value}\"" }
+        c.sidebar_width = .Some(width)
+        return ""
+    }
+    if name == "tabs" || name == "sidebar" || name == "autosave" {
         let on = match word {
             "on" | "true" | "yes" => Option.Some(true)
             "off" | "false" | "no" => Option.Some(false)
@@ -57,8 +67,10 @@ priv fn set(mut c: Config, name: str, value: str, line: u64) -> str {
             c.sidebar = on
         } else if name == "tabs" && on is .Some(tabs) {
             c.tabs = tabs
+        } else if name == "autosave" && on is .Some(autosave) {
+            c.autosave = autosave
         } else {
-            return "${name} is on${if name == "tabs" { "" } else { ", auto" }} or off, not \"${value}\""
+            return "${name} is on${if name == "sidebar" { ", auto" } else { "" }} or off, not \"${value}\""
         }
         return ""
     }

@@ -24,7 +24,8 @@ test "one file needs no list, a second one brings the sidebar" {
     let side = body(d)
     let column = rect(d, vellum.view.column_id())
     assert side.w > 100.0 && side.w < 300.0
-    assert ((column.x - side.w) - (900.0 - column.x - column.w)).abs() < 2.0
+    let left = side.w + rect(d, vellum.view.grip_id()).w
+    assert ((column.x - left) - (900.0 - column.x - column.w)).abs() < 2.0
 }
 test "the footer button and the shortcut hide and show the sidebar" {
     let d = listing(["/a.md", "/b.md"], 900.0, "")
@@ -32,7 +33,7 @@ test "the footer button and the shortcut hide and show the sidebar" {
     assert text_of(d, button) == "2 files"
     click(mut d, button)
     assert sidebar(d) == ""
-    hit(mut d, .Char { ch: '\\' }, CMD)
+    hit(mut d, .Char { ch: '1' }, CMD)
     assert sidebar(d) == "a.md | b.md"
     // Also with a single file, and from the config.
     let one = listing(["/a.md"], 900.0, "")
@@ -113,4 +114,35 @@ test "what is wrong in the config is shown until dismissed" {
     assert text_of(d, bar.child("what")).contains("line 2")
     click(mut d, bar.child("ok"))
     assert !is_drawn(d, bar)
+}
+
+/// Drags the sidebar's edge by `dx`.
+fn drag_edge(mut d: Desk, dx: f32) {
+    let r = rect(d, vellum.view.grip_id())
+    let (x, y) = (r.x + r.w / 2.0, r.y + 100.0)
+    send(mut d, ui.Input.Down { x, y })
+    for k in 1..5u64 { send(mut d, ui.Input.Move { x: x + dx * k.to_f32() / 4.0, y }) }
+    send(mut d, ui.Input.Up { x: x + dx, y })
+}
+test "the sidebar's edge can be dragged; list and page share the window at any width" {
+    let d = listing(["/a.md", "/b.md"], 1000.0, "")
+    let before = body(d).w
+    drag_edge(mut d, 80.0)
+    assert (body(d).w - before - 80.0).abs() < 1.5
+    let column = rect(d, vellum.view.column_id())
+    assert column.x > body(d).w && column.x + column.w <= 1000.0
+    send(mut d, ui.Input.Move { x: 700.0, y: 200.0 })
+    assert (body(d).w - before - 80.0).abs() < 1.5
+    // It neither vanishes nor pushes the page out, and hiding keeps the width.
+    drag_edge(mut d, -900.0)
+    assert body(d).w > 90.0 && title(d) == "a.md"
+    drag_edge(mut d, 900.0)
+    let widest = body(d).w
+    assert widest <= 520.0
+    hit(mut d, .Char { ch: '1' }, CMD)
+    hit(mut d, .Char { ch: '1' }, CMD)
+    assert body(d).w == widest
+}
+test "the config sets the width the sidebar starts with" {
+    assert (body(listing(["/a.md", "/b.md"], 1200.0, "sidebar_width = 320")).w - 320.0).abs() < 10.0
 }

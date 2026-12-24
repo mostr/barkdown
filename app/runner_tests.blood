@@ -58,3 +58,32 @@ test "Ctrl+Tab as the system sends it switches files" {
         assert app.file().doc.text == "two"
     }
 }
+
+test "a search result in a file not shown yet is scrolled to by the window loop" {
+    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let r = ui.app.Runner.open_headless<ui.app.Main, vellum.view.Msg>()
+        defer r.close()
+        let app = vellum.state.App.new(vellum.document.Document.new("short"))
+        app.files[0].doc.file.path = .Some("/a.md")
+        app.add(vellum.document.Document.new("${lines(80)}needle"))
+        app.switch_to(0)
+        let t = vellum.app.Turn {}
+        for k in 0..16u64 {
+            // Cmd+P, the word, Enter: as the system sends them.
+            if k == 4 { let _ = r.with_window(ui.app.MAIN) { mut sh => { let _ = sh.post_event(ui.engine.EV_KEY, 1, 112, 0) } } }
+            if k == 7 { app.search_files("needle") }
+            if k == 8 { let _ = r.with_window(ui.app.MAIN) { mut sh => { let _ = sh.post_event(ui.engine.EV_KEY, 0, 13, 0) } } }
+            vellum.app.show_window(mut r, app)
+            let _ = vellum.app.pump(mut r, mut app, mut t)
+            vellum.app.finish_turn(mut r, mut app, mut t)
+        }
+        let .Some(slot) = r.find_slot(ui.app.MAIN) else { assert false }
+        let seen = false
+        if move r.take_slot(slot) is .Some(lease) {
+            defer r.restore_slot(slot, move lease)
+            let w = lease.session.scene
+            seen = w.scroll_of(vellum.view.scroll_id()) > 1000.0
+        }
+        assert app.active == 1 && seen
+    }
+}

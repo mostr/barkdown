@@ -1,24 +1,28 @@
-/// Closing files and quitting. Files with a name are written on the way out; for
-/// text that cannot be saved without the user, the window asks and waits.
+/// Closing files and quitting. For every file with unsaved text the window asks
+/// and waits.
 namespace vellum.app
 
 /// Closes file `only`, or everything and quits.
-priv fn leave(mut app: vellum.state.App, only: Option<u64>) needs { std.sys.Fs, ui.desktop.Host } {
+priv fn leave(mut app: vellum.state.App, only: Option<u64>) needs { std.sys.Fs } {
     app.leaving = .Some(vellum.state.Leaving { only, asking: std.u64.MAX })
     go_on_leaving(mut app)
 }
 
 /// Goes on with the close or quit under way, up to the next file that needs the
 /// user. Nothing is taken off the list before all of it is safe.
-priv fn go_on_leaving(mut app: vellum.state.App) needs { std.sys.Fs, ui.desktop.Host } {
+priv fn go_on_leaving(mut app: vellum.state.App) needs { std.sys.Fs } {
     let .Some(leaving) = std.mem.replace(mut app.leaving, .None) else { return }
     for ix in 0..app.files.len() {
         let id = app.files[ix].id
         if leaving.only is .Some(one) && one != id { continue }
-        if app.files[ix].doc.file.path is .Some(_) && !app.files[ix].is_safe() { save(mut app, ix) }
+        if app.files[ix].doc.file.path is .Some(_) && !app.files[ix].is_safe() {
+            // The question has to say so when another program was here.
+            let _ = app.files[ix].doc.check_file()
+        }
         if app.files[ix].is_safe() || leaving.dropped.contains((id, app.files[ix].doc.version)) { continue }
-        // Show what the question is about.
-        if leaving.asking != id { app.switch_to(ix) }
+        // Show what the question is about. Nothing is saved on the way there: the
+        // user may just have said not to.
+        if leaving.asking != id { app.turn_to(ix) }
         leaving.asking = id
         app.leaving = .Some(move leaving)
         return
@@ -29,16 +33,21 @@ priv fn go_on_leaving(mut app: vellum.state.App) needs { std.sys.Fs, ui.desktop.
     }
 }
 
-/// "Save": wherever the user picks, for its own place is missing, taken by
-/// another program's version, or cannot be written.
+/// "Save": in its place, or wherever the user picks when that is missing, taken
+/// by another program's version, or cannot be written.
 priv fn save_asked(mut app: vellum.state.App) needs { std.sys.Fs, ui.desktop.Host } {
     let .Some(leaving) = app.leaving else { return }
-    if app.find_file(leaving.asking) is .Some(ix) { save_as(mut app, ix) }
+    if app.find_file(leaving.asking) is .Some(ix) {
+        let had_place = app.files[ix].doc.file.path is .Some(_) && !app.files[ix].doc.file.conflict
+        if had_place { save(mut app, ix) }
+        // A conflict that shows up only now is a new question.
+        if !app.files[ix].is_safe() && !(had_place && app.files[ix].doc.file.conflict) { save_as(mut app, ix) }
+    }
     go_on_leaving(mut app)
 }
 
 /// "Don't save".
-priv fn drop_asked(mut app: vellum.state.App) needs { std.sys.Fs, ui.desktop.Host } {
+priv fn drop_asked(mut app: vellum.state.App) needs { std.sys.Fs } {
     let .Some(leaving) = std.mem.replace(mut app.leaving, .None) else { return }
     if app.find_file(leaving.asking) is .Some(ix) { leaving.dropped.push((leaving.asking, app.files[ix].doc.version)) }
     app.leaving = .Some(move leaving)

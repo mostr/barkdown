@@ -12,7 +12,8 @@ fn problems(text: str) -> str { std.text.join(vellum.config.parse(text).problems
 test "without a config, or with an empty one, everything has its default" {
     provide { std.sys.MemFs } {
         for c in [vellum.config.load("/none/config"), vellum.config.parse(""), vellum.config.parse("# only a comment\n\n")] {
-            assert !c.tabs && c.sidebar is .None && c.problems.is_empty()
+            assert !c.tabs && c.autosave && c.sidebar is .None && c.sidebar_width is .None && c.problems.is_empty()
+            assert keys_of(c, "toggle_sidebar") == "cmd+1" && keys_of(c, "search_files") == "cmd+p"
             assert keys_of(c, "next_file") == "ctrl+tab" && keys_of(c, "previous_file") == "ctrl+shift+tab"
             assert keys_of(c, "close_file") == "cmd+w"
         }
@@ -24,6 +25,14 @@ test "a config sets what it names and leaves the rest" {
     assert c.tabs && c.sidebar == .Some(false)
     assert keys_of(c, "next_file") == "cmd+opt+right" && keys_of(c, "close_file") == "none"
     assert keys_of(c, "previous_file") == "ctrl+shift+tab"
+}
+test "auto-save and the sidebar's width are settings too" {
+    let c = vellum.config.parse("autosave = off\nsidebar_width = 300")
+    assert !c.autosave && c.sidebar_width == .Some(300) && c.problems.is_empty()
+    for wrong in ["wide", "-3", "5", "99999999999999999999999"] {
+        let bad = vellum.config.parse("sidebar_width = ${wrong}")
+        assert bad.sidebar_width is .None && bad.problems.len() == 1 && bad.problems[0].contains(wrong)
+    }
 }
 test "every kind of key can be a shortcut" {
     for keys in ["cmd+plus", "cmd+#", "ctrl+=", "cmd+opt+left", "ctrl+pagedown", "f5", "cmd+shift+]", "opt+space", "ctrl+ż"] {

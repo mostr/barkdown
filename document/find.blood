@@ -68,14 +68,17 @@ priv fn show(mut f: Find, mut d: Document) {
     f.shown = d.selection()
 }
 
-/// Every match of `query`, ignoring case, left to right without overlaps.
-priv fn find_all(text: str, query: str) -> Vec<(u64, u64)> {
+priv fn find_all(text: str, query: str) -> Vec<(u64, u64)> { matches(text, query, std.u64.MAX) }
+
+/// The first `limit` matches of `query`, ignoring case, left to right without
+/// overlaps.
+pub fn matches(text: str, query: str, limit: u64) -> Vec<(u64, u64)> {
     let out: Vec<(u64, u64)> = []
     if query.is_empty() { return out }
     // The quick search folds ASCII only.
     let plain = std.text.skip_bytes(query, 0) { b => b < 128 } == query.len()
     let at: u64 = 0
-    while at < text.len() {
+    while at < text.len() && out.len() < limit {
         if plain { at = std.text.find_fold_from(text, query, at) ?? text.len() }
         let end = if plain { std.num.min(at + query.len(), text.len()) } else { match_end(text, at, query) }
         if end > at {

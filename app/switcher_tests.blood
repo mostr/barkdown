@@ -1,0 +1,99 @@
+// The search box over the page: finding an open file by its name, or by what
+// it says.
+namespace vellum.tests
+
+/// Files with these texts open from /d, the first one shown.
+fn with_texts(files: Vec<(str, str)>) -> Desk needs { std.sys.Fs } fails { std.sys.IoError } {
+    for (name, text) in files { write("/d/${name}", text)? }
+    let d = open("")
+    vellum.app.open_all(mut d.app, files.map { f => "/d/${f.0}" })
+    settle(mut d)
+    d
+}
+fn look_up(mut d: Desk, query: str) {
+    hit(mut d, .Char { ch: 'p' }, CMD)
+    say(mut d, query)
+}
+fn box_id() -> ui.Id { vellum.view.switcher_id().child("panel") }
+
+/// The results as they read, the chosen one in brackets.
+fn results(d: Desk) -> str {
+    let out: Vec<str> = []
+    let .Some(s) = d.app.switcher else { return "closed" }
+    for i in 0..s.hits.len() {
+        let row = box_id().index(i)
+        if !is_drawn(d, row) { continue }
+        let line = "${text_of(d, row.child("name"))}${text_of(d, row.child("before"))}${text_of(d, row.child("found"))}${text_of(d, row.child("after"))}"
+        out.push(if i == s.at { "[${line}]" } else { line })
+    }
+    std.text.join(out, " | ")
+}
+
+test "Cmd+P lists the open files; typing narrows them; Enter shows the chosen one" {
+    provide { std.sys.MemFs } {
+        let d = with_texts([("plan.md", "x"), ("ideas.md", "y"), ("Trip Plan.md", "z")])?
+        hit(mut d, .Char { ch: 'p' }, CMD)
+        assert results(d) == "[plan.md] | ideas.md | Trip Plan.md"
+        say(mut d, "PLAN")
+        assert results(d) == "[plan.md] | Trip Plan.md"
+        hit(mut d, .Down, PLAIN)
+        assert results(d) == "plan.md | [Trip Plan.md]"
+        hit(mut d, .Enter, PLAIN)
+        assert results(d) == "closed" && title(d) == "Trip Plan.md"
+    }
+}
+test "text inside the files is found too and shown at its place" {
+    provide { std.sys.MemFs } {
+        let d = with_texts([("a.md", "nothing"), ("b.md", "${lines(80)}the Hidden needle here")])?
+        look_up(mut d, "hidden NEEDLE")
+        assert results(d) == "[b.mdthe Hidden needle here]"
+        hit(mut d, .Enter, PLAIN)
+        assert title(d) == "b.md" && drawn(d.app.file().doc).ends_with("the «Hidden needle» here") && is_visible(d, 80)
+        say(mut d, "pin")
+        assert shown_text(d).ends_with("the pin here")
+    }
+}
+test "the box opens over a text being edited, takes the typing and gives the keyboard back" {
+    provide { std.sys.MemFs } {
+        let d = with_texts([("a.md", "one"), ("b.md", "two")])?
+        click_block(mut d, 0)
+        for key in ["escape", "again", "outside"] {
+            look_up(mut d, "zz")
+            assert results(d) == "" && word_rect(d, "Nothing found").w > 0.0
+            if key == "escape" { hit(mut d, .Escape, PLAIN) }
+            if key == "again" { hit(mut d, .Char { ch: 'p' }, CMD) }
+            if key == "outside" {
+                let page = rect(d, vellum.view.scroll_id())
+                send(mut d, ui.Input.Down { x: page.x + 5.0, y: page.y + page.h - 5.0 })
+                send(mut d, ui.Input.Up { x: page.x + 5.0, y: page.y + page.h - 5.0 })
+            }
+            assert results(d) == "closed" && shown_text(d) == "one"
+        }
+        say(mut d, "!")
+        assert shown_text(d).contains("!")
+    }
+}
+test "a click on a result shows it, and the box stays inside the page" {
+    provide { std.sys.MemFs } {
+        for w in [420.0f32, 1600.0] {
+            let d = listing(["/d/${"long name ".repeat(9)}${i}.md" for i in 0..30u64], w, "")
+            hit(mut d, .Char { ch: 'p' }, CMD)
+            let (page, box) = (rect(d, vellum.view.scroll_id()), rect(d, box_id()))
+            assert box.w > 100.0 && box.x >= page.x && box.x + box.w <= page.x + page.w && box.y + box.h <= page.y + page.h
+            for _ in 0..29 { hit(mut d, .Down, PLAIN) }
+            assert is_drawn(d, box_id().index(29))
+            click(mut d, box_id().index(28))
+            assert d.app.active == 28 && results(d) == "closed"
+        }
+    }
+}
+test "a result whose text has changed meanwhile only shows the file" {
+    provide { std.sys.MemFs } {
+        let d = with_texts([("a.md", "one"), ("b.md", "a needle in here")])?
+        look_up(mut d, "needle")
+        write("/d/b.md", "x")?
+        let _ = vellum.app.check_files(mut d.app)
+        hit(mut d, .Enter, PLAIN)
+        assert title(d) == "b.md" && shown_text(d) == "x"
+    }
+}

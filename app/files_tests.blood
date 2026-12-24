@@ -87,6 +87,18 @@ test "a click in the sidebar switches" {
         assert title(d) == "a.md"
     }
 }
+test "after a click in the sidebar the keyboard is with the page, not with the row" {
+    provide { std.sys.MemFs } {
+        let d = with_files(["a.md", "b.md", "c.md"])?
+        let clicked = vellum.view.row_id(d.app.files[1].id)
+        click(mut d, clicked)
+        assert title(d) == "b.md" && d.w.focused() != clicked
+        next(mut d)
+        // The clicked row would take Enter as another click, and stay lit.
+        hit(mut d, .Enter, PLAIN)
+        assert title(d) == "c.md"
+    }
+}
 test "every file keeps its text, selection, undo and unsaved mark" {
     provide { std.sys.MemFs } {
         let d = with_files(["a.md", "b.md"])?
@@ -212,26 +224,42 @@ test "a file opened from the untouched start page takes its place" {
         assert d.app.files.len() == 1 && title(d) == "a.md"
     }
 }
-test "a late auto-save writes the file it was started for" {
+/// Saves file `id` without showing it.
+fn save_behind(mut d: Desk, id: u64) needs { std.sys.Fs, ui.desktop.Host } {
+    d.app.work.push(vellum.state.Job { file: id, work: .Save })
+    work(mut d)
+}
+test "moving to another file saves the one that is left, and only that" {
     provide { std.sys.MemFs, ui.desktop.Host.Memory } {
         let d = with_files(["a.md", "b.md"])?
-        let (a, b) = (d.app.files[0].id, d.app.files[1].id)
+        let b = d.app.files[1].id
         click_block(mut d, 0)
         say(mut d, "A!")
-        next(mut d)
+        assert d.app.work.is_empty()
+        press_and_work(mut d, .Tab, CTRL)
         click_block(mut d, 0)
         say(mut d, "B!")
-        let cmds = ui.Cmds.new<vellum.view.Msg>()
-        vellum.app.on(mut d.app, .AutoSave { file: a }, mut cmds)
-        work(mut d)
         assert read("/d/a.md").starts_with("A!") && read("/d/b.md").starts_with("/d/b.md")
         assert sidebar(d) == "a.md | ● b.md"
-        // b.md is closed (and written) before its own save comes.
+        // A save that comes after its file was closed does nothing.
         press_and_work(mut d, .Char { ch: 'w' }, CMD)
+        answer(mut d, "save")
         write("/d/b.md", "theirs")?
-        vellum.app.on(mut d.app, .AutoSave { file: b }, mut cmds)
-        work(mut d)
+        save_behind(mut d, b)
         assert read("/d/b.md") == "theirs" && title(d) == "a.md"
+    }
+}
+test "an untitled file is left without a question, and nothing is saved when auto-save is off" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let d = with_files(["a.md"])?
+        draft(mut d, "draft")
+        press_and_work(mut d, .Tab, CTRL)
+        assert ui.desktop.MemoryDesktopCtrl.save_calls().is_empty() && sidebar(d) == "a.md | ● Untitled"
+        d.app.configure(vellum.config.parse("autosave = off"))
+        click_block(mut d, 0)
+        say(mut d, "A!")
+        press_and_work(mut d, .Tab, CTRL)
+        assert read("/d/a.md").starts_with("/d/a.md") && sidebar(d) == "● a.md | ● Untitled"
     }
 }
 test "work queued in one file is done there after a switch" {
@@ -276,9 +304,7 @@ test "an edited file in the background is marked, never overwritten, and still a
         redraw(mut d)
         assert sidebar(d) == "! a.md | b.md" && footer(d).contains("a.md")
         assert !is_drawn(d, ui.key("root").child("conflict"))
-        let cmds = ui.Cmds.new<vellum.view.Msg>()
-        vellum.app.on(mut d.app, .AutoSave { file: a }, mut cmds)
-        work(mut d)
+        save_behind(mut d, a)
         assert read("/d/a.md") == "theirs"
         next(mut d)
         click(mut d, ui.key("root").child("conflict").child("theirs"))
@@ -288,8 +314,7 @@ test "an edited file in the background is marked, never overwritten, and still a
         hit(mut d, .Char { ch: 'z' }, CMD)
         next(mut d)
         let _ = vellum.app.check_files(mut d.app)
-        vellum.app.on(mut d.app, .AutoSave { file: a }, mut cmds)
-        work(mut d)
+        save_behind(mut d, a)
         assert read("/d/a.md") == "theirs" && sidebar(d) == "! a.md | b.md"
     }
 }
