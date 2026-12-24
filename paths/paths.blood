@@ -106,3 +106,10 @@ priv fn unescaped(s: str) -> str {
     std.enc.push_percent_decode_lossy(mut out, s)
     out
 }
+
+/// A short name for `path`, the same in every process.
+pub fn short_hash(path: str) -> str {
+    let h: u64 = 5381
+    for i in 0..path.len() { h = (h * 33 + path.byte(i).to_u64()) % 1_000_000_007 }
+    "${h}"
+}

@@ -11,6 +11,8 @@ pub struct SourceRow {
     pub y: f32
     pub w: f32
     pub h: f32
+    /// How many quotes it is in; its text starts beside their bars.
+    pub quotes: u64 = 0
     /// Text size in points.
     pub size: f32
 }
@@ -26,11 +28,20 @@ pub fn source_rows(text: str, max_w: f32, scale: f32, code: bool, measure: (str,
         let h = line_height(size, scale)
         for p in mut line.pieces { p.w = measure(p.text, p.style, size) }
         let start = line.start
-        let fitted = split_wide(move line.pieces, max_w) { t, style => measure(t, style, size) }
-        for pieces in move wrap(move fitted, max_w, .Keep) {
+        for p in mut line.quotes { p.w = QUOTE_INDENT }
+        let quotes = line.quotes.len()
+        let indent = quotes.to_f32() * QUOTE_INDENT
+        let room = max_w - indent
+        let fitted = split_wide(move line.pieces, room) { t, style => measure(t, style, size) }
+        for wrapped in move wrap(move fitted, room, .Keep) {
+            // The markers are on the first row only; the others start where its
+            // text does.
+            let x = if line.quotes.is_empty() { indent } else { 0.0 }
+            let pieces = std.mem.take(mut line.quotes)
+            pieces.append_move(move wrapped)
             let end = start
             for p in pieces { end += p.text.len() }
-            rows.push(SourceRow { start, end, w: width_of(pieces), pieces: move pieces, y, h, size })
+            rows.push(SourceRow { start, end, x, w: width_of(pieces), pieces: move pieces, y, h, quotes, size })
             start = end
             y += h
         }

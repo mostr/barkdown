@@ -12,15 +12,63 @@ Click into this line to see its Markdown; leave it and it settles back. Save wit
 /// How often to look whether another program changed the file.
 priv const LOOK_EVERY_NS: u64 = 1_000_000_000
 
-/// What `ui` has no call for, see `title_bar_mac.m`.
-extern service TitleBar {
+/// What `ui` has no call for, see `mac.m`.
+extern service Mac {
+    /// True when another process took over and this one should end.
+    fn detach() -> bool = "vellum_detach"
+    /// False when no Vellum called `name` is running.
+    fn hand_over(name: [u8], paths: [u8]) -> bool = "vellum_hand_over"
+    /// False when one is running already.
+    fn listen(name: [u8]) -> bool = "vellum_listen"
+    /// Another launch has called; `len` bytes of paths wait.
+    fn was_called(mut len: u64) -> bool = "vellum_was_called"
+    fn take_handed(mut out: [u8]) = "vellum_take_handed"
+    fn come_forward() = "vellum_come_forward"
+    fn find_assets() = "vellum_find_assets"
     fn act_on_double_click() = "vellum_title_bar_double_click"
 }
 
 pub fn main() -> u8 {
-    provide { TitleBar, std.sys.SystemEnv, std.sys.SystemFs, ui.WindowHost, ui.desktop.DesktopSys } {
-        provide { ui.desktop.Host.Live } { run() }
+    provide { Mac, std.sys.SystemEnv, std.sys.SystemFs, ui.WindowHost, ui.desktop.DesktopSys } {
+        provide { ui.desktop.Host.Live } { start() }
     }
+}
+
+/// Hands the files to the Vellum that is running, or becomes that one.
+priv fn start() -> u8 needs { Mac, ui.WindowHost, std.sys.Fs, std.sys.Env, ui.desktop.Host } {
+    let home = std.sys.Env.var("HOME") ?? ""
+    let config = vellum.config.location(home, std.sys.Env.var("XDG_CONFIG_HOME") ?? "")
+    // Flags (macOS adds `-psn_...`) are skipped.
+    let paths = std.os.args().filter { a => !a.is_empty() && !a.starts_with("-") }.map { p => absolute(p) }
+    let packed = std.bytes.Bytes.new()
+    for p in paths {
+        packed.push_str(p)
+        packed.push_byte(0)
+    }
+    // One for each config: another config is another setup, with its own window.
+    let name = std.bytes.of_str("local.vellum.${vellum.paths.short_hash(config)}")
+    if Mac.hand_over(name, packed.view_of()) || Mac.detach() { return 0 }
+    // Two started at once: the other one was faster.
+    if !Mac.listen(name) && Mac.hand_over(name, packed.view_of()) { return 0 }
+    Mac.find_assets()
+    let app = vellum.state.App.new(vellum.document.Document.new(WELCOME))
+    app.home = home
+    app.configure(vellum.config.load(config))
+    if !paths.is_empty() { open_all(mut app, paths) }
+    run(move app)
+}
+
+/// Opens what later launches were given. True when there was such a launch.
+priv fn open_handed(mut app: vellum.state.App) -> bool needs { Mac, std.sys.Fs } {
+    let len: u64 = 0
+    if !Mac.was_called(mut len) { return false }
+    let raw = std.bytes.Bytes.zeroed(len)
+    let out: [u8] = raw.slice_mut(0, len)
+    Mac.take_handed(mut out)
+    let paths = (raw.to_str() ?? "").split("\0").filter { p => !p.is_empty() }
+    if !paths.is_empty() { open_all(mut app, paths) }
+    Mac.come_forward()
+    true
 }
 
 /// What the loop remembers between turns.
@@ -39,18 +87,11 @@ struct Turn {
     wanted: Vec<str> = []
 }
 
-priv fn run() -> u8 needs { TitleBar, ui.WindowHost, std.sys.Fs, std.sys.Env, ui.desktop.Host } {
+priv fn run(move app: vellum.state.App) -> u8 needs { Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
     let r = ui.app.Runner.open<ui.app.Main, vellum.view.Msg>()
     defer r.close()
     // Notice what other programs do while nobody touches the window.
     r.set_idle_wait_ms(LOOK_EVERY_NS / 1_000_000)
-    let app = vellum.state.App.new(vellum.document.Document.new(WELCOME))
-    app.home = std.sys.Env.var("HOME") ?? ""
-    app.configure(vellum.config.load(vellum.config.location(app.home, std.sys.Env.var("XDG_CONFIG_HOME") ?? "")))
-    // Files given at launch (`open Vellum.app --args a.md b.md`) open instead of
-    // the welcome text. Flags (macOS adds `-psn_...`) are skipped.
-    let paths = std.os.args().filter { a => !a.is_empty() && !a.starts_with("-") }
-    if !paths.is_empty() { open_all(mut app, paths.map { p => absolute(p) }) }
     let t = Turn {}
     let whole = true
     defer { if !whole { r.abort_turn() } }
@@ -60,10 +101,16 @@ priv fn run() -> u8 needs { TitleBar, ui.WindowHost, std.sys.Fs, std.sys.Env, ui
         if !t.has_fonts {
             t.has_fonts = load_fonts(mut r, mut app)
             // The window exists from here on.
-            if t.has_fonts { TitleBar.act_on_double_click() }
+            if t.has_fonts { Mac.act_on_double_click() }
         }
         let quit = pump(mut r, mut app, mut t)
-        if !quit { finish_turn(mut r, mut app, mut t) }
+        if !quit {
+            finish_turn(mut r, mut app, mut t)
+            if open_handed(mut app) {
+                t.laid_out = false
+                redraw(mut r)
+            }
+        }
         whole = true
         if app.quit { return 0 }
         if quit { break }

@@ -23,7 +23,7 @@ priv fn lay_out(e: vellum.editor.Editor, look: vellum.state.Look, width: f32, mu
         caret_row = 0
     }
     for r in mut rows {
-        r.x = inset.w
+        r.x += inset.w
         r.y += inset.h
     }
     let caret_x = x_of(rows[caret_row], e.sel.caret, look, mut v)
@@ -35,6 +35,8 @@ priv fn x_of(r: vellum.layout.SourceRow, at: u64, look: vellum.state.Look, mut v
     let x = r.x
     let left = at - r.start
     for p in r.pieces {
+        // A `>` is a step wide, whatever it is made of.
+        if left < p.text.len() && p.ink is .Quote { return if left == 0 { x } else { x + p.w } }
         if left < p.text.len() { return x + v.measure_text(p.text[0..left], font_for(p.style, look.plex, r.size)) }
         x += p.w
         left -= p.text.len()
@@ -53,8 +55,9 @@ priv fn paint_editor(e: vellum.editor.Editor, layout: EditorLayout, look: vellum
     if e.ime is .Some(pre) { paint_composition(pre.text, row, layout.caret_x, look, mut v) }
     v.stack("ed", ui.Box { w: .Fill, h: .Fixed(height) }) { mut v =>
         // Marks where the caret is, for scrolling to it.
-        v.col("caret", ui.Box { w: .Hug, h: .Hug, pad: top_left(0.0, row.y) }) { mut v => v.spacer("at", .Fixed(1.0), .Fixed(row.h)) }
+        v.col("caret", ui.Box { w: .Hug, h: .Hug, pad: top_left(layout.caret_x, row.y) }) { mut v => v.spacer("at", .Fixed(1.0), .Fixed(row.h)) }
         place_emoji(layout.rows, mut v)
+        place_bars(layout.rows, look.light, mut v)
     }
 }
 
@@ -75,13 +78,13 @@ priv fn paint_row(r: vellum.layout.SourceRow, in_code: bool, look: vellum.state.
         let at = ui.Rect.new(x, r.y, p.w, r.h)
         x += p.w
         // Emoji are nodes, not paint: see `place_emoji`.
-        if p.w <= 0.0 || p.is_space || p.ink is .Emoji { continue }
+        if p.w <= 0.0 || p.is_space || p.ink is .Emoji | .Quote { continue }
         let marked = p.ink is .Text
         if p.style.code && marked && !in_code { fill(ui.Rect.new(at.x, at.y + 2.0, at.w, at.h - 4.0), code_bg(look.light), mut v) }
         let color = match p.ink {
             .Mark => faint(look.light)
             .Bullet => muted(look.light)
-            .Text | .Emoji => ink_for(p.style, false, look)
+            .Text | .Emoji | .Quote => ink_for(p.style, r.quotes > 0, look)
         }
         let shown = if p.ink is .Bullet { "•" } else { p.text }
         let _ = v.paint_text(shown, ui.PaintText { at, color, font: font_for(p.style, look.plex, r.size) })
@@ -95,6 +98,28 @@ priv fn paint_composition(text: str, row: vellum.layout.SourceRow, x: f32, look:
     let w = v.measure_text(text, font)
     let _ = v.paint_text(text, ui.PaintText { at: ui.Rect.new(x, row.y, w, row.h), color: muted(look.light), font })
     fill(ui.Rect.new(x, row.y + row.h - 3.0, w, 1.0), muted(look.light), mut v)
+}
+
+/// The bars of the quotes, as on the rendered page: one down all the lines that
+/// follow each other in it.
+priv fn place_bars(rows: Vec<vellum.layout.SourceRow>, light: bool, mut v: ui.View<Msg>) {
+    v.stack("bars", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+        let n: u64 = 0
+        let deepest = rows.fold(0u64) { most, r => std.num.max(most, r.quotes) }
+        for depth in 0..deepest {
+            let k: u64 = 0
+            while k < rows.len() {
+                let top = k
+                while k < rows.len() && rows[k].quotes > depth { k += 1 }
+                if k > top {
+                    let h = rows[k - 1].y + rows[k - 1].h - rows[top].y
+                    v.col_ix(n, ui.Box { w: .Hug, h: .Hug, pad: top_left(depth.to_f32() * vellum.layout.QUOTE_INDENT, rows[top].y) }) { mut v => draw_bar(h, light, mut v) }
+                    n += 1
+                }
+                k += 1
+            }
+        }
+    }
 }
 
 priv fn place_emoji(rows: Vec<vellum.layout.SourceRow>, mut v: ui.View<Msg>) {

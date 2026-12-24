@@ -4,9 +4,8 @@ namespace vellum.view
 
 priv const CODE_PAD_X: f32 = 10.0
 priv const CODE_PAD_Y: f32 = 8.0
-/// The bar beside a quote, and how far its text sits from the bar's left.
+/// The bar beside a quote.
 priv const QUOTE_BAR: f32 = 3.0
-priv const QUOTE_INDENT: f32 = 20.0
 /// Space between a list marker and its text.
 priv const LIST_GAP: f32 = 8.0
 priv const TASK_W: f32 = 17.0
@@ -50,11 +49,13 @@ fn Pen.render(mut p: Pen, node: vellum.blocks.Node, at: Spot, mut v: ui.View<Msg
             2.0 * RULE_GAP + 1.0
         }
         .Quote { children } => {
-            let inner = Spot { x: at.x + QUOTE_INDENT, width: at.width - QUOTE_INDENT, quiet: true, ..at }
+            let inner = Spot { x: at.x + vellum.layout.QUOTE_INDENT, width: at.width - vellum.layout.QUOTE_INDENT, quiet: true, ..at }
             let h: f32 = 0.0
             v.stack("q", ui.Box { w: .Fixed(at.width), h: .Hug }) { mut v =>
-                v.col("in", ui.Box { w: .Fill, pad: top_left(QUOTE_INDENT, 0.0) }) { mut v => h = p.render_quoted(children, inner, mut v) }
-                v.rect("bar", ui.Box { w: .Fixed(QUOTE_BAR), h: .Fixed(h), style: v.style(ui.Style { bg: .Some(quote_bar(p.app.look.light)), radius: QUOTE_BAR / 2.0 }) })
+                v.col("in", ui.Box { w: .Fill, pad: top_left(vellum.layout.QUOTE_INDENT, 0.0) }) { mut v => h = p.render_quoted(children, inner, mut v) }
+                // One with nothing in it is a line tall.
+                h = std.num.max(h, vellum.layout.LINE_H * scale)
+                draw_bar(h, p.app.look.light, mut v)
             }
             // Below the bar, not beside it. Inside a quote the outer one spaces.
             if at.quiet { return h }
@@ -77,6 +78,10 @@ priv fn Pen.render_all(mut p: Pen, nodes: Vec<vellum.blocks.Node>, at: Spot, mut
         v.col_ix(i, ui.Box { w: .Fill }) { mut v => y += p.render(nodes[i], Spot { y, ..at }, mut v) }
     }
     y - at.y
+}
+
+priv fn draw_bar(h: f32, light: bool, mut v: ui.View<Msg>) {
+    v.rect("bar", ui.Box { w: .Fixed(QUOTE_BAR), h: .Fixed(h), style: v.style(ui.Style { bg: .Some(quote_bar(light)), radius: QUOTE_BAR / 2.0 }) })
 }
 
 /// The blocks of a quote: evenly spaced, and nothing after the last one, so the

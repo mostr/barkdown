@@ -8,6 +8,8 @@ priv struct SourceLine {
     start: u64
     /// ATX heading level, 0 for body text.
     level: u64 = 0
+    /// Its quote markers, one piece each; they stand before `pieces`.
+    quotes: Vec<Piece> = []
     pieces: Vec<Piece> = []
 }
 
@@ -29,8 +31,10 @@ priv fn source_lines(text: str, code: bool) -> Vec<SourceLine> {
         } else {
             line.level = vellum.source.heading_level(text, at, end)
             let body = vellum.source.text_start(text, at, end)
-            push_marker(mut line.pieces, text, at, body, end)
-            push_styled(mut line.pieces, text, body, end, vellum.blocks.RunStyle {})
+            // Past the space that belongs to the last `>`.
+            let quoted = push_quotes(mut line.quotes, text, at, end)
+            push_marker(mut line.pieces, text, quoted, std.num.max(body, quoted), end)
+            push_styled(mut line.pieces, text, std.num.max(body, quoted), end, vellum.blocks.RunStyle {})
         }
         out.push(move line)
         at = end + 1
@@ -38,7 +42,21 @@ priv fn source_lines(text: str, code: bool) -> Vec<SourceLine> {
     out
 }
 
-/// The markers before the line's own text, its bullet apart from the rest.
+/// The quote markers at the start of a line, each with the space behind it.
+/// Answers where they end.
+priv fn push_quotes(mut out: Vec<Piece>, text: str, at: u64, end: u64) -> u64 {
+    let last = vellum.source.quote_end(text, at, end)
+    let from = at
+    while from < last {
+        let to = vellum.source.skip_spaces(text, from, last) + 1
+        if to < end && text.byte(to) == ' ' { to += 1 }
+        out.push(Piece { text: text[from..to].clone(), ink: .Quote })
+        from = to
+    }
+    from
+}
+
+/// The other markers before the line's own text, its bullet apart from the rest.
 priv fn push_marker(mut out: Vec<Piece>, text: str, at: u64, body: u64, end: u64) {
     let faint = Piece { text: "", ink: .Mark }
     let rest = at

@@ -5,6 +5,9 @@ namespace vellum.layout
 pub const LINE_H: f32 = 22.0
 pub const BODY_PT: f32 = 14.0
 
+/// How far a quote's text sits from the left of its bar.
+pub const QUOTE_INDENT: f32 = 20.0
+
 /// Line height for text at `size` points: the body line, or more for headings.
 pub fn line_height(size: f32, scale: f32) -> f32 { std.num.max(size * 1.45, LINE_H * scale) }
 

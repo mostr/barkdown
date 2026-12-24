@@ -27,6 +27,8 @@ pub enum Ink {
     Mark
     /// A list bullet, drawn as the dot the rendered list uses.
     Bullet
+    /// One `>` of a quote, drawn as part of the bar.
+    Quote
     /// Text drawing knows one ink, so emoji are drawn as pictures.
     Emoji
 }

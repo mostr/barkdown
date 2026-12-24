@@ -27,7 +27,7 @@ test "closed marks style their text at once, open ones stay plain" {
 }
 test "line markers are faint, code lines are not parsed" {
     assert live("- [x] a") == "‹-›‹ ›‹[x]›‹ ›a"
-    assert live("> 1. a") == "‹>›‹ ›‹1.›‹ ›a"
+    assert live("> 1. a") == "‹> ›‹1.›‹ ›a" && live(">> a") == "‹>›‹> ›a" && live("a > b") == "a > b"
     assert live("```\n**x**\n```") == "‹```›\n**x**/c\n‹```›"
 }
 fn size_of(text: str) -> f32 { rows_of(text, 1000.0)[0].size }

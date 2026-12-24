@@ -167,3 +167,48 @@ test "entering a quote does not move the blocks below" {
     click_block(mut d, 0)
     assert d.app.file().doc.focus() == .Some(0) && (rect(d, vellum.view.block_id(1)).y - before).abs() < 0.5
 }
+
+/// The bar at depth `k` beside the quote being edited, nowhere when none is.
+fn live_bar(d: Desk, k: u64) -> ui.Rect {
+    let .Some(e) = d.app.file().doc.editor else { return ui.Rect.new(-1.0, -1.0, 0.0, 0.0) }
+    rect(d, vellum.view.editor_id(e).child("ed").child("bars").index(k).child("bar"))
+}
+fn caret(d: Desk) -> ui.Rect {
+    let .Some(e) = d.app.file().doc.editor else { return ui.Rect.new(-1.0, -1.0, 0.0, 0.0) }
+    rect(d, vellum.view.caret_id(vellum.view.editor_id(e)))
+}
+test "typing > and a space makes a quote at once: bar, indent, and wrapped lines beside it" {
+    let d = open("")
+    click_block(mut d, 0)
+    let (left, line) = (caret(d).x, caret(d).h)
+    say(mut d, "a")
+    assert live_bar(d, 0).h == 0.0
+    hit(mut d, .Backspace, PLAIN)
+    hit(mut d, .Char { ch: '>' }, PLAIN)
+    hit(mut d, .Space, PLAIN)
+    let bar = live_bar(d, 0)
+    assert (bar.x - left).abs() < 1.0 && bar.w >= 2.0 && (bar.h - line).abs() < 1.0
+    assert caret(d).x - left >= 12.0
+    let indent = caret(d).x
+    say(mut d, "word ".repeat(40))
+    assert live_bar(d, 0).h > 2.0 * line
+    hit(mut d, .Home, PLAIN)
+    assert (caret(d).x - indent).abs() < 1.0
+    // Enter goes on in the quote, a second > nests.
+    hit(mut d, .End, PLAIN)
+    hit(mut d, .Enter, PLAIN)
+    say(mut d, "> x")
+    assert live_bar(d, 1).h > 0.0 && live_bar(d, 1).x > live_bar(d, 0).x
+    assert d.app.file().doc.text.ends_with("\n> > x")
+}
+test "clicking into a quote leaves its text where it was" {
+    let text = "> ${"some words ".repeat(14)}target and more"
+    let d = open(text)
+    let before = word_rect(d, "target")
+    assert click_word(mut d, "target").starts_with("target")
+    assert (caret(d).x - before.x).abs() < 1.5 && (caret(d).y - before.y).abs() < 3.0
+}
+test "an empty quote still shows its bar after the caret has left" {
+    let d = open("> \n\nbelow")
+    assert rect(d, vellum.view.block_id(0).child("q").child("bar")).h > 10.0
+}

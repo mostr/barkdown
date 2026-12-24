@@ -19,6 +19,7 @@ A one-pane Markdown editor for macOS, written in Blood. Every block is rendered 
 ./vellum notes.md ideas.md "trips/plan.md"      # the first one is shown
 ```
 
+- The prompt comes back at once. When Vellum is running already, its window takes the files: new ones are added, one that is open is switched to.
 - A sidebar lists the open files once there is more than one. `●` marks unsaved edits, `!` a file that another program changed as well. Files with the same name show the folder that tells them apart. "3 files" in the footer, or Cmd+1, hides and shows the list; its edge can be dragged.
 - Ctrl+Tab and Ctrl+Shift+Tab go through the files in the order they are listed. A click on a name switches, its `×` closes it, and Cmd+W closes the file being shown. Cmd+Shift+W and the red button close the window.
 - Cmd+P finds an open file by its name, or by what it says: type, choose with the arrows, Enter goes there.
