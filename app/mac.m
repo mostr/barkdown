@@ -1,8 +1,11 @@
 #import <AppKit/AppKit.h>
 #include <crt_externs.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <mach-o/dyld.h>
 #include <spawn.h>
+#include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
 
 // Started from a terminal, the app goes on in a process of its own, so the
@@ -14,6 +17,18 @@ bool barkdown_detach(void) {
     char path[4096];
     uint32_t size = sizeof path;
     if (_NSGetExecutablePath(path, &size) != 0) return false;
+    // The app switcher and the Dock show the program's file name just as it was
+    // started, so it is started as "Barkdown", also when a link was used. Disks
+    // normally do not tell the cases apart; on one that does the name stays.
+    char real[PATH_MAX];
+    if (realpath(path, real)) {
+        char *name = strrchr(real, '/') + 1;
+        if (strcmp(name, "barkdown") == 0) {
+            name[0] = 'B';
+            if (access(real, X_OK) != 0) name[0] = 'b';
+        }
+        strlcpy(path, real, sizeof path);
+    }
     posix_spawn_file_actions_t files;
     posix_spawnattr_t attr;
     if (posix_spawn_file_actions_init(&files) != 0) return false;
