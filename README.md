@@ -13,6 +13,46 @@ A one-pane Markdown editor for macOS, written in Blood. Every block is rendered 
 ~/.blood/bin/blood build -o vellum      # then open Vellum.app
 ```
 
+### Several files
+
+```sh
+./vellum notes.md ideas.md "trips/plan.md"      # the first one is shown
+```
+
+- A sidebar lists the open files once there is more than one. `●` marks unsaved edits, `!` a file that another program changed as well. Files with the same name show the folder that tells them apart. "3 files" in the footer, or Cmd+\\, hides and shows the list.
+- Ctrl+Tab and Ctrl+Shift+Tab go through the files in the order they are listed. A click on a name switches, its `×` closes it, and Cmd+W closes the file being shown. Cmd+Shift+W and the red button close the window.
+- Opening a file that is already open switches to it. Links to Markdown files open beside the file they are in.
+- Each file keeps its own text, selection, place on the page, undo, search and pictures.
+- Files with a name save themselves; closing and quitting write what is left. When that is not possible (an untitled file, a conflict with another program, a read-only file) the window asks: save elsewhere, don't save, or cancel. Cancelling a quit keeps every file.
+
+### Config file
+
+`~/.config/vellum/config`, or `$XDG_CONFIG_HOME/vellum/config`. It is read when Vellum starts. One `name = value` a line, `#` starts a comment:
+
+```ini
+tabs = on                  # tabs along the top
+sidebar = off
+next_file = cmd+shift+]
+previous_file = cmd+shift+[
+zoom_reset = none          # no shortcut
+```
+
+| Name | Default | |
+|---|---|---|
+| `tabs` | `off` | `on` shows tabs from the second file on |
+| `sidebar` | `auto` | `on`, `off`, or `auto`: from the second file on |
+| `next_file`, `previous_file` | `ctrl+tab`, `ctrl+shift+tab` | |
+| `new_file`, `open_file`, `close_file` | `cmd+n`, `cmd+o`, `cmd+w` | |
+| `save`, `save_as` | `cmd+s`, `cmd+shift+s` | |
+| `toggle_sidebar` | `cmd+\\` | |
+| `find` | `cmd+f` | |
+| `toggle_theme` | `cmd+shift+l` | |
+| `zoom_in`, `zoom_out`, `zoom_reset` | `cmd+=`, `cmd+-`, `cmd+0` | |
+
+A shortcut is `cmd`, `ctrl`, `opt` and `shift` with a character, `f1` to `f12`, `plus`, or `tab`, `enter`, `escape`, `space`, `backspace`, `delete`, `home`, `end`, `pageup`, `pagedown`, `left`, `right`, `up`, `down`. Keys that type, edit or belong to macOS cannot be taken, and two commands cannot share one.
+
+Nothing in the file can keep Vellum from starting: a wrong line is named at the bottom of the window and its setting keeps the default.
+
 ### Modules
 
 Each folder is one namespace (`vellum.<folder>`). A module only uses the ones above it.
@@ -22,12 +62,13 @@ Each folder is one namespace (`vellum.<folder>`). A module only uses the ones ab
 | `source` | Raw Markdown text: lines, line markers, inline pairs, links |
 | `blocks` | The parsed document, through the `md` package |
 | `paths` | File paths and what link targets mean |
+| `config` | The config file and what a shortcut is |
 | `editor` | Editing one block: selection, keys, lists, bold and italic |
 | `document` | The whole document: typing across blocks, undo, find, its file |
 | `layout` | Styled words, wrapping, and mapping points back to source |
 | `pictures` | Which picture files are needed, and reading them |
-| `state` | Everything the window shows, and the work queued for the loop |
+| `state` | The open files, everything else the window shows, and the work queued for the loop |
 | `view` | Drawing the state, and turning input into messages |
-| `app` | What messages do, scrolling, files and dialogs, the window loop |
+| `app` | What messages do, scrolling, files and dialogs, closing and quitting, the window loop |
 
 `blood map --deps` shows the dependencies and must list no cycle between them. Tests sit beside the module they cover and share the helpers in `document/notation_tests.blood` and `app/desk_tests.blood`.

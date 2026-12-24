@@ -3,7 +3,7 @@
 namespace vellum.view
 
 /// The sidebar takes a share of the window between these widths.
-priv const SIDEBAR_MIN: f32 = 110.0
+priv const SIDEBAR_MIN: f32 = 130.0
 priv const SIDEBAR_MAX: f32 = 220.0
 priv const TAB_H: f32 = 28.0
 priv const TAB_MIN: f32 = 110.0
@@ -24,7 +24,7 @@ pub fn tab_id(file: u64) -> ui.Id { ui.key("root").child("tabs").index(file) }
 
 /// What the sidebar leaves of a window `window_w` wide goes to the page.
 priv fn sidebar_width(app: vellum.state.App, window_w: f32) -> f32 {
-    if app.has_sidebar() { std.num.clamp(window_w * 0.24, SIDEBAR_MIN, SIDEBAR_MAX) } else { 0.0 }
+    if app.has_sidebar() { std.num.clamp(window_w * 0.25, SIDEBAR_MIN, SIDEBAR_MAX) } else { 0.0 }
 }
 
 priv fn draw_sidebar(app: vellum.state.App, width: f32, mut v: ui.View<Msg>) {
@@ -33,7 +33,7 @@ priv fn draw_sidebar(app: vellum.state.App, width: f32, mut v: ui.View<Msg>) {
             for ix in 0..app.files.len() { draw_row(app, ix, width - 17.0, mut v) }
         }
     }
-    v.spacer_styled("edge", .Fixed(1.0), .Fill, v.style(ui.Style { bg: .Some(hairline(app.look.light)) }))
+    v.rect("edge", ui.Box { w: .Fixed(1.0), h: .Fill, style: v.style(ui.Style { bg: .Some(hairline(app.look.light)) }) })
 }
 
 priv fn draw_row(app: vellum.state.App, ix: u64, width: f32, mut v: ui.View<Msg>) {
@@ -69,7 +69,7 @@ priv fn draw_tabs(app: vellum.state.App, mut v: ui.View<Msg>) {
         for ix in first..first + count { draw_tab(app, ix, width, mut v) }
         if count < n { draw_more("after", n - first - count, std.num.min(first + count, n - 1), app, mut v) }
     }
-    v.spacer_styled("tabs_edge", .Fill, .Fixed(1.0), v.style(ui.Style { bg: .Some(hairline(app.look.light)) }))
+    v.rect("tabs_edge", ui.Box { w: .Fill, h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(hairline(app.look.light)) }) })
 }
 
 priv fn draw_tab(app: vellum.state.App, ix: u64, width: f32, mut v: ui.View<Msg>) {
@@ -79,11 +79,15 @@ priv fn draw_tab(app: vellum.state.App, ix: u64, width: f32, mut v: ui.View<Msg>
     let font = bar_font(app.look, LIST_PT)
     let cells = cells_in(width - 12.0 - MARK_W - CLOSE_W, font, mut v)
     let folder = app.folder_hint(ix)
-    let name = if folder.is_empty() { app.files[ix].name() } else { "${app.files[ix].name()} · ${folder}" }
-    v.row_ix(id, ui.Box { w: .Fixed(width), h: .Hug, align: .Center, pad: ui.Insets.xy(6.0, 3.0), style: entry_style(shown, light, mut v) }) { mut v =>
+    // The folder takes less than half of the tab, in small letters.
+    let small = bar_font(app.look, 11.0)
+    let hint = ui.tokens.fit(folder, cells * 2 / 5, .Middle)
+    if !hint.is_empty() { cells = cells_in(width - 12.0 - MARK_W - CLOSE_W - 6.0 - v.measure_text(hint, small), font, mut v) }
+    v.row_ix(id, ui.Box { w: .Fixed(width), h: .Hug, gap: 6.0, align: .Center, pad: ui.Insets.xy(6.0, 3.0), style: entry_style(shown, light, mut v) }) { mut v =>
         v.on_click(Msg.SwitchTo { file: id })
         draw_mark(app.files[ix], app.look, mut v)
-        v.text("name", ui.tokens.fit(name, cells, .Middle), v.style(ui.Style { color: .Some(if shown { paper(light) } else { muted(light) }), font }))
+        v.text("name", ui.tokens.fit(app.files[ix].name(), cells, .Middle), v.style(ui.Style { color: .Some(if shown { paper(light) } else { muted(light) }), font }))
+        if !hint.is_empty() { v.text("folder", hint, v.style(ui.Style { color: .Some(faint(light)), font: small })) }
         v.space()
         draw_close(id, shown, app.look, mut v)
     }
