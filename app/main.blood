@@ -139,7 +139,11 @@ fn show_window(mut r: ui.app.Runner<ui.app.Main, vellum.view.Msg>, app: vellum.s
 
 /// Registers the bundled faces. False while there is no window yet.
 priv fn load_fonts(mut r: ui.app.Runner<ui.app.Main, vellum.view.Msg>, mut app: vellum.state.App) -> bool needs { ui.WindowHost } {
-    r.with_window(ui.app.MAIN) { mut sh => app.look.plex = vellum.view.register_faces(mut sh) }
+    r.with_window(ui.app.MAIN) { mut sh =>
+        app.look.literata = vellum.view.register_serif(mut sh)
+        app.look.plex = vellum.view.register_faces(mut sh)
+        app.check_font()
+    }
 }
 
 /// Draws and routes everything pending. True when the app was asked to quit.

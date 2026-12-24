@@ -55,7 +55,7 @@ priv fn Pen.column_widths(p: Pen, rows: Vec<Vec<Vec<vellum.blocks.Run>>>, avail:
                 w += if run.image is .Some(target) && p.picture(target) is .Some(pic) {
                     pic.fit(avail, look.scale).w
                 } else {
-                    v.measure_text(run.text, font_for(run.style, look.plex, vellum.layout.BODY_PT * look.scale))
+                    v.measure_text(run.text, font_for(run.style, look, vellum.layout.BODY_PT * look.scale))
                 }
             }
             if ci == widths.len() { widths.push(w) } else { widths[ci] = std.num.max(widths[ci], w) }

@@ -8,7 +8,11 @@ pub struct RunStyle {
     pub code: bool = false
     pub strike: bool = false
     pub link: bool = false
+    /// Set in mono without being code: markers, and the source of a table.
+    pub mono: bool = false
 }
+
+pub fn RunStyle.is_mono(s: RunStyle) -> bool { s.code || s.mono }
 
 pub struct Run {
     pub text: str

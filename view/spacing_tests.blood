@@ -40,13 +40,26 @@ test "list items are apart from each other, but closer than paragraphs" {
         assert step >= line + 3.0 && step < usual
     }
 }
+/// Where the word drawn by the editor is, found by its text.
+fn live_rect(d: Desk, word: str) -> ui.Rect {
+    let decl = d.w.slab.v.decl
+    for p in decl.paint_texts {
+        let from = p.byte_off.to_u64()
+        if (std.text.from_utf8_slice(decl.bytes[from..from + p.byte_len.to_u64()]) ?? "") != word { continue }
+        let around = rect(d, decl.id[p.node.to_u64()])
+        return ui.Rect.new(around.x + p.x, around.y + p.y, p.w, p.h)
+    }
+    ui.Rect.new(-1.0, -1.0, 0.0, 0.0)
+}
 test "entering a block moves neither its text nor what follows" {
     for (text, word) in [
         ("some text\n\nnext", "some"), ("# title\n\nnext", "title"), ("## title\n\nnext", "title"),
         ("- one\n- two\n  - three\n- four\n\nnext", "one"), ("1. one\n2. two\n\nnext", "one"), ("- one\n\n- two\n\n- three\n\nnext", "one"), ("> quoted\n>\n> more\n\nnext", "quoted"),
         ("```\ncode\nmore\n```\n\nnext", "code"), ("> quoted\n\nnext", "quoted"), ("<div>x</div>\n\nnext", "<div>x</div>"),
+        ("- one\n\n  ${"some words ".repeat(12)}far\n\nnext", "far"),
     ] {
-        let d = open("${text}")
+      for serif in [false, true] {
+        let d = if serif { in_serif(text) } else { open(text) }
         let below = rect(d, vellum.view.block_id(1)).y
         let line = word_rect(d, word)
         click_word(mut d, word)
@@ -54,16 +67,35 @@ test "entering a block moves neither its text nor what follows" {
         assert (rect(d, vellum.view.block_id(1)).y - below).abs() < 0.6
         let at = caret(d)
         assert (at.y + at.h / 2.0 - line.y - line.h / 2.0).abs() < 1.1
+        // Marks in the text make it wider; these have none before the word.
+        assert text.starts_with("#") || (live_rect(d, word).x - line.x).abs() < 0.6 && (live_rect(d, word).y + live_rect(d, word).h / 2.0 - line.y - line.h / 2.0).abs() < 0.6
+      }
     }
     let d = open("a\n\n---\n\nnext")
     let below = rect(d, vellum.view.block_id(2)).y
     click_block(mut d, 1)
     assert d.app.file().doc.focus() == .Some(1) && (rect(d, vellum.view.block_id(2)).y - below).abs() < 0.6
 }
+test "the wrapped lines of a list item stay under its text while it is edited" {
+    for mark in ["-", "12.", "> -", "- [ ]"] {
+        let d = open("${mark} ${"some words ".repeat(12)}target and more")
+        let before = word_rect(d, "target")
+        assert click_word(mut d, "target").starts_with("target")
+        if mark != "- [ ]" { assert (caret(d).x - before.x).abs() < 1.5 && (caret(d).y + caret(d).h / 2.0 - before.y - before.h / 2.0).abs() < 1.5 }
+        hit(mut d, .Home, PLAIN)
+        assert caret(d).x > word_rect(open("x"), "x").x + 12.0
+    }
+}
 test "HTML is a quiet line at the margin, code is in a box" {
     let d = open("text\n\n<img src=x>\n\n```\ncode\n```")
     let left = word_rect(d, "text").x
     assert (word_rect(d, "<img src=x>").x - left).abs() < 0.5 && word_rect(d, "code").x - left >= 12.0
+}
+test "HTML keeps its height while it is edited, whatever its lines look like" {
+    let d = open("<!--\n# not a heading\n- ${"some words ".repeat(12)}\n\n> x\n-->\n\nnext")
+    let below = rect(d, vellum.view.block_id(1)).y
+    click_block(mut d, 0)
+    assert d.app.file().doc.focus() == .Some(0) && (rect(d, vellum.view.block_id(1)).y - below).abs() < 0.6
 }
 test "a table starts at the margin and has a line under each row but the last" {
     let d = open("text\n\n| aa | bb |\n|---|---|\n| cc | dd |\n| ee | ff |")

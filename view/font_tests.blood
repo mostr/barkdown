@@ -1,0 +1,145 @@
+// The serif font: what is set in it, what stays mono, and that the caret goes
+// where the click was although letters differ in width.
+namespace vellum.tests
+
+const CMD_SHIFT_F: ui.KeyIn = .Char { ch: 'f' }
+
+fn in_serif(text: str) -> Desk {
+    let app = vellum.state.App.new(vellum.document.Document.new(text))
+    app.look.plex = true
+    app.look.literata = true
+    app.look.face = .Serif
+    open_in(move app, 800.0, 1200.0)
+}
+/// The face and size the first text reading `word` is drawn with.
+fn font_of(d: Desk, word: str) -> (u8, f32) {
+    let decl = d.w.slab.v.decl
+    for i in 0..decl.id.len() { if text_at(d, i) == word { return (decl.font[i].face, decl.font[i].size_pt) } }
+    (0, 0.0)
+}
+/// The same for a word of the block being edited.
+fn live_font_of(d: Desk, word: str) -> (u8, f32) {
+    let decl = d.w.slab.v.decl
+    for p in decl.paint_texts {
+        let text = std.text.from_utf8_slice(decl.bytes[p.byte_off.to_u64()..p.byte_off.to_u64() + p.byte_len.to_u64()]) ?? ""
+        if text == word { return (p.face, p.size_pt) }
+    }
+    (0, 0.0)
+}
+test "the serif sets the text, larger than mono; code and the bars stay mono" {
+    let d = in_serif("# title\n\nsome **bold** and `inline` words\n\n- item\n\n| cell |\n|---|\n\n```\nblock\n```")
+    let (body, size) = font_of(d, "some")
+    let (mono, mono_size) = font_of(d, "inline")
+    assert body != mono && size > mono_size
+    assert font_of(d, "item") == (body, size) && font_of(d, "words") == (body, size)
+    let (bold, _) = font_of(d, "bold")
+    let (title, _) = font_of(d, "title")
+    assert bold != body && bold != mono && title == bold
+    let (block, _) = font_of(d, "block")
+    let (foot, _) = font_of(d, "serif")
+    assert block == mono && foot == mono
+}
+test "a block being edited has the font it is shown in, its markers and table source are mono" {
+    let d = in_serif("- item one\n\npara `inline`\n\n| cell | b |\n|---|---|\n| x | y |")
+    let (body, mono) = (font_of(d, "item"), font_of(d, "inline"))
+    click_word(mut d, "item")
+    assert live_font_of(d, "item") == body
+    click_word(mut d, "para")
+    assert live_font_of(d, "para") == body && live_font_of(d, "inline") == mono
+    click_word(mut d, "cell")
+    assert live_font_of(d, "cell") == mono
+}
+test "the shortcut and the button change the font, without the font file it stays mono" {
+    let d = in_serif("text")
+    let button = ui.key("root").child("footer").child("font")
+    let serif = font_of(d, "text")
+    assert text_of(d, button) == "serif"
+    hit(mut d, CMD_SHIFT_F, CMD_SHIFT)
+    let mono = font_of(d, "text")
+    assert text_of(d, button) == "mono" && mono != serif
+    let r = rect(d, button)
+    send(mut d, ui.Input.Down { x: r.x + 5.0, y: r.y + 5.0 })
+    send(mut d, ui.Input.Up { x: r.x + 5.0, y: r.y + 5.0 })
+    assert font_of(d, "text") == serif
+    d.app.look.literata = false
+    redraw(mut d)
+    assert font_of(d, "text") == mono
+}
+/// Checks that a click on each half of each letter of `word`, `widths` wide in
+/// Literata, finds the nearer side of that letter.
+fn finds_letters(word: str, widths: Vec<f32>) -> bool {
+    let total = widths.fold(0.0f32) { a, w => a + w }
+    let row = vellum.layout.SourceRow { start: 0, end: word.len(), x: 0.0, w: total, pieces: [vellum.layout.Piece { text: word.clone(), w: total }], y: 0.0, h: 20.0, size: 17.0 }
+    let drawn = vellum.layout.RenderedRow { x: 0.0, y: 0.0, w: total, h: 20.0, pieces: [vellum.layout.Piece { text: word.clone(), w: total }], serif: true }
+    let left: f32 = 0.0
+    let at: u64 = 0
+    for i in 0..widths.len() {
+        let next = at + 1
+        while !word.is_char_boundary(next) { next += 1 }
+        for (x, found) in [(left + widths[i] * 0.3, at), (left + widths[i] * 0.7, next)] {
+            if vellum.layout.offset_at([row.clone()], x, 5.0, true) != found { return false }
+            if vellum.layout.source_at_point(word, [drawn.clone()], x, 5.0) != found { return false }
+        }
+        left += widths[i]
+        at = next
+    }
+    true
+}
+test "a click finds the letter although an i is a third of an m, in any script" {
+    assert finds_letters("millimeter", [97.0, 33.0, 31.0, 31.0, 33.0, 97.0, 52.0, 40.0, 52.0, 45.0])
+    assert finds_letters("word—word", [86.0, 59.0, 45.0, 61.0, 100.0, 86.0, 59.0, 45.0, 61.0])
+    assert finds_letters("шиі", [97.0, 68.0, 33.0]) && finds_letters("中文ab", [100.0, 100.0, 54.0, 61.0])
+}
+test "code and tables stay mono while edited, alone or in a selection over several blocks" {
+    let d = in_serif("para `inline`\n\n    indented\n\n| cell | b |\n|---|---|\n| x | y |")
+    let (mono, _) = font_of(d, "inline")
+    click_word(mut d, "indented")
+    let (live, _) = live_font_of(d, "indented")
+    assert live == mono
+    hit(mut d, .Char { ch: 'a' }, CMD)
+    hit(mut d, .Char { ch: 'a' }, CMD)
+    let (cell, _) = live_font_of(d, "cell")
+    let (para, _) = live_font_of(d, "para")
+    assert cell == mono && para != mono && para != 0
+}
+test "a click on HTML in a quote counts in mono" {
+    let text = "> <div>iiiiiiiimmmmmmmm</div>"
+    let d = in_serif(text)
+    let r = word_rect(d, "<div>iiiiiiiimmmmmmmm</div>")
+    let x = r.x + r.w * 13.0 / 27.0
+    send(mut d, ui.Input.Down { x, y: r.y + r.h / 2.0 })
+    send(mut d, ui.Input.Up { x, y: r.y + r.h / 2.0 })
+    let (_, at) = d.app.files[0].doc.selection() ?? (0, 0)
+    // Two for the `> `; the test's own font is a letter off at most. With the
+    // serif's widths it would be 18.
+    assert at == 14 || at == 15
+}
+test "text being composed looks like the text around it" {
+    let d = in_serif("# title")
+    click_word(mut d, "title")
+    let around = live_font_of(d, "title")
+    d.app.files[0].doc.compose("´", 2)
+    redraw(mut d)
+    assert live_font_of(d, "´") == around
+}
+test "a line of serif text is as easy to follow as one of mono" {
+    let app = vellum.state.App.new(vellum.document.Document.new("x"))
+    let mono = rect(open_in(app.clone(), 1440.0, 900.0), vellum.view.column_id()).w
+    app.look.literata = true
+    app.look.face = .Serif
+    let serif = rect(open_in(move app, 1440.0, 900.0), vellum.view.column_id()).w
+    // The letters are narrower, so the column is.
+    assert serif < mono && serif > 0.8 * mono
+}
+test "headings have room for the serif's long tails, rendered and edited" {
+    for (mark, level) in [("#", 1u64), ("##", 2), ("###", 3)] {
+        let d = in_serif("${mark} gypsy\n\nnext")
+        let (_, size) = font_of(d, "gypsy")
+        let tall = rect(d, vellum.view.block_id(1)).y - rect(d, vellum.view.block_id(0)).y
+        click_word(mut d, "gypsy")
+        // Ascent and descent together are 1.485 of the size.
+        assert caret(d).h >= 1.485 * size && tall > caret(d).h
+        assert (rect(d, vellum.view.block_id(1)).y - rect(d, vellum.view.block_id(0)).y - tall).abs() < 0.6
+        assert size == vellum.layout.text_size(level, 1.0) * 17.0 / 15.0
+    }
+}

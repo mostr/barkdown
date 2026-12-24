@@ -12,36 +12,47 @@ priv struct SourceLine {
     is_item: bool = false
     /// Nothing is on it: it only separates.
     is_blank: bool = false
-    /// Its quote markers, one piece each; they stand before `pieces`.
-    quotes: Vec<Piece> = []
+    /// What its text hangs from, also when it wraps: its quote markers, one
+    /// piece each, and its list marker. They stand before `pieces`.
+    lead: Vec<Piece> = []
     pieces: Vec<Piece> = []
 }
 
 priv const CODE: vellum.blocks.RunStyle = vellum.blocks.RunStyle { code: true }
+priv const MONO: vellum.blocks.RunStyle = vellum.blocks.RunStyle { mono: true }
 
 /// The lines of `text`: Markdown, or plain code lines with `code`.
 priv fn source_lines(text: str, code: bool) -> Vec<SourceLine> {
     let out: Vec<SourceLine> = []
     let in_fence = false
+    let in_item = false
     let at: u64 = 0
     while at <= text.len() {
         let end = vellum.source.line_end(text, at)
         let line = SourceLine { start: at }
         if !code && vellum.source.is_fence(text, at, end) {
             in_fence = !in_fence
-            push_words(mut line.pieces, text[at..end], Piece { text: "", ink: .Mark })
+            push_words(mut line.pieces, text[at..end], Piece { text: "", style: MONO, ink: .Mark })
         } else if code || in_fence {
             push_words(mut line.pieces, text[at..end], Piece { text: "", style: CODE })
         } else {
             line.level = vellum.source.heading_level(text, at, end)
             let body = vellum.source.text_start(text, at, end)
             // Past the space that belongs to the last `>`.
-            let quoted = push_quotes(mut line.quotes, text, at, end)
+            let quoted = push_quotes(mut line.lead, text, at, end)
             let mark = vellum.source.list_mark(text, vellum.source.quote_end(text, at, end), end)
             line.is_item = mark is .Some(_)
-            push_marker(mut line.pieces, text, mark, quoted, std.num.max(body, quoted), end)
-            push_styled(mut line.pieces, text, std.num.max(body, quoted), end, vellum.blocks.RunStyle { bold: line.level > 0 })
-            line.is_blank = line.pieces.is_empty()
+            // A table lines up only in mono.
+            let is_row = body < end && text.byte(body) == '|'
+            // Further paragraphs of an item are indented to stay under its text.
+            if line.is_item { in_item = true } else if body == quoted && body < end { in_item = false }
+            if line.is_item || in_item && line.level == 0 {
+                push_marker(mut line.lead, text, mark, quoted, std.num.max(body, quoted), end)
+            } else {
+                push_marker(mut line.pieces, text, mark, quoted, std.num.max(body, quoted), end)
+            }
+            push_styled(mut line.pieces, text, std.num.max(body, quoted), end, vellum.blocks.RunStyle { bold: line.level > 0, mono: is_row })
+            line.is_blank = line.pieces.is_empty() && !line.is_item
         }
         out.push(move line)
         at = end + 1
@@ -65,11 +76,13 @@ priv fn push_quotes(mut out: Vec<Piece>, text: str, at: u64, end: u64) -> u64 {
 
 /// The other markers before the line's own text, its bullet apart from the rest.
 priv fn push_marker(mut out: Vec<Piece>, text: str, mark: Option<vellum.source.ListMark>, at: u64, body: u64, end: u64) {
-    let faint = Piece { text: "", ink: .Mark }
+    // Mono with any font: each marker is as wide as its characters are there,
+    // which is where the rendered list puts its text.
+    let faint = Piece { text: "", style: MONO, ink: .Mark }
     let rest = at
     if mark is .Some(mark) && mark.number is .None {
         push_words(mut out, text[at..mark.at], faint)
-        out.push(Piece { text: text[mark.at..mark.at + 1].clone(), ink: .Bullet })
+        out.push(Piece { text: text[mark.at..mark.at + 1].clone(), style: MONO, ink: .Bullet })
         rest = mark.at + 1
     }
     push_words(mut out, text[rest..body], faint)

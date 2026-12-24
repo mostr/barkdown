@@ -34,6 +34,14 @@ test "auto-save and the sidebar's width are settings too" {
         assert bad.sidebar_width is .None && bad.problems.len() == 1 && bad.problems[0].contains(wrong)
     }
 }
+test "the font of the text is a setting" {
+    assert vellum.config.parse("").font == .Mono && vellum.config.parse("font = serif").font == .Serif && vellum.config.parse("font = Mono").font == .Mono
+    assert problems("font = Papyrus") == "Config line 1: font is mono or serif, not \"Papyrus\""
+    assert shortcut("", "toggle_font") == "cmd+shift+f"
+    let app = vellum.state.App.new(vellum.document.Document.new(""))
+    app.configure(vellum.config.parse("font = serif"))
+    assert app.look.face == .Serif
+}
 test "every kind of key can be a shortcut" {
     for keys in ["cmd+plus", "cmd+#", "ctrl+=", "cmd+opt+left", "ctrl+pagedown", "f5", "cmd+shift+]", "opt+space", "ctrl+ż"] {
         assert shortcut("next_file = ${keys}", "next_file") == keys

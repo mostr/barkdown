@@ -24,6 +24,8 @@ pub enum Msg {
     ToggleTask { block: u64, task: u64 }
     /// Switches the light/dark palette.
     ToggleTheme
+    /// Switches the text between mono and serif.
+    ToggleFont
     /// Text size steps (Cmd+=, Cmd+-, Cmd+0).
     ZoomIn
     ZoomOut

@@ -2,7 +2,14 @@
 /// is missing or wrong keeps its default; wrong lines are named to the user.
 namespace vellum.config
 
+/// What the text on the page is set in. Code is always mono.
+@derive(Copy, Eq, Show)
+pub enum Face { Mono, Serif }
+
+pub fn Face.other(f: Face) -> Face { match f { .Mono => .Serif, .Serif => .Mono } }
+
 pub struct Config {
+    pub font: Face = .Mono
     /// Tabs along the top.
     pub tabs: bool = false
     /// `.None` shows the sidebar as soon as a second file is open.
@@ -55,6 +62,10 @@ priv fn set(mut c: Config, name: str, value: str, line: u64) -> str {
         let width = std.num.parse_u64(value) ?? 0
         if width < 100 || width > 2000 { return "sidebar_width is a number from 100 to 2000, not \"${value}\"" }
         c.sidebar_width = .Some(width)
+        return ""
+    }
+    if name == "font" {
+        c.font = match word { "mono" => .Mono, "serif" => .Serif, _ => return "font is mono or serif, not \"${value}\"" }
         return ""
     }
     if name == "tabs" || name == "sidebar" || name == "autosave" {

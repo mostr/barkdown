@@ -90,8 +90,8 @@ pub fn split_wide(move pieces: Vec<Piece>, max_w: f32, measure: (str, vellum.blo
             out.push(move p)
             continue
         }
-        // Character widths add up (one mono face), and measuring them one by
-        // one needs a single host pass however many rows the word takes.
+        // Character widths add up, in a serif but for its kerning, and measuring
+        // them one by one needs a single host pass however many rows it takes.
         let from: u64 = 0
         let at: u64 = 0
         let w: f32 = 0.0

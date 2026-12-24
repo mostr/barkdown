@@ -44,6 +44,7 @@ zoom_reset = none          # no shortcut
 | `tabs` | `off` | `on` shows tabs from the second file on |
 | `sidebar` | `auto` | `on`, `off`, or `auto`: from the second file on |
 | `sidebar_width` | a quarter of the window | 100 to 2000 points, never more than half of the window |
+| `font` | `mono` | `serif` sets the text in Literata; code stays mono |
 | `autosave` | `on` | `off` saves only with Cmd+S |
 | `next_file`, `previous_file` | `ctrl+tab`, `ctrl+shift+tab` | |
 | `new_file`, `open_file`, `close_file` | `cmd+n`, `cmd+o`, `cmd+w` | |
@@ -51,7 +52,7 @@ zoom_reset = none          # no shortcut
 | `toggle_sidebar` | `cmd+1` | |
 | `search_files` | `cmd+p` | |
 | `find`, `replace` | `cmd+f`, `cmd+r` | |
-| `toggle_theme` | `cmd+shift+l` | |
+| `toggle_theme`, `toggle_font` | `cmd+shift+l`, `cmd+shift+f` | |
 | `zoom_in`, `zoom_out`, `zoom_reset` | `cmd+=`, `cmd+-`, `cmd+0` | |
 
 A shortcut is `cmd`, `ctrl`, `opt` and `shift` with a character, `f1` to `f12`, `plus`, or `tab`, `enter`, `escape`, `space`, `backspace`, `delete`, `home`, `end`, `pageup`, `pagedown`, `left`, `right`, `up`, `down`. Keys that type, edit or belong to macOS cannot be taken, and two commands cannot share one.

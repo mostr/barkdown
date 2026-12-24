@@ -1,5 +1,5 @@
-/// Minimal palette and typography, after OmaWrite: IBM Plex Mono for
-/// everything, one ink, one faint, one hairline per mode, nothing else.
+/// Minimal palette and typography, after OmaWrite: IBM Plex Mono, or Literata
+/// for the text if the user likes a serif, one ink, one faint, one hairline per mode, nothing else.
 namespace vellum.view
 
 // User font face slots (16 and up) for the bundled IBM Plex Mono.
@@ -8,6 +8,16 @@ priv const FACE_BODY_BOLD: u8 = 17
 
 priv const FACE_BODY_ITALIC: u8 = 18
 priv const FACE_BODY_BOLD_ITALIC: u8 = 19
+
+/// Four slots: regular, italic, bold, bold italic. Semibold is bold enough.
+priv const FACE_SERIF: u8 = 20
+priv const LITERATA_FILES: [str; 4] = [
+    "assets/fonts/Literata-Regular.ttf"
+    "assets/fonts/Literata-Italic.ttf"
+    "assets/fonts/Literata-SemiBold.ttf"
+    "assets/fonts/Literata-SemiBoldItalic.ttf"
+]
+priv const SERIF_SIZE: f32 = 17.0 / 15.0
 
 /// The bundled font files, tried relative to the working directory.
 priv const PLEX_FILES: [str; 4] = [
@@ -83,10 +93,31 @@ pub fn register_faces(mut sh: ui.Window) -> bool needs { ui.WindowHost } {
     true
 }
 
-/// The font of one inline style. Mono for everything: bold, italic, and code
-/// all stay in the family.
-priv fn font_for(style: vellum.blocks.RunStyle, plex: bool, size: f32) -> ui.Font {
-    let face = if !plex { ui.FACE_MONO }
+/// Registers the serif faces; false when they are not all there.
+pub fn register_serif(mut sh: ui.Window) -> bool needs { ui.WindowHost } {
+    for i in 0..LITERATA_FILES.len() { if !sh.font(FACE_SERIF + i.to_u8(), LITERATA_FILES[i], 0) { return false } }
+    true
+}
+
+priv fn is_serif(look: vellum.state.Look) -> bool { look.face == .Serif && look.literata }
+
+/// The font of text in one inline style, code and markers always being mono. `size` is what
+/// mono would have: Literata's letters are smaller, so it gets more.
+priv fn font_for(style: vellum.blocks.RunStyle, look: vellum.state.Look, size: f32) -> ui.Font {
+    if !is_serif(look) || style.is_mono() { return mono_font(style, look, size) }
+    let cut: u8 = if style.bold && style.italic { 3 } else if style.bold { 2 } else if style.italic { 1 } else { 0 }
+    ui.Font.sized(size * SERIF_SIZE, FACE_SERIF + cut)
+}
+
+/// What a line of the text's font needs of the size: Literata has long tails.
+priv fn tight(look: vellum.state.Look) -> f32 { if is_serif(look) { 1.485 * SERIF_SIZE } else { vellum.layout.TIGHT } }
+
+/// How much lower than mono the serif's baseline is in a line, both being
+/// centred. Mono parts, bullets and lines go down by it to stand level.
+priv fn sink(look: vellum.state.Look, size: f32) -> f32 { if is_serif(look) { size * 0.1175 } else { 0.0 } }
+
+priv fn mono_font(style: vellum.blocks.RunStyle, look: vellum.state.Look, size: f32) -> ui.Font {
+    let face = if !look.plex { ui.FACE_MONO }
         else if style.bold && style.italic { FACE_BODY_BOLD_ITALIC }
         else if style.bold { FACE_BODY_BOLD }
         else if style.italic { FACE_BODY_ITALIC }
@@ -94,8 +125,8 @@ priv fn font_for(style: vellum.blocks.RunStyle, plex: bool, size: f32) -> ui.Fon
     ui.Font.sized(size, face)
 }
 
-/// The font of the title strip and the bars.
-priv fn bar_font(look: vellum.state.Look, size: f32) -> ui.Font { font_for(vellum.blocks.RunStyle {}, look.plex, size) }
+/// The font of code, the title strip and the bars.
+priv fn bar_font(look: vellum.state.Look, size: f32) -> ui.Font { mono_font(vellum.blocks.RunStyle {}, look, size) }
 
 /// Ink of one inline style; `quiet` text (quotes) is dimmed.
 priv fn ink_for(style: vellum.blocks.RunStyle, quiet: bool, look: vellum.state.Look) -> ui.Color {
@@ -107,7 +138,7 @@ priv fn ink_for(style: vellum.blocks.RunStyle, quiet: bool, look: vellum.state.L
 priv fn column_width(look: vellum.state.Look, window_w: f32) -> f32 {
     let avail = window_w - 2.0 * SIDE_PAD
     // Counted in characters, so that larger text keeps its line breaks.
-    let char_w = 0.6 * vellum.layout.BODY_PT * look.scale
+    let char_w = (if is_serif(look) { 0.5225 } else { 0.6 }) * vellum.layout.BODY_PT * look.scale
     let want = match look.measure {
         // A reading line on a laptop, a broader column on a big or panoramic
         // screen, never edge to edge.

@@ -7,7 +7,7 @@ priv const TITLE_H: f32 = 30.0
 /// title stays centered.
 priv const TITLE_SIDE: f32 = 84.0
 /// Footer width taken by its controls, gaps and padding.
-priv const FOOTER_FIXED: f32 = 425.0
+priv const FOOTER_FIXED: f32 = 490.0
 /// A shortened text says nothing below this many characters.
 priv const MIN_CELLS: u64 = 6
 
@@ -16,7 +16,7 @@ priv fn draw_title(app: vellum.state.App, mut v: ui.View<Msg>) {
     let open = app.file()
     let file = open.name()
     let folder = if open.doc.file.path is .Some(p) { vellum.paths.short_folder(p, app.home) } else { "not saved to a file" }
-    let strong = font_for(vellum.blocks.RunStyle { bold: true }, app.look.plex, TITLE_PT)
+    let strong = mono_font(vellum.blocks.RunStyle { bold: true }, app.look, TITLE_PT)
     // One mono face: what fits is a number of characters.
     let cells = cells_in(v.vp().w - 2.0 * TITLE_SIDE - 12.0, strong, mut v)
     let name = ui.tokens.fit(if open.doc.file.dirty { "● ${file}" } else { file }, cells, .Middle)
@@ -43,6 +43,7 @@ priv fn draw_footer(app: vellum.state.App, mut v: ui.View<Msg>) {
         })
         button("files", "${app.files.len()} file${if app.files.len() == 1 { "" } else { "s" }}", Msg.ToggleSidebar, control, mut v)
         button("theme", if light { "light" } else { "dark" }, Msg.ToggleTheme, control, mut v)
+        button("font", if app.look.face == .Serif { "serif" } else { "mono" }, Msg.ToggleFont, control, mut v)
         button("measure", measure_label(app.look.measure), Msg.CycleMeasure, control, mut v)
         // Zoom: smaller, the level (click resets), larger.
         button("zoom_out", "−", Msg.ZoomOut, control, mut v)

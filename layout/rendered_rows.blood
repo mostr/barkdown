@@ -14,6 +14,8 @@ pub struct RenderedRow {
     pub pieces: Vec<Piece> = []
     /// Code rows: this one starts a new source line (not a soft wrap).
     pub breaks: bool = false
+    /// Its text is in the serif, whose letters differ in width.
+    pub serif: bool = false
 }
 
 /// The link target drawn at a point.
@@ -41,6 +43,7 @@ pub fn source_at_point(src: str, rows: Vec<RenderedRow>, x: f32, y: f32) -> u64 
             let (a, b) = locate(src, at, p)
             if i == target && x < left + p.w {
                 if x <= left || a == b { return a }
+                if b - a == p.text.len() { return a + cut_at(p, x - left, rows[i].serif) }
                 let guess = a + ((x - left) / p.w * (b - a).to_f32() + 0.5).to_u64()
                 return ui.edit_snap(src, 0, src.len(), guess)
             }

@@ -34,7 +34,7 @@ priv fn key_reply(key: ui.KeyIn, mods: ui.Mods) -> ui.Reply<Msg> {
 /// the rest.
 priv fn editor_reply(app: vellum.state.App, e: vellum.editor.Editor, layout: EditorLayout, move ev: ui.InputEvent) -> ui.Reply<Msg> {
     let rows = layout.rows
-    let at = vellum.layout.offset_at(rows, ev.x, ev.y)
+    let at = vellum.layout.offset_at(rows, ev.x, ev.y, layout.serif)
     let link: Option<str> = if e.is_code() { .None } else { vellum.source.link_at(e.text, at) }
     match ev.kind {
         .Down { clicks, .. } => {
@@ -68,8 +68,8 @@ priv fn row_key_reply(layout: EditorLayout, key: ui.KeyIn, mods: ui.Mods) -> ui.
         .Up | .Down if mods.cmd => key_reply(key, mods)
         .Up if mods.opt => .Send(Msg.PrevBlock)
         .Down if mods.opt => .Send(Msg.NextBlock)
-        .Up if vellum.layout.is_soft_wrap(rows, k) => .Send(Msg.Caret { at: rows[k - 1].offset_at_x(layout.caret_x), extend })
-        .Down if vellum.layout.is_soft_wrap(rows, k + 1) => .Send(Msg.Caret { at: rows[k + 1].offset_at_x(layout.caret_x), extend })
+        .Up if vellum.layout.is_soft_wrap(rows, k) => .Send(Msg.Caret { at: rows[k - 1].offset_at_x(layout.caret_x, layout.serif), extend })
+        .Down if vellum.layout.is_soft_wrap(rows, k + 1) => .Send(Msg.Caret { at: rows[k + 1].offset_at_x(layout.caret_x, layout.serif), extend })
         .Home => .Send(Msg.Caret { at: rows[k].start, extend })
         .End => .Send(Msg.Caret { at: rows[k].end, extend })
         _ => key_reply(key, mods)

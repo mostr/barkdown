@@ -78,8 +78,14 @@ pub fn App.has_tabs(app: App) -> bool { app.config.tabs && app.files.len() > 1 }
 
 pub fn App.configure(mut app: App, move config: vellum.config.Config) {
     app.sidebar = config.sidebar
+    app.look.face = config.font
     app.sidebar_w = match config.sidebar_width { .Some(w) => .Some(w.to_f32()), .None => .None }
     app.config = move config
+}
+
+/// Says so when the serif was asked for and is not there.
+pub fn App.check_font(mut app: App) {
+    if app.look.face == .Serif && !app.look.literata { app.status = "The serif font is missing from assets/fonts" }
 }
 
 /// Queues `work` for the file being shown.
@@ -97,6 +103,9 @@ pub struct Look {
     pub measure: Measure = .Auto
     /// The bundled IBM Plex Mono faces are registered.
     pub plex: bool = false
+    pub face: vellum.config.Face = .Mono
+    /// The bundled Literata faces are registered; without them text stays mono.
+    pub literata: bool = false
 }
 
 /// Text column width: picked from the window, a narrow reading measure, a wide

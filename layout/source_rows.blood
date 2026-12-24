@@ -18,15 +18,16 @@ pub struct SourceRow {
 }
 
 /// Lays `text` out into rows. Each line wraps on its own at its own size, so a
-/// trailing newline yields an empty last row. `code` lays out plain code lines.
+/// trailing newline yields an empty last row. `tight` is for `line_height`, and
+/// `code` lays out plain code lines.
 /// `measure` gives a text's width in a style at a size.
-pub fn source_rows(text: str, max_w: f32, scale: f32, code: bool, measure: (str, vellum.blocks.RunStyle, f32) -> f32) -> Vec<SourceRow> {
+pub fn source_rows(text: str, max_w: f32, scale: f32, tight: f32, code: bool, measure: (str, vellum.blocks.RunStyle, f32) -> f32) -> Vec<SourceRow> {
     let rows: Vec<SourceRow> = []
     let y: f32 = 0.0
     let after_blank = true
     for line in move source_lines(text, code) {
         let size = if code { CODE_PT * scale } else { text_size(line.level, scale) }
-        let h = if code { CODE_LINE_H * scale } else { line_height(size, scale) }
+        let h = if code { CODE_LINE_H * scale } else { line_height(size, scale, tight) }
         // Spaced as on the rendered page: items stand apart, and an empty line
         // is the space between what it separates.
         if line.is_item && !after_blank { y += ITEM_SPACE * scale }
@@ -34,16 +35,17 @@ pub fn source_rows(text: str, max_w: f32, scale: f32, code: bool, measure: (str,
         after_blank = line.is_blank
         for p in mut line.pieces { p.w = measure(p.text, p.style, size) }
         let start = line.start
-        for p in mut line.quotes { p.w = QUOTE_INDENT }
-        let quotes = line.quotes.len()
-        let indent = quotes.to_f32() * QUOTE_INDENT
-        let room = max_w - indent
+        for p in mut line.lead { p.w = if p.ink is .Quote { QUOTE_INDENT } else { measure(p.text, p.style, size) } }
+        let quotes = line.lead.filter({ p => p.ink is .Quote }).len()
+        let indent = width_of(line.lead)
+        // However deep it is, some room is left.
+        let room = std.num.max(max_w - indent, max_w * 0.2)
         let fitted = split_wide(move line.pieces, room) { t, style => measure(t, style, size) }
         for wrapped in move wrap(move fitted, room, .Keep) {
             // The markers are on the first row only; the others start where its
             // text does.
-            let x = if line.quotes.is_empty() { indent } else { 0.0 }
-            let pieces = std.mem.take(mut line.quotes)
+            let x = if line.lead.is_empty() { indent } else { 0.0 }
+            let pieces = std.mem.take(mut line.lead)
             pieces.append_move(move wrapped)
             let end = start
             for p in pieces { end += p.text.len() }
@@ -69,28 +71,21 @@ pub fn row_of(rows: Vec<SourceRow>, caret: u64) -> u64 {
 }
 
 /// The offset drawn at a point.
-pub fn offset_at(rows: Vec<SourceRow>, x: f32, y: f32) -> u64 {
+pub fn offset_at(rows: Vec<SourceRow>, x: f32, y: f32, serif: bool = false) -> u64 {
     if rows.is_empty() { return 0 }
     let k = rows.find_index({ r => y < r.y + r.h }) ?? rows.len() - 1
-    rows[k].offset_at_x(x)
+    rows[k].offset_at_x(x, serif)
 }
 
-/// The offset drawn at `x` on this row, between two whole characters. Inside a
-/// piece the guess is proportional, which is exact for a mono face.
-pub fn SourceRow.offset_at_x(r: SourceRow, x: f32) -> u64 {
+/// The offset drawn at `x` on this row, between two whole characters.
+pub fn SourceRow.offset_at_x(r: SourceRow, x: f32, serif: bool = false) -> u64 {
     let left = r.x
     let at = r.start
     if x <= left { return at }
     for p in r.pieces {
-        if x < left + p.w { return at + cut_at(p, x - left) }
+        if x < left + p.w { return at + cut_at(p, x - left, serif) }
         left += p.w
         at += p.text.len()
     }
     r.end
-}
-
-/// How many bytes of `p` lie left of `x`.
-priv fn cut_at(p: Piece, x: f32) -> u64 {
-    let guess = (x / p.w * p.text.len().to_f32() + 0.5).to_u64()
-    ui.edit_snap(p.text, 0, p.text.len(), std.num.min(guess, p.text.len()))
 }

@@ -86,6 +86,7 @@ priv fn command_msg(app: vellum.state.App, command: vellum.config.Command) -> Ms
         .Find => Msg.FindOpen
         .Replace => Msg.ReplaceOpen
         .ToggleTheme => Msg.ToggleTheme
+        .ToggleFont => Msg.ToggleFont
         .ZoomIn => Msg.ZoomIn
         .ZoomOut => Msg.ZoomOut
         .ZoomReset => Msg.ZoomReset
@@ -137,7 +138,9 @@ priv fn draw_rendered(app: vellum.state.App, ix: u64, width: f32, mut v: ui.View
 priv fn draw_edited(app: vellum.state.App, e: vellum.editor.Editor, width: f32, mut v: ui.View<Msg>) {
     let last = e.last_block()
     let area = ui.Box { w: .Fill, pad: bottom_pad(space_after(app, last)) }
-    let layout = lay_out(e, app.look, width, mut v)
+    // HTML, and code that is only indented, whose area is not a code editor.
+    let plain = e.is_code() || !e.is_gap() && e.block == last && last < app.file().doc.blocks.len() && app.file().doc.blocks[last].node is .Code { .. } | .Raw { .. }
+    let layout = lay_out(e, app.look, width, plain, mut v)
     if e.is_gap() {
         v.col("gap", area) { mut v => paint_editor(e, layout, app.look, width, mut v) }
     } else {

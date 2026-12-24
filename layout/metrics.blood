@@ -20,8 +20,12 @@ pub const ITEM_SPACE: f32 = 10.0
 /// and the box behind inline code.
 pub fn letter_height(size: f32) -> f32 { size * 1.45 }
 
-/// Line height for text at `size` points: the body line, or more for headings.
-pub fn line_height(size: f32, scale: f32) -> f32 { std.num.max(size * 1.35, LINE_H * scale) }
+/// What a line of mono needs of its size, at the least.
+pub const TIGHT: f32 = 1.35
+
+/// Line height for text at `size` points: the body line, or more for headings,
+/// whose font asks for `tight` times the size.
+pub fn line_height(size: f32, scale: f32, tight: f32 = TIGHT) -> f32 { std.num.max(size * tight, LINE_H * scale) }
 
 /// Text size of a heading level, or of the body at level 0.
 pub fn text_size(level: u64, scale: f32) -> f32 {

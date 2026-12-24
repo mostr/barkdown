@@ -3,7 +3,7 @@
 namespace vellum.tests
 
 fn rows_of(text: str, width: f32) -> Vec<vellum.layout.SourceRow> {
-    vellum.layout.source_rows(text, width, 1.0, false) { t, _style, _size => std.text.char_count(t).to_f32() }
+    vellum.layout.source_rows(text, width, 1.0, vellum.layout.TIGHT, false) { t, _style, _size => std.text.char_count(t).to_f32() }
 }
 /// The rows of `text` as the editor styles them: `‹…›` marks Markdown syntax.
 fn live(text: str) -> str {

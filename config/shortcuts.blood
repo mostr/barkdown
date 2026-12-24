@@ -15,6 +15,7 @@ pub enum Command {
     Find
     Replace
     ToggleTheme
+    ToggleFont
     ZoomIn
     ZoomOut
     ZoomReset
@@ -50,6 +51,7 @@ priv fn default_shortcuts() -> Vec<Shortcut> {
         (Command.Find, "find", "cmd+f")
         (Command.Replace, "replace", "cmd+r")
         (Command.ToggleTheme, "toggle_theme", "cmd+shift+l")
+        (Command.ToggleFont, "toggle_font", "cmd+shift+f")
         (Command.ZoomIn, "zoom_in", "cmd+=")
         (Command.ZoomOut, "zoom_out", "cmd+-")
         (Command.ZoomReset, "zoom_reset", "cmd+0")

@@ -45,6 +45,10 @@ pub fn on(mut app: vellum.state.App, move msg: vellum.view.Msg, mut cmds: ui.Cmd
         .StayOpen => app.leaving = .None
         .DismissProblem => if !app.config.problems.is_empty() { app.config.problems.drop_front(1) }
         .ToggleTheme => app.look.light = !app.look.light
+        .ToggleFont => {
+            app.look.face = app.look.face.other()
+            app.check_font()
+        }
         .CycleMeasure => app.look.measure = app.look.measure.next()
         .ZoomIn => app.look.zoom(ZOOM_STEP)
         .ZoomOut => app.look.zoom(-ZOOM_STEP)
@@ -58,7 +62,7 @@ priv fn is_for_window(msg: vellum.view.Msg) -> bool {
     msg is .FollowLink { .. } | .Hover { .. } | .Save | .SaveAs | .KeepMine | .LoadTheirs | .Open | .NewDoc
         | .SwitchTo { .. } | .NextFile | .PreviousFile | .CloseFile { .. } | .ToggleSidebar | .ResizeSidebar { .. } | .ToggleSwitcher
         | .SwitcherQuery { .. } | .SwitcherStep { .. } | .SwitcherGo { .. } | .Quit | .SaveFirst | .DropText | .StayOpen
-        | .DismissProblem | .ToggleTheme | .CycleMeasure | .ZoomIn | .ZoomOut | .ZoomReset
+        | .DismissProblem | .ToggleTheme | .ToggleFont | .CycleMeasure | .ZoomIn | .ZoomOut | .ZoomReset
 }
 
 /// What a message about the page does to the file on it. Answers work for the

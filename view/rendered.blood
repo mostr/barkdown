@@ -95,7 +95,7 @@ priv fn draw_bar(h: f32, light: bool, mut v: ui.View<Msg>) {
 priv fn draw_dot(x: f32, y: f32, look: vellum.state.Look, mut v: ui.View<Msg>) {
     let side = DOT * look.scale
     // Lowercase letters sit a little below the middle of their line.
-    let at = ui.Rect.new(x - side / 2.0, y + (look.scale - side) / 2.0, side, side)
+    let at = ui.Rect.new(x - side / 2.0, y + (look.scale - side) / 2.0 + sink(look, vellum.layout.BODY_PT * look.scale), side, side)
     let _ = v.paint_rect(ui.PaintRect { at, fill: muted(look.light), radius: side / 2.0 })
 }
 
@@ -109,12 +109,13 @@ priv fn Pen.render_list(mut p: Pen, items: Vec<vellum.blocks.Item>, marks: Vec<s
     let space = v.measure_text(" ", font)
     let indent = space + v.measure_text(marks[marks.len() - 1], font)
     if items.any({ item => !(item.task is .None) }) { indent = std.num.max(indent, space + TASK_W) }
+    let sunk = top_left(0.0, 2.0 * sink(look, vellum.layout.BODY_PT * look.scale))
     let y = at.y
     for i in 0..items.len() {
         let h = line_h
         let after = if i + 1 < items.len() { gap } else { 0.0 }
         v.row_ix(i, ui.Box { w: .Fixed(at.width), align: .Start, pad: bottom_pad(after) }) { mut v =>
-            v.row("k", ui.Box { w: .Fixed(indent), h: .Fixed(line_h), align: .Center }) { mut v =>
+            v.row("k", ui.Box { w: .Fixed(indent), h: .Fixed(line_h), align: .Center, pad: sunk }) { mut v =>
                 if !(items[i].task is .None) {
                     p.render_task_box(items[i].task is .Checked, mut v)
                 } else if marks[i] == BULLET {
@@ -142,10 +143,10 @@ priv fn Pen.render_task_box(mut p: Pen, checked: bool, mut v: ui.View<Msg>) {
 /// Wrapped text, `size` points tall.
 fn Pen.render_runs(mut p: Pen, runs: Vec<vellum.blocks.Run>, size: f32, at: Spot, mut v: ui.View<Msg>) -> f32 {
     let look = p.app.look
-    let text_h = vellum.layout.line_height(size, look.scale)
+    let text_h = vellum.layout.line_height(size, look.scale, tight(look))
     let pieces = vellum.layout.run_pieces(p.without_missing_pictures(runs))
     for piece in mut pieces {
-        piece.w = v.measure_text(piece.text, font_for(piece.style, look.plex, size))
+        piece.w = v.measure_text(piece.text, font_for(piece.style, look, size))
         if piece.image is .Some(target) && p.picture(target) is .Some(pic) {
             let fit = pic.fit(at.width, look.scale)
             piece.picture = pic.id
@@ -153,7 +154,7 @@ fn Pen.render_runs(mut p: Pen, runs: Vec<vellum.blocks.Run>, size: f32, at: Spot
             piece.h = fit.h
         }
     }
-    let fitted = vellum.layout.split_wide(move pieces, at.width) { t, style => v.measure_text(t, font_for(style, look.plex, size)) }
+    let fitted = vellum.layout.split_wide(move pieces, at.width) { t, style => v.measure_text(t, font_for(style, look, size)) }
     let lines = vellum.layout.wrap(move fitted, at.width, .Trim)
     let y = at.y
     for i in 0..lines.len() {
@@ -164,7 +165,7 @@ fn Pen.render_runs(mut p: Pen, runs: Vec<vellum.blocks.Run>, size: f32, at: Spot
         v.row_ix(i, ui.Box { h: .Fixed(h), align: if h > text_h { .End } else { .Start } }) { mut v =>
             render_line(lines[i], ui.Rect.new(inset, h - text_h, at.width, text_h), size, at.quiet, look, mut v)
         }
-        p.rows.push(vellum.layout.RenderedRow { x: at.x, y, w: at.width, h, inset, pieces: lines[i].clone() })
+        p.rows.push(vellum.layout.RenderedRow { x: at.x, y, w: at.width, h, inset, pieces: lines[i].clone(), serif: is_serif(look) })
         y += h
     }
     y - at.y
@@ -173,18 +174,20 @@ fn Pen.render_runs(mut p: Pen, runs: Vec<vellum.blocks.Run>, size: f32, at: Spot
 /// The pieces of one line; `box` is where its text sits in the row.
 priv fn render_line(line: Vec<vellum.layout.Piece>, box: ui.Rect, size: f32, quiet: bool, look: vellum.state.Look, mut v: ui.View<Msg>) {
     paint_marks(line, box, size, quiet, look, mut v)
+    // Centred in what is left, so it goes down by half of this.
+    let sunk = top_left(0.0, 2.0 * sink(look, size))
     if box.x > 0.0 { v.spacer("sh", .Fixed(box.x), .Fixed(box.h)) }
     for i in 0..line.len() {
-        let style = v.style(ui.Style { color: .Some(ink_for(line[i].style, quiet, look)), font: font_for(line[i].style, look.plex, size) })
+        let style = v.style(ui.Style { color: .Some(ink_for(line[i].style, quiet, look)), font: font_for(line[i].style, look, size) })
         // Exactly the measured width: what a click is mapped with.
-        v.row_ix(i, ui.Box { w: .Fixed(line[i].w), h: .Fixed(std.num.max(box.h, line[i].h)), align: .Center }) { mut v => render_piece(line[i], box.h, style, mut v) }
+        v.row_ix(i, ui.Box { w: .Fixed(line[i].w), h: .Fixed(std.num.max(box.h, line[i].h)), align: .Center, pad: if line[i].style.code { sunk } else { ui.Insets {} } }) { mut v => render_piece(line[i], box.h, style, mut v) }
     }
 }
 
 /// What goes behind the words of a line, spaces between them included: the
 /// box of code, the line under a link, the one through struck text.
 priv fn paint_marks(line: Vec<vellum.layout.Piece>, box: ui.Rect, size: f32, quiet: bool, look: vellum.state.Look, mut v: ui.View<Msg>) {
-    let mid = box.y + box.h / 2.0
+    let mid = box.y + box.h / 2.0 + sink(look, size)
     for (x, w) in vellum.layout.stretches(line, { s => s.code }) {
         let h = vellum.layout.letter_height(size)
         let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(box.x + x - 2.0, mid - h / 2.0, w + 4.0, h), fill: code_bg(look.light), radius: 4.0 })
@@ -213,7 +216,7 @@ priv fn Pen.render_code(mut p: Pen, text: str, at: Spot, mut v: ui.View<Msg>) ->
     let look = p.app.look
     let width = at.width - 2.0 * CODE_PAD_X
     let body = if text.ends_with("\n") { text[0..text.len() - 1] } else { text }
-    let rows = vellum.layout.source_rows(body, width, look.scale, true) { t, style, size => v.measure_text(t, font_for(style, look.plex, size)) }
+    let rows = vellum.layout.source_rows(body, width, look.scale, tight(look), true) { t, style, size => v.measure_text(t, font_for(style, look, size)) }
     let shell = v.style(ui.Style { bg: .Some(code_bg(look.light)), radius: CODE_CORNER, pad: ui.Insets.xy(CODE_PAD_X, CODE_PAD_Y), clip_children: true })
     let inner = Spot { x: at.x + CODE_PAD_X, y: at.y + CODE_PAD_Y, width, ..at }
     let h: f32 = 0.0
@@ -221,11 +224,11 @@ priv fn Pen.render_code(mut p: Pen, text: str, at: Spot, mut v: ui.View<Msg>) ->
     h + 2.0 * CODE_PAD_Y
 }
 
-/// HTML, which is not carried out: its source, out of the way and where the
-/// editor has it.
+/// HTML, which is not carried out: its source, as the editor lays it out too,
+/// and out of the way.
 priv fn Pen.render_raw(mut p: Pen, text: str, at: Spot, mut v: ui.View<Msg>) -> f32 {
     let look = p.app.look
-    let rows = vellum.layout.source_rows(text.trim_end(), at.width, look.scale, false) { t, style, size => v.measure_text(t, font_for(style, look.plex, size)) }
+    let rows = vellum.layout.source_rows(text.trim_end(), at.width, look.scale, vellum.layout.TIGHT, true) { t, style, size => v.measure_text(t, font_for(style, look, size)) }
     let h: f32 = 0.0
     v.col("raw", ui.Box { w: .Fixed(at.width) }) { mut v => h = p.render_rows(rows, muted(look.light), at, mut v) }
     h
@@ -237,7 +240,6 @@ priv fn Pen.render_rows(mut p: Pen, rows: Vec<vellum.layout.SourceRow>, ink: ui.
     for i in 0..rows.len() {
         let r = rows[i]
         let style = v.style(ui.Style { color: .Some(ink), font: bar_font(p.app.look, r.size) })
-        if r.y > end { v.spacer("s${i}", .Fill, .Fixed(r.y - end)) }
         v.row_ix(i, ui.Box { h: .Fixed(r.h), align: .Center }) { mut v =>
             if r.pieces.any({ piece => piece.ink is .Emoji }) {
                 for k in 0..r.pieces.len() {
