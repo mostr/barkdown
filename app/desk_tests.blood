@@ -3,7 +3,7 @@ namespace vellum.tests
 
 struct Desk { app: vellum.state.App, w: ui.Scene<vellum.view.Msg>, sh: ui.FakeShell }
 
-fn open(text: str) -> Desk { open_in(vellum.state.App { doc: vellum.document.Document.new(text) }, 800.0, 600.0) }
+fn open(text: str) -> Desk { open_in(vellum.state.App.new(vellum.document.Document.new(text)), 800.0, 600.0) }
 
 fn open_in(move app: vellum.state.App, w: f32, h: f32) -> Desk {
     let d = Desk { app, w: ui.Scene.open<vellum.view.Msg>(512, w, h), sh: ui.FakeShell {} }
@@ -26,7 +26,7 @@ fn send(mut d: Desk, move input: ui.Input) {
 fn settle(mut d: Desk) {
     redraw(mut d)
     for _ in 0..4 {
-        if !d.app.scroll.is_pending() { return }
+        if !d.app.files[0].scroll.is_pending() { return }
         vellum.app.after_input(mut d.w, mut d.app)
         redraw(mut d)
     }
@@ -48,8 +48,8 @@ fn click_word(mut d: Desk, word: str) -> str {
     let r = word_rect(d, word)
     send(mut d, ui.Input.Down { x: r.x + 1.0, y: r.y + r.h / 2.0 })
     send(mut d, ui.Input.Up { x: r.x + 1.0, y: r.y + r.h / 2.0 })
-    let (_, caret) = d.app.doc.selection() ?? (0, 0)
-    d.app.doc.text[caret..].clone()
+    let (_, caret) = d.app.files[0].doc.selection() ?? (0, 0)
+    d.app.files[0].doc.text[caret..].clone()
 }
 
 /// Where `id` is on screen; nowhere (-1) when it is not drawn.

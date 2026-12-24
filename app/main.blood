@@ -34,7 +34,8 @@ struct Turn {
 priv fn run() -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, ui.desktop.Host } {
     let r = ui.app.Runner.open<ui.app.Main, vellum.view.Msg>()
     defer r.close()
-    let app = vellum.state.App { doc: vellum.document.Document.new(WELCOME), home: std.sys.Env.var("HOME") ?? "" }
+    let app = vellum.state.App.new(vellum.document.Document.new(WELCOME))
+    app.home = std.sys.Env.var("HOME") ?? ""
     // A file given at launch (`open Vellum.app --args file.md`) opens instead
     // of the welcome text. Flags (macOS adds `-psn_...`) are skipped.
     for arg in std.os.args() {
@@ -60,9 +61,8 @@ priv fn run() -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, ui.desktop.H
 }
 
 fn show_window(mut r: ui.app.Runner<ui.app.Main, vellum.view.Msg>, app: vellum.state.App) needs { ui.WindowHost } {
-    let name = match app.doc.file.path { .Some(p) => vellum.paths.basename(p), .None => "Untitled" }
     r.sh.clear()
-    r.sh.window_with(ui.app.MAIN, "${if app.doc.file.dirty { "● " } else { "" }}${name} — Vellum", ui.app.WindowSpec {
+    r.sh.window_with(ui.app.MAIN, "${if app.files[app.active].doc.file.dirty { "● " } else { "" }}${app.file().name()} — Vellum", ui.app.WindowSpec {
         kind: .Standard { initial_size: ui.app.Size { w: 820.0, h: 640.0 } }
         theme: if app.look.light { .Light } else { .Dark }
     })
@@ -118,7 +118,7 @@ priv fn finish_turn(mut r: ui.app.Runner<ui.app.Main, vellum.view.Msg>, mut app:
         t.size = ui.Size { w: info.w, h: info.h }
         r.invalidate(ui.app.MAIN)
     }
-    if app.scroll.is_pending() {
+    if app.files[app.active].scroll.is_pending() {
         if t.laid_out && r.find_slot(ui.app.MAIN) is .Some(slot) && move r.take_slot(slot) is .Some(lease) {
             defer r.restore_slot(slot, move lease)
             after_input(mut lease.session.scene, mut app)
@@ -131,10 +131,10 @@ priv fn finish_turn(mut r: ui.app.Runner<ui.app.Main, vellum.view.Msg>, mut app:
     let look = now - t.looked_at > LOOK_EVERY_NS
     if look { t.looked_at = now }
     let changed = look && check_file(mut app)
-    for work in move std.mem.take(mut app.work) {
+    for job in move std.mem.take(mut app.work) {
         changed = true
-        use_clipboard(r.window_handle(ui.app.MAIN), mut app, work)
-        perform(mut app, work)
+        use_clipboard(r.window_handle(ui.app.MAIN), mut app, job.work)
+        perform(mut app, job.work)
     }
     if load_pictures(mut r, mut app, mut t, look) || changed {
         t.laid_out = false
@@ -154,9 +154,9 @@ priv fn use_clipboard(host: u64, mut app: vellum.state.App, work: vellum.state.W
     if work is .ReadClipboard {
         match ui.engine.host_clipboard_read(host) {
             .Some(text) => {
-                let _ = app.doc.paste(text)
-                app.scroll.to_caret = true
-                app.scroll.wait_for_focus()
+                let _ = app.files[app.active].doc.paste(text)
+                app.files[app.active].scroll.to_caret = true
+                app.files[app.active].scroll.wait_for_focus()
             }
             .None => app.status = "Clipboard unavailable"
         }
@@ -167,13 +167,13 @@ priv fn use_clipboard(host: u64, mut app: vellum.state.App, work: vellum.state.W
 /// so that a page full of them stays usable. True when something changed.
 priv fn load_pictures(mut r: ui.app.Runner<ui.app.Main, vellum.view.Msg>, mut app: vellum.state.App, mut t: Turn, look: bool) -> bool needs { ui.WindowHost, std.sys.Fs } {
     let changed = false
-    if look || t.pictured_path != app.doc.file.path || t.pictured_version != app.doc.version {
-        let free = vellum.pictures.drop_stale(mut app.pictures, app.doc.blocks, app.doc.file.path)
+    if look || t.pictured_path != app.files[app.active].doc.file.path || t.pictured_version != app.files[app.active].doc.version {
+        let free = app.files[app.active].drop_stale_pictures()
         changed = !free.is_empty()
         let _ = r.with_window(ui.app.MAIN) { mut sh => for id in free { sh.release_image(id) } }
-        t.pictured_path = app.doc.file.path.clone()
-        t.pictured_version = app.doc.version
-        t.wanted = vellum.pictures.missing(app.pictures, app.doc.blocks, app.doc.file.path)
+        t.pictured_path = app.files[app.active].doc.file.path.clone()
+        t.pictured_version = app.files[app.active].doc.version
+        t.wanted = vellum.pictures.missing(app.files[app.active].pictures, app.files[app.active].doc.blocks, app.files[app.active].doc.file.path)
         // Taken from the end: the top of the document comes first.
         t.wanted.reverse()
     }
@@ -186,6 +186,6 @@ priv fn load_pictures(mut r: ui.app.Runner<ui.app.Main, vellum.view.Msg>, mut ap
         let px = decoded.pixels
         let _ = r.with_window(ui.app.MAIN) { mut sh => p.id = sh.upload_image(px.pixels.view_of(), px.w.to_u64(), px.h.to_u64()) }
     }
-    app.pictures.push(move p)
+    app.files[app.active].pictures.push(move p)
     true
 }

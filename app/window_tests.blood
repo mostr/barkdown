@@ -6,22 +6,22 @@ test "clicking a block and typing edits it, Escape goes back to reading" {
     assert click_word(mut d, "world") == "world"
     hit(mut d, .Char { ch: 'a' }, PLAIN)
     say(mut d, " ż")
-    assert d.app.doc.text == "hello\n\na żworld"
+    assert d.app.files[0].doc.text == "hello\n\na żworld"
     hit(mut d, .Escape, PLAIN)
-    assert d.app.doc.focus() is .None
+    assert d.app.files[0].doc.focus() is .None
 }
 test "an empty document can be clicked into and typed in" {
     let d = open("")
     click_block(mut d, 0)
     hit(mut d, .Char { ch: 'h' }, PLAIN)
     hit(mut d, .Space, PLAIN)
-    assert d.app.doc.text == "h "
+    assert d.app.files[0].doc.text == "h "
 }
 test "a click under the text starts a new line there" {
     let d = open("one")
     send(mut d, ui.Input.Down { x: 400.0, y: 400.0 })
     say(mut d, "two")
-    assert d.app.doc.text == "one\n\ntwo"
+    assert d.app.files[0].doc.text == "one\n\ntwo"
 }
 test "typing keeps working after an edit moved the caret to another block" {
     let d = open("one")
@@ -31,31 +31,31 @@ test "typing keeps working after an edit moved the caret to another block" {
     say(mut d, "two")
     hit(mut d, .Enter, PLAIN)
     say(mut d, "x")
-    assert d.app.doc.text == "one\n\ntwo\n\nx"
+    assert d.app.files[0].doc.text == "one\n\ntwo\n\nx"
 }
 test "Up and Down walk through wrapped lines" {
     let d = open("word ".repeat(40))
     click_block(mut d, 0)
     hit(mut d, .Down, PLAIN)
-    let (_, caret) = d.app.doc.selection() ?? (0, 0)
+    let (_, caret) = d.app.files[0].doc.selection() ?? (0, 0)
     assert caret > 40 && caret < 100
     hit(mut d, .Up, PLAIN)
-    let (_, back) = d.app.doc.selection() ?? (9, 9)
+    let (_, back) = d.app.files[0].doc.selection() ?? (9, 9)
     assert back < 3
 }
 test "Option+arrows step between blocks" {
     let d = open("one\n\ntwo")
     click_block(mut d, 0)
     hit(mut d, .Down, OPT)
-    assert d.app.doc.focus() == .Some(1)
+    assert d.app.files[0].doc.focus() == .Some(1)
     hit(mut d, .Up, OPT)
-    assert d.app.doc.focus() == .Some(0)
+    assert d.app.files[0].doc.focus() == .Some(0)
 }
 test "Cmd+B formats, whichever block holds the keyboard" {
     let d = open("word")
     click_block(mut d, 0)
     hit(mut d, .Char { ch: 'b' }, CMD)
-    assert d.app.doc.text == "**word**"
+    assert d.app.files[0].doc.text == "**word**"
 }
 test "dragging selects, across blocks too; hovering does not" {
     let d = open("one two\n\nthree four")
@@ -64,10 +64,10 @@ test "dragging selects, across blocks too; hovering does not" {
     send(mut d, ui.Input.Down { x: a.x + 1.0, y: a.y + 8.0 })
     for k in 1..6u64 { send(mut d, ui.Input.Move { x: b.x + 1.0, y: a.y + (b.y + 8.0 - a.y) * k.to_f32() / 5.0 }) }
     send(mut d, ui.Input.Up { x: b.x, y: b.y + 8.0 })
-    let selected = drawn(d.app.doc)
+    let selected = drawn(d.app.files[0].doc)
     assert selected.starts_with("one «two\n\nthree")
     send(mut d, ui.Input.Move { x: a.x, y: a.y + 8.0 })
-    assert drawn(d.app.doc) == selected
+    assert drawn(d.app.files[0].doc) == selected
 }
 test "entering a paragraph does not move the blocks below" {
     let d = open("one\n\ntwo\n\n# three")
@@ -93,25 +93,25 @@ test "opening and starting anew wait until unsaved text is safe" {
     say(mut d, "draft ")
     hit(mut d, .Char { ch: 'o' }, CMD)
     hit(mut d, .Char { ch: 'n' }, CMD)
-    assert d.app.work.is_empty() && d.app.doc.text == "draft x"
+    assert d.app.work.is_empty() && d.app.files[0].doc.text == "draft x"
     assert d.app.status.contains("Unsaved")
 }
 test "auto-save only writes documents that have a file" {
     let d = open("x")
     let cmds = ui.Cmds.new<vellum.view.Msg>()
-    d.app.doc.file.dirty = true
+    d.app.files[0].doc.file.dirty = true
     vellum.app.on(mut d.app, .AutoSave, mut cmds)
     assert d.app.work.is_empty()
-    d.app.doc.file.path = .Some("/a.md")
+    d.app.files[0].doc.file.path = .Some("/a.md")
     vellum.app.on(mut d.app, .AutoSave, mut cmds)
-    assert d.app.work == [vellum.state.Work.Save]
+    assert d.app.work == [vellum.state.Job { file: 0, work: .Save }]
 }
 
 test "typing at the end keeps the caret in sight" {
     let d = open(lines(40))
-    d.app.doc.enter_end()
-    d.app.scroll.wait_for_focus()
-    d.app.scroll.to_caret = true
+    d.app.files[0].doc.enter_end()
+    d.app.files[0].scroll.wait_for_focus()
+    d.app.files[0].scroll.to_caret = true
     settle(mut d)
     say(mut d, "tail")
     assert is_visible(d, 40)
@@ -128,7 +128,7 @@ test "Page Down and Page Up scroll and leave the caret, typing returns to it" {
     assert (scrolled(d) - first).abs() < 1.0
     hit(mut d, .PageDown, PLAIN)
     hit(mut d, .Char { ch: '!' }, PLAIN)
-    assert d.app.doc.text.starts_with("!line 0") && is_visible(d, 0)
+    assert d.app.files[0].doc.text.starts_with("!line 0") && is_visible(d, 0)
 }
 test "after a far jump the target shows and takes the typing" {
     let d = open(lines(80))
@@ -136,10 +136,10 @@ test "after a far jump the target shows and takes the typing" {
     hit(mut d, .Down, CMD)
     assert is_visible(d, 79)
     hit(mut d, .Char { ch: '!' }, PLAIN)
-    assert d.app.doc.text.trim().ends_with("line 79!")
+    assert d.app.files[0].doc.text.trim().ends_with("line 79!")
     hit(mut d, .Up, CMD)
     hit(mut d, .Char { ch: '!' }, PLAIN)
-    assert d.app.doc.text.starts_with("!line 0")
+    assert d.app.files[0].doc.text.starts_with("!line 0")
 }
 test "the page never stays scrolled past a text that got shorter" {
     let d = open(lines(80))
@@ -147,7 +147,7 @@ test "the page never stays scrolled past a text that got shorter" {
     hit(mut d, .Down, CMD)
     hit(mut d, .Char { ch: 'a' }, CMD)
     hit(mut d, .Backspace, PLAIN)
-    assert d.app.doc.text.trim().is_empty() && is_visible(d, 0)
+    assert d.app.files[0].doc.text.trim().is_empty() && is_visible(d, 0)
 }
 
 test "Cmd+F opens the bar, typing there searches, Enter steps, Escape returns" {
@@ -156,7 +156,7 @@ test "Cmd+F opens the bar, typing there searches, Enter steps, Escape returns" {
     click_block(mut d, 0)
     hit(mut d, .Char { ch: 'f' }, CMD)
     say(mut d, "needle")
-    assert text_of(d, count) == "1 of 2" && d.app.doc.text.starts_with("one\n\ntwo")
+    assert text_of(d, count) == "1 of 2" && d.app.files[0].doc.text.starts_with("one\n\ntwo")
     hit(mut d, .Enter, PLAIN)
     assert text_of(d, count) == "2 of 2"
     hit(mut d, .Enter, SHIFT)
@@ -165,7 +165,7 @@ test "Cmd+F opens the bar, typing there searches, Enter steps, Escape returns" {
     hit(mut d, .Escape, PLAIN)
     assert !is_drawn(d, count)
     say(mut d, "N")
-    assert d.app.doc.text.ends_with("three N")
+    assert d.app.files[0].doc.text.ends_with("three N")
 }
 test "find brings a far match on screen and keeps the keyboard" {
     let d = open("${lines(200)}needle")
@@ -190,7 +190,7 @@ test "a click below the block being edited goes on there" {
     send(mut d, ui.Input.Down { x: 400.0, y: 400.0 })
     send(mut d, ui.Input.Up { x: 400.0, y: 400.0 })
     say(mut d, "two")
-    assert d.app.doc.text == "one\n\ntwo"
+    assert d.app.files[0].doc.text == "one\n\ntwo"
 }
 test "Option+arrows take the keyboard from the find field, even at the ends" {
     for key in [ui.KeyIn.Up, ui.KeyIn.Down] {
@@ -199,7 +199,7 @@ test "Option+arrows take the keyboard from the find field, even at the ends" {
         hit(mut d, .Char { ch: 'f' }, CMD)
         hit(mut d, key, OPT)
         say(mut d, "X")
-        assert d.app.doc.text.contains("X")
+        assert d.app.files[0].doc.text.contains("X")
     }
 }
 test "find leaves the page where it is until something matches" {
@@ -217,12 +217,12 @@ test "Cmd+F keeps an open search unless one line of text is selected" {
     let count = ui.key("root").child("find").child("count")
     hit(mut d, .Char { ch: 'f' }, CMD)
     say(mut d, "needle")
-    d.app.doc.select(3, 14)
+    d.app.files[0].doc.select(3, 14)
     hit(mut d, .Char { ch: 'f' }, CMD)
     assert text_of(d, count) == "1 of 1"
-    d.app.doc.select(12, 15)
+    d.app.files[0].doc.select(12, 15)
     hit(mut d, .Char { ch: 'f' }, CMD)
-    assert d.app.find is .Some(f) && f.query == "two"
+    assert d.app.files[0].find is .Some(f) && f.query == "two"
 }
 test "Home and End, with Cmd too, go to the ends of the drawn row" {
     for mods in [PLAIN, CMD] {
@@ -230,9 +230,9 @@ test "Home and End, with Cmd too, go to the ends of the drawn row" {
         click_block(mut d, 0)
         hit(mut d, .Down, PLAIN)
         hit(mut d, .Home, mods)
-        let (_, start) = d.app.doc.selection() ?? (0, 0)
+        let (_, start) = d.app.files[0].doc.selection() ?? (0, 0)
         hit(mut d, .End, mods)
-        let (_, end) = d.app.doc.selection() ?? (0, 0)
+        let (_, end) = d.app.files[0].doc.selection() ?? (0, 0)
         assert start > 40 && end > start && end < 160
     }
 }
@@ -262,11 +262,11 @@ test "another document starts at its top, without the old one's undo" {
         vellum.app.open(mut d.app, "/d/b.md")
         settle(mut d)
         assert scrolled(d) == 0.0
-        undo(mut d.app.doc)
-        assert d.app.doc.text == "short"
+        undo(mut d.app.files[0].doc)
+        assert d.app.files[0].doc.text == "short"
         hit(mut d, .Char { ch: 'n' }, CMD)
-        undo(mut d.app.doc)
-        assert d.app.doc.text == "" && d.app.doc.file.path is .None
+        undo(mut d.app.files[0].doc)
+        assert d.app.files[0].doc.text == "" && d.app.files[0].doc.file.path is .None
     }
 }
 test "typing goes on after another program shortened the file" {
@@ -282,6 +282,6 @@ test "typing goes on after another program shortened the file" {
         settle(mut d)
         assert is_visible(d, 0)
         say(mut d, "!")
-        assert d.app.doc.text.contains("!")
+        assert d.app.files[0].doc.text.contains("!")
     }
 }

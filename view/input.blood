@@ -39,7 +39,7 @@ priv fn editor_reply(app: vellum.state.App, e: vellum.editor.Editor, layout: Edi
             if clicks > 2 { return .Send(Msg.SelectBlock) }
             .Send(if e.is_gap() { Msg.Caret { at, extend: false } } else { Msg.Focus { block: e.block, at } })
         }
-        .Move if app.dragging => {
+        .Move if app.file().dragging => {
             let last = rows[rows.len() - 1]
             if !e.is_gap() && ev.y > last.y + last.h + 6.0 { return .Send(Msg.ExtendSpan { down: true }) }
             if !e.is_gap() && ev.y < -6.0 { return .Send(Msg.ExtendSpan { down: false }) }

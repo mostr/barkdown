@@ -13,15 +13,15 @@ test "a click and keys reach the document through the window runner" {
     provide { ui.WindowHost } {
         let r = ui.app.Runner.open_headless<ui.app.Main, vellum.view.Msg>()
         defer r.close()
-        let app = vellum.state.App { doc: vellum.document.Document.new("- first") }
+        let app = vellum.state.App.new(vellum.document.Document.new("- first"))
         vellum.app.show_window(mut r, app)
         let t = vellum.app.Turn {}
         let _ = vellum.app.pump(mut r, mut app, mut t)
         post(mut r, mut app, ui.engine.EV_DOWN, 400 * 16, 95 * 16)
-        assert app.doc.focus() == .Some(0)
+        assert app.files[0].doc.focus() == .Some(0)
         // The End key, then Enter.
         post(mut r, mut app, ui.engine.EV_KEY, 63275, 0)
         post(mut r, mut app, ui.engine.EV_KEY, 13, 0)
-        assert app.doc.text == "- first\n- "
+        assert app.files[0].doc.text == "- first\n- "
     }
 }

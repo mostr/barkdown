@@ -11,22 +11,22 @@ fn png(path: str, w: u32, h: u32) needs { std.sys.Fs } fails { std.sys.IoError }
     std.sys.Fs.write(path, image.png_encode(red(w, h)) ?? [])?
 }
 fn in_folder(text: str) -> vellum.state.App {
-    let app = vellum.state.App { doc: vellum.document.Document.new(text) }
-    app.doc.file.path = .Some("/d/a.md")
+    let app = vellum.state.App.new(vellum.document.Document.new(text))
+    app.files[0].doc.file.path = .Some("/d/a.md")
     app
 }
-fn missing(app: vellum.state.App) -> Vec<str> { vellum.pictures.missing(app.pictures, app.doc.blocks, app.doc.file.path) }
+fn missing(app: vellum.state.App) -> Vec<str> { vellum.pictures.missing(app.files[0].pictures, app.files[0].doc.blocks, app.files[0].doc.file.path) }
 
 /// Loads what is missing the way the window loop does, with made-up ids.
 fn load(mut app: vellum.state.App) needs { std.sys.Fs } {
     for path in missing(app) {
         let p = vellum.pictures.Picture { path: path.clone(), stamp: vellum.pictures.last_changed(path) }
         if vellum.pictures.read(path) is .Some(read) {
-            p.id = ui.ImageId { raw: 1 + app.pictures.len().to_u32() }
+            p.id = ui.ImageId { raw: 1 + app.files[0].pictures.len().to_u32() }
             p.w = read.w
             p.h = read.h
         }
-        app.pictures.push(move p)
+        app.files[0].pictures.push(move p)
     }
 }
 /// Sizes of the pictures on the page.
@@ -48,7 +48,7 @@ test "a picture beside the document is drawn at its size, a wide one shrinks to 
         load(mut app)
         assert drawn_sizes(app) == "40x30 560x100"
         // It stays while its line is edited.
-        let _ = app.doc.enter(0, 0)
+        let _ = app.files[0].doc.enter(0, 0)
         assert drawn_sizes(app) == "40x30 560x100"
     }
 }
@@ -72,11 +72,11 @@ test "pictures the text no longer shows make room, changed files load again" {
         let app = in_folder("![a](a.png) ![b](late.png)")
         load(mut app)
         png("/d/late.png", 5, 5)?
-        assert vellum.pictures.drop_stale(mut app.pictures, app.doc.blocks, app.doc.file.path).is_empty()
+        assert app.files[0].drop_stale_pictures().is_empty()
         assert missing(app) == ["/d/late.png"]
-        app.doc = vellum.document.Document.new("no pictures")
-        assert vellum.pictures.drop_stale(mut app.pictures, app.doc.blocks, app.doc.file.path).len() == 1
-        assert app.pictures.is_empty()
+        app.files[0].doc = vellum.document.Document.new("no pictures")
+        assert app.files[0].drop_stale_pictures().len() == 1
+        assert app.files[0].pictures.is_empty()
     }
 }
 test "a phone photo is turned the right way up" {

@@ -2,23 +2,28 @@
 namespace vellum.state
 
 pub struct App {
-    pub doc: vellum.document.Document = vellum.document.Document {}
+    /// The open files in the order they are listed; there is always one.
+    pub files: Vec<OpenFile> = [OpenFile {}]
+    /// The position of the file being shown.
+    pub active: u64 = 0
+    /// The file whose page is on screen. It follows `active` with the next draw.
+    pub on_page: u64 = 0
     pub look: Look = Look {}
-    pub scroll: Scroll = Scroll {}
-    /// The open find bar.
-    pub find: Option<vellum.document.Find> = .None
-    pub pictures: Vec<vellum.pictures.Picture> = []
     /// Work that needs the window or the disk; the loop does it after a turn.
-    pub work: Vec<Work> = []
+    pub work: Vec<Job> = []
     /// The last thing worth telling, in the footer.
     pub status: str = ""
     /// The link under the pointer, named in the footer.
     pub hover: str = ""
-    /// A press is held: moves extend the selection, plain hover does not.
-    pub dragging: bool = false
     /// The user's home folder, shown as `~`.
     pub home: str = ""
+    /// The id the next file gets.
+    next_id: u64 = 1
 }
+
+/// Work for one file: it may no longer be the one shown when its turn comes.
+@derive(Eq, Show)
+pub struct Job { pub file: u64, pub work: Work }
 
 @derive(Eq, Show)
 pub enum Work {
@@ -31,6 +36,12 @@ pub enum Work {
     KeepMine
     LoadTheirs
     FollowLink(str)
+}
+
+/// Queues `work` for the file being shown.
+pub fn App.queue(mut app: App, move work: Work) {
+    let file = app.files[app.active].id
+    app.work.push(Job { file, work })
 }
 
 /// How the page looks.
@@ -81,10 +92,3 @@ pub fn Scroll.is_pending(s: Scroll) -> bool {
 
 /// The keyboard should go to the block with the caret once that is drawn.
 pub fn Scroll.wait_for_focus(mut s: Scroll) { s.focus_turns = FOCUS_TURNS }
-
-/// Shows `doc` in place of the open document.
-pub fn App.show(mut app: App, move doc: vellum.document.Document) {
-    app.doc = move doc
-    app.hover = ""
-    app.scroll = Scroll { to_top: true }
-}

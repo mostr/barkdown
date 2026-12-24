@@ -35,8 +35,8 @@ pub fn draw(app: vellum.state.App, mut v: ui.View<Msg>) {
             v.col("tail", ui.Box { w: .Fill, h: .Fixed(v.vp().h * 0.6) }) { mut v => v.spacer("pad", .Fill, .Fill) }
             v.on_input(|move ev| if ev.kind is .Down { .. } { .Send(Msg.FocusEnd) } else { .Pass })
         }
-        if app.doc.file.conflict { draw_conflict(app.look, mut v) }
-        if app.find is .Some(f) { draw_find(app.look, f, mut v) }
+        if app.file().doc.file.conflict { draw_conflict(app.look, mut v) }
+        if app.file().find is .Some(f) { draw_find(app.look, f, mut v) }
         draw_footer(app, mut v)
     }
 }
@@ -53,9 +53,9 @@ priv fn bind_keys(app: vellum.state.App, mut v: ui.View<Msg>) {
     v.key(.Down, ui.Mods { opt: true }, Msg.NextBlock)
     v.key(.PageUp, ui.Mods {}, Msg.Page { down: false })
     v.key(.PageDown, ui.Mods {}, Msg.Page { down: true })
-    v.key(.Escape, ui.Mods {}, if app.find is .Some(_) { Msg.FindClose } else { Msg.Blur })
+    v.key(.Escape, ui.Mods {}, if app.file().find is .Some(_) { Msg.FindClose } else { Msg.Blur })
     v.key(.Char { ch: 'f' }, cmd, Msg.FindOpen)
-    if app.find is .Some(_) {
+    if app.file().find is .Some(_) {
         v.key(.Char { ch: 'g' }, cmd, Msg.FindNext)
         v.key(.Char { ch: 'g' }, cmd_shift, Msg.FindPrev)
     }
@@ -68,8 +68,8 @@ priv fn bind_keys(app: vellum.state.App, mut v: ui.View<Msg>) {
 
 priv fn draw_blocks(app: vellum.state.App, width: f32, mut v: ui.View<Msg>) {
     let i: u64 = 0
-    while i < app.doc.blocks.len() {
-        if app.doc.editor is .Some(e) && e.block == i {
+    while i < app.file().doc.blocks.len() {
+        if app.file().doc.editor is .Some(e) && e.block == i {
             // The gap is the space after its block, which itself renders.
             if e.is_gap() { draw_rendered(app, i, width, mut v) }
             draw_edited(app, e, width, mut v)
@@ -80,8 +80,8 @@ priv fn draw_blocks(app: vellum.state.App, width: f32, mut v: ui.View<Msg>) {
             i += 1
         }
     }
-    if !app.doc.blocks.is_empty() { return }
-    if app.doc.editor is .Some(e) { return draw_edited(app, e, width, mut v) }
+    if !app.file().doc.blocks.is_empty() { return }
+    if app.file().doc.editor is .Some(e) { return draw_edited(app, e, width, mut v) }
     v.col_ix(0, ui.Box { w: .Fill, h: .Fixed(64.0) }) { mut v =>
         v.text("hint", "Start writing…", v.style(ui.Style { color: .Some(faint(app.look.light)) }))
     }
@@ -94,14 +94,14 @@ priv fn draw_rendered(app: vellum.state.App, ix: u64, width: f32, mut v: ui.View
     // The space between blocks is the block's own bottom padding, so a click
     // there lands in the block above instead of in a dead strip.
     v.col_ix(ix, ui.Box { w: .Fill, pad: bottom_pad(BLOCK_GAP) }) { mut v =>
-        let _ = ink.render(app.doc.blocks[ix].node, Spot { width }, mut v)
+        let _ = ink.render(app.file().doc.blocks[ix].node, Spot { width }, mut v)
     }
-    v.on_input(|move ev| rendered_reply(ix, app.doc.block_source(ix), ink.rows, app.hover, move ev))
+    v.on_input(|move ev| rendered_reply(ix, app.file().doc.block_source(ix), ink.rows, app.hover, move ev))
 }
 
 priv fn draw_edited(app: vellum.state.App, e: vellum.editor.Editor, width: f32, mut v: ui.View<Msg>) {
     let last = e.last_block()
-    let para = !e.is_gap() && last < app.doc.blocks.len() && app.doc.blocks[last].node is .Para { .. }
+    let para = !e.is_gap() && last < app.file().doc.blocks.len() && app.file().doc.blocks[last].node is .Para { .. }
     // Keep the space a rendered paragraph ends with, so entering one does not
     // pull up everything below it.
     let area = ui.Box { w: .Fill, pad: bottom_pad(BLOCK_GAP + if para { PARA_GAP } else { 0.0 }) }
@@ -120,9 +120,9 @@ priv fn draw_edited(app: vellum.state.App, e: vellum.editor.Editor, width: f32, 
 /// The pictures of the paragraph being edited, under its source: they stay in
 /// sight and what follows them does not jump.
 priv fn draw_own_pictures(app: vellum.state.App, ix: u64, width: f32, mut v: ui.View<Msg>) {
-    let .Para { runs, .. } = app.doc.blocks[ix].node else { return }
+    let .Para { runs, .. } = app.file().doc.blocks[ix].node else { return }
     for i in 0..runs.len() {
-        if runs[i].image is .Some(target) && vellum.pictures.find_loaded(app.pictures, app.doc.file.path, target) is .Some(p) {
+        if runs[i].image is .Some(target) && vellum.pictures.find_loaded(app.file().pictures, app.file().doc.file.path, target) is .Some(p) {
             v.image("pic${i}", p.fit(width, app.look.scale), p.id)
         }
     }

@@ -6,73 +6,21 @@ priv const AUTOSAVE_MS: i64 = 700
 priv const ZOOM_STEP: f32 = 0.15
 
 pub fn on(mut app: vellum.state.App, move msg: vellum.view.Msg, mut cmds: ui.Cmds<vellum.view.Msg>) {
-    if msg is .FindOpen | .FindQuery { .. } | .FindNext | .FindPrev | .FindClose { return on_find(mut app, move msg, mut cmds) }
-    let focus = app.doc.focus()
+    if !is_for_window(msg) {
+        if on_file(mut app.files[app.active], move msg, mut cmds) is .Some(work) { app.queue(move work) }
+        return
+    }
     match move msg {
-        .Typed { text } => {
-            let _ = app.doc.type_text(text)
-            app.doc.compose("", 0)
-            edited(mut app, mut cmds)
-        }
-        .Key { key, mods } => {
-            match move app.doc.key(key, mods) {
-                .Paste => app.work.push(.ReadClipboard)
-                .Copied(text) => app.work.push(.WriteClipboard(move text))
-                .None | .Changed => ()
-            }
-            edited(mut app, mut cmds)
-        }
-        .Compose { text, caret } => app.doc.compose(text, caret)
-        .ToggleTask { block, task } => {
-            app.doc.toggle_task(block, task)
-            edited(mut app, mut cmds)
-            app.scroll.to_caret = false
-        }
-        .Focus { block, at } => {
-            // A press in the block being edited just moves the caret.
-            let here = if app.doc.editor is .Some(e) { focus == .Some(block) && !e.is_gap() && !app.doc.blocks.is_empty() } else { false }
-            if here { app.doc.set_caret(at, false) } else { let _ = app.doc.enter(block, at) }
-            focus_doc(mut app, mut cmds)
-            // It also starts a possible drag-selection.
-            app.dragging = true
-        }
-        .FocusEnd => {
-            app.doc.enter_end()
-            app.dragging = false
-            app.scroll.to_caret = true
-            // The line after a block counts as that block, so the check below
-            // cannot tell that the keyboard has to move.
-            focus_doc(mut app, mut cmds)
-        }
-        .Blur => {
-            app.doc.leave()
-            app.dragging = false
-        }
-        .NextBlock => step_block(mut app, true, mut cmds)
-        .PrevBlock => step_block(mut app, false, mut cmds)
-        .Caret { at, extend } => app.doc.set_caret(at, extend)
-        .ExtendSpan { down } => app.doc.extend_block(down)
-        .DragEnd => app.dragging = false
-        .SelectWord { at } => {
-            app.doc.select_word(at)
-            app.dragging = false
-        }
-        .SelectBlock => {
-            app.doc.select_block()
-            app.dragging = false
-        }
-        .Page { down } => app.scroll.page = .Some(down)
-        .FindOpen | .FindQuery { .. } | .FindNext | .FindPrev | .FindClose => ()
-        .FollowLink { target } => app.work.push(.FollowLink(move target))
+        .FollowLink { target } => app.queue(.FollowLink(move target))
         .Hover { target } => app.hover = move target
-        .Save => app.work.push(.Save)
-        .SaveAs => app.work.push(.SaveAs)
-        .AutoSave => if app.doc.file.dirty && app.doc.file.path is .Some(_) { app.work.push(.Save) }
-        .KeepMine => app.work.push(.KeepMine)
-        .LoadTheirs => app.work.push(.LoadTheirs)
+        .Save => app.queue(.Save)
+        .SaveAs => app.queue(.SaveAs)
+        .AutoSave => if app.file().doc.file.dirty && app.file().doc.file.path is .Some(_) { app.queue(.Save) }
+        .KeepMine => app.queue(.KeepMine)
+        .LoadTheirs => app.queue(.LoadTheirs)
         // Both replace the document, so unsaved text blocks them.
-        .Open | .NewDoc if app.doc.file.dirty => app.status = UNSAVED
-        .Open => app.work.push(.Open)
+        .Open | .NewDoc if app.file().doc.file.dirty => app.status = UNSAVED
+        .Open => app.queue(.Open)
         .NewDoc => {
             app.show(vellum.document.Document.new(""))
             app.status = ""
@@ -82,53 +30,129 @@ pub fn on(mut app: vellum.state.App, move msg: vellum.view.Msg, mut cmds: ui.Cmd
         .ZoomIn => app.look.zoom(ZOOM_STEP)
         .ZoomOut => app.look.zoom(-ZOOM_STEP)
         .ZoomReset => app.look.scale = 1.0
+        _ => ()
+    }
+}
+
+/// Messages about the window or the list of files, not the text on the page.
+priv fn is_for_window(msg: vellum.view.Msg) -> bool {
+    msg is .FollowLink { .. } | .Hover { .. } | .Save | .SaveAs | .AutoSave | .KeepMine | .LoadTheirs | .Open | .NewDoc
+        | .ToggleTheme | .CycleMeasure | .ZoomIn | .ZoomOut | .ZoomReset
+}
+
+/// What a message about the page does to the file on it. Answers work for the
+/// loop, if there is any.
+priv fn on_file(mut f: vellum.state.OpenFile, move msg: vellum.view.Msg, mut cmds: ui.Cmds<vellum.view.Msg>) -> Option<vellum.state.Work> {
+    if msg is .FindOpen | .FindQuery { .. } | .FindNext | .FindPrev | .FindClose {
+        on_find(mut f, move msg, mut cmds)
+        return .None
+    }
+    let focus = f.doc.focus()
+    let work: Option<vellum.state.Work> = .None
+    match move msg {
+        .Typed { text } => {
+            let _ = f.doc.type_text(text)
+            f.doc.compose("", 0)
+            edited(mut f, mut cmds)
+        }
+        .Key { key, mods } => {
+            match move f.doc.key(key, mods) {
+                .Paste => work = .Some(.ReadClipboard)
+                .Copied(text) => work = .Some(.WriteClipboard(move text))
+                .None | .Changed => ()
+            }
+            edited(mut f, mut cmds)
+        }
+        .Compose { text, caret } => f.doc.compose(text, caret)
+        .ToggleTask { block, task } => {
+            f.doc.toggle_task(block, task)
+            edited(mut f, mut cmds)
+            f.scroll.to_caret = false
+        }
+        .Focus { block, at } => {
+            // A press in the block being edited just moves the caret.
+            let here = if f.doc.editor is .Some(e) { focus == .Some(block) && !e.is_gap() && !f.doc.blocks.is_empty() } else { false }
+            if here { f.doc.set_caret(at, false) } else { let _ = f.doc.enter(block, at) }
+            focus_doc(mut f, mut cmds)
+            // It also starts a possible drag-selection.
+            f.dragging = true
+        }
+        .FocusEnd => {
+            f.doc.enter_end()
+            f.dragging = false
+            f.scroll.to_caret = true
+            // The line after a block counts as that block, so the check below
+            // cannot tell that the keyboard has to move.
+            focus_doc(mut f, mut cmds)
+        }
+        .Blur => {
+            f.doc.leave()
+            f.dragging = false
+        }
+        .NextBlock => step_block(mut f, true, mut cmds)
+        .PrevBlock => step_block(mut f, false, mut cmds)
+        .Caret { at, extend } => f.doc.set_caret(at, extend)
+        .ExtendSpan { down } => f.doc.extend_block(down)
+        .DragEnd => f.dragging = false
+        .SelectWord { at } => {
+            f.doc.select_word(at)
+            f.dragging = false
+        }
+        .SelectBlock => {
+            f.doc.select_block()
+            f.dragging = false
+        }
+        .Page { down } => f.scroll.page = .Some(down)
+        // The rest is about the window, see `is_for_window`.
+        _ => ()
     }
     // An edit that moved the caret to another block must also move the
     // keyboard there, or later keys land on the old block and do nothing.
-    if app.doc.focus() != focus { focus_doc(mut app, mut cmds) }
+    if f.doc.focus() != focus { focus_doc(mut f, mut cmds) }
+    work
 }
 
 /// The find field keeps the keyboard while matches are walked through.
-priv fn on_find(mut app: vellum.state.App, move msg: vellum.view.Msg, mut cmds: ui.Cmds<vellum.view.Msg>) {
+priv fn on_find(mut f: vellum.state.OpenFile, move msg: vellum.view.Msg, mut cmds: ui.Cmds<vellum.view.Msg>) {
     if msg is .FindOpen {
-        if app.find is .None || app.doc.has_selected_line() {
-            let find = vellum.document.Find.open(mut app.doc)
-            app.scroll.to_caret = find.has_match()
-            app.find = .Some(move find)
+        if f.find is .None || f.doc.has_selected_line() {
+            let find = vellum.document.Find.open(mut f.doc)
+            f.scroll.to_caret = find.has_match()
+            f.find = .Some(move find)
         }
-        app.scroll.focus_turns = 0
+        f.scroll.focus_turns = 0
         cmds.focus(vellum.view.find_id())
         return
     }
-    let .Some(find) = std.mem.replace(mut app.find, .None) else { return }
+    let .Some(find) = std.mem.replace(mut f.find, .None) else { return }
     match move msg {
-        .FindQuery { text } => find.search(mut app.doc, text)
-        .FindNext => find.step(mut app.doc, true)
-        .FindPrev => find.step(mut app.doc, false)
-        _ => return focus_doc(mut app, mut cmds)
+        .FindQuery { text } => find.search(mut f.doc, text)
+        .FindNext => find.step(mut f.doc, true)
+        .FindPrev => find.step(mut f.doc, false)
+        _ => return focus_doc(mut f, mut cmds)
     }
-    app.scroll.to_caret = find.has_match()
-    app.find = .Some(move find)
+    f.scroll.to_caret = find.has_match()
+    f.find = .Some(move find)
 }
 
-priv fn step_block(mut app: vellum.state.App, down: bool, mut cmds: ui.Cmds<vellum.view.Msg>) {
-    app.doc.step_block(down)
-    app.scroll.to_caret = true
-    focus_doc(mut app, mut cmds)
+priv fn step_block(mut f: vellum.state.OpenFile, down: bool, mut cmds: ui.Cmds<vellum.view.Msg>) {
+    f.doc.step_block(down)
+    f.scroll.to_caret = true
+    focus_doc(mut f, mut cmds)
 }
 
 /// After an edit: keep the caret in view, and save soon.
-priv fn edited(mut app: vellum.state.App, mut cmds: ui.Cmds<vellum.view.Msg>) {
-    app.scroll.to_caret = true
-    if app.doc.file.path is .Some(_) { cmds.after(std.time.millis(AUTOSAVE_MS), .AutoSave) }
+priv fn edited(mut f: vellum.state.OpenFile, mut cmds: ui.Cmds<vellum.view.Msg>) {
+    f.scroll.to_caret = true
+    if f.doc.file.path is .Some(_) { cmds.after(std.time.millis(AUTOSAVE_MS), .AutoSave) }
 }
 
 /// Gives the keyboard to the block with the caret. ui drops the request for a
 /// block that is still off screen, so the loop tries again.
-priv fn focus_doc(mut app: vellum.state.App, mut cmds: ui.Cmds<vellum.view.Msg>) {
-    let .Some(block) = app.doc.focus() else { return }
+priv fn focus_doc(mut f: vellum.state.OpenFile, mut cmds: ui.Cmds<vellum.view.Msg>) {
+    let .Some(block) = f.doc.focus() else { return }
     cmds.focus(vellum.view.block_id(block))
-    app.scroll.wait_for_focus()
+    f.scroll.wait_for_focus()
 }
 
 /// `on` in the shape the scene driver wants.

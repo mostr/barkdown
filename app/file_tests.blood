@@ -19,12 +19,12 @@ fn opened(path: str, text: str) -> vellum.state.App needs { std.sys.Fs } fails {
 fn unsaved(text: str, path: Option<str>) -> vellum.state.App {
     let app = vellum.state.App {}
     edit(mut app, text)
-    app.doc.file.path = path.clone()
+    app.files[0].doc.file.path = path.clone()
     app
 }
 fn edit(mut app: vellum.state.App, text: str) {
-    let _ = app.doc.enter(0, 0)
-    let _ = app.doc.type_text(text)
+    let _ = app.files[0].doc.enter(0, 0)
+    let _ = app.files[0].doc.type_text(text)
 }
 fn save(mut app: vellum.state.App) needs { std.sys.Fs, ui.desktop.Host } { vellum.app.perform(mut app, .Save) }
 
@@ -35,9 +35,9 @@ test "a save never overwrites what another program wrote" {
         write("/a.md", "theirs")?
         save(mut m)
         assert read("/a.md") == "theirs"
-        assert m.doc.file.dirty
-        assert m.doc.text == "mine start"
-        assert m.doc.file.conflict
+        assert m.files[0].doc.file.dirty
+        assert m.files[0].doc.text == "mine start"
+        assert m.files[0].doc.file.conflict
     }
 }
 test "saving again and again without outside changes just works" {
@@ -48,7 +48,7 @@ test "saving again and again without outside changes just works" {
         edit(mut m, "2")
         save(mut m)
         assert read("/a.md") == "21x\r\ny"
-        assert !m.doc.file.conflict && !m.doc.file.dirty
+        assert !m.files[0].doc.file.conflict && !m.files[0].doc.file.dirty
     }
 }
 test "keep mine writes this version" {
@@ -59,7 +59,7 @@ test "keep mine writes this version" {
         save(mut m)
         vellum.app.perform(mut m, .KeepMine)
         assert read("/a.md") == "mine start"
-        assert !m.doc.file.conflict && !m.doc.file.dirty
+        assert !m.files[0].doc.file.conflict && !m.files[0].doc.file.dirty
     }
 }
 test "load theirs shows the file and undo brings mine back" {
@@ -69,22 +69,22 @@ test "load theirs shows the file and undo brings mine back" {
         write("/a.md", "theirs")?
         save(mut m)
         vellum.app.perform(mut m, .LoadTheirs)
-        assert m.doc.text == "theirs"
-        assert !m.doc.file.conflict && !m.doc.file.dirty
-        undo(mut m.doc)
-        assert m.doc.text == "mine start"
-        assert m.doc.file.dirty
+        assert m.files[0].doc.text == "theirs"
+        assert !m.files[0].doc.file.conflict && !m.files[0].doc.file.dirty
+        undo(mut m.files[0].doc)
+        assert m.files[0].doc.text == "mine start"
+        assert m.files[0].doc.file.dirty
     }
 }
 test "an unedited document follows the file" {
     provide { std.sys.MemFs, ui.desktop.Host.Memory } {
         let m = opened("/a.md", "one\n\ntwo")?
-        let _ = m.doc.enter(1, 1)
+        let _ = m.files[0].doc.enter(1, 1)
         write("/a.md", "one\n\ntwo\n\nthree")?
         assert vellum.app.check_file(mut m)
-        assert m.doc.text == "one\n\ntwo\n\nthree"
-        assert !m.doc.file.dirty && !m.doc.file.conflict
-        assert m.doc.focus() == .Some(1)
+        assert m.files[0].doc.text == "one\n\ntwo\n\nthree"
+        assert !m.files[0].doc.file.dirty && !m.files[0].doc.file.conflict
+        assert m.files[0].doc.focus() == .Some(1)
         assert !vellum.app.check_file(mut m)
     }
 }
@@ -94,12 +94,12 @@ test "an edited document is told about the change before it saves" {
         edit(mut m, "my ")
         write("/a.md", "two")?
         assert vellum.app.check_file(mut m)
-        assert m.doc.file.conflict
-        assert m.doc.text == "my one"
+        assert m.files[0].doc.file.conflict
+        assert m.files[0].doc.text == "my one"
         // The other program took its change back: nothing to decide any more.
         write("/a.md", "one")?
         assert vellum.app.check_file(mut m)
-        assert !m.doc.file.conflict
+        assert !m.files[0].doc.file.conflict
     }
 }
 test "both sides making the same change is no conflict" {
@@ -108,7 +108,7 @@ test "both sides making the same change is no conflict" {
         edit(mut m, "my ")
         write("/a.md", "my one")?
         save(mut m)
-        assert !m.doc.file.conflict && !m.doc.file.dirty
+        assert !m.files[0].doc.file.conflict && !m.files[0].doc.file.dirty
     }
 }
 test "a deleted file is written again" {
@@ -127,11 +127,11 @@ test "a file that stopped being text is never overwritten" {
         edit(mut m, "my ")
         std.sys.Fs.write("/a.md", [255u8, 254u8, 0u8])?
         save(mut m)
-        assert m.doc.file.conflict
+        assert m.files[0].doc.file.conflict
         assert (std.sys.Fs.read("/a.md") ?? []).len() == 3
         vellum.app.perform(mut m, .LoadTheirs)
-        assert m.doc.text == "my one"
-        assert m.doc.file.conflict && m.doc.file.dirty
+        assert m.files[0].doc.text == "my one"
+        assert m.files[0].doc.file.conflict && m.files[0].doc.file.dirty
     }
 }
 test "Save As onto an existing file replaces it, the dialog already asked" {
@@ -165,24 +165,24 @@ test "undoing a reload never overwrites the other program's text by itself" {
         save(mut m)
         write("/a.md", "theirs")?
         assert vellum.app.check_file(mut m)
-        undo(mut m.doc)
-        assert m.doc.text == "xone"
-        assert m.doc.file.conflict
+        undo(mut m.files[0].doc)
+        assert m.files[0].doc.text == "xone"
+        assert m.files[0].doc.file.conflict
         let _ = vellum.app.check_file(mut m)
-        assert m.doc.file.conflict
+        assert m.files[0].doc.file.conflict
         save(mut m)
         assert read("/a.md") == "theirs"
         // More typing changes nothing about that.
-        let _ = m.doc.type_text("y")
+        let _ = m.files[0].doc.type_text("y")
         save(mut m)
         assert read("/a.md") == "theirs"
         vellum.app.perform(mut m, .KeepMine)
         assert read("/a.md").contains("one")
         // The user decided: undoing further saves normally.
-        undo(mut m.doc)
-        assert !m.doc.file.conflict
+        undo(mut m.files[0].doc)
+        assert !m.files[0].doc.file.conflict
         save(mut m)
-        assert read("/a.md") == m.doc.text
+        assert read("/a.md") == m.files[0].doc.text
     }
 }
 test "redoing a reload settles it" {
@@ -190,12 +190,12 @@ test "redoing a reload settles it" {
         let m = opened("/a.md", "one")?
         write("/a.md", "theirs")?
         assert vellum.app.check_file(mut m)
-        undo(mut m.doc)
-        assert m.doc.text == "one" && m.doc.file.conflict
-        redo(mut m.doc)
-        assert m.doc.text == "theirs"
+        undo(mut m.files[0].doc)
+        assert m.files[0].doc.text == "one" && m.files[0].doc.file.conflict
+        redo(mut m.files[0].doc)
+        assert m.files[0].doc.text == "theirs"
         let _ = vellum.app.check_file(mut m)
-        assert !m.doc.file.conflict
+        assert !m.files[0].doc.file.conflict
     }
 }
 test "undo across a reload brings the line ends back too" {
@@ -203,13 +203,13 @@ test "undo across a reload brings the line ends back too" {
         let m = opened("/a.md", "a\r\nb")?
         write("/a.md", "a\nb\nc")?
         assert vellum.app.check_file(mut m)
-        undo(mut m.doc)
+        undo(mut m.files[0].doc)
         vellum.app.perform(mut m, .KeepMine)
         assert read("/a.md") == "a\r\nb"
         let n = opened("/b.md", "a\r\nb\nc")?
         write("/b.md", "a\r\nb\r\nc")?
         assert vellum.app.check_file(mut n)
-        undo(mut n.doc)
+        undo(mut n.files[0].doc)
         vellum.app.perform(mut n, .KeepMine)
         assert read("/b.md") == "a\r\nb\nc"
     }
@@ -227,8 +227,8 @@ test "a failed Save As keeps the document untitled and unsaved" {
         ui.desktop.MemoryDesktopCtrl.push_save_reply(.Some("/no-such-folder/x.md"))
         let m = unsaved("draft", .None)
         vellum.app.perform(mut m, .SaveAs)
-        assert m.doc.file.path is .None
-        assert m.doc.file.dirty
+        assert m.files[0].doc.file.path is .None
+        assert m.files[0].doc.file.dirty
         assert m.status == "Could not save the file"
     }
 }
@@ -237,7 +237,7 @@ test "quitting saves pending changes of a named document" {
         let path = "/vellum-quit-test.md"
         let m = unsaved("last words", .Some(path.clone()))
         vellum.app.save_on_exit(mut m)
-        assert !m.doc.file.dirty
+        assert !m.files[0].doc.file.dirty
         assert (std.sys.Fs.read_text(path) ?? "") == "last words"
     }
 }
@@ -252,7 +252,7 @@ test "quitting offers to save an untitled document" {
 test "quitting an untouched or empty document asks nothing" {
     provide { std.sys.MemFs, ui.desktop.Host.Memory } {
         ui.desktop.MemoryDesktopCtrl.push_save_reply(.Some("/vellum-must-not-exist.md"))
-        let m = vellum.state.App { doc: vellum.document.Document.new("welcome") }
+        let m = vellum.state.App.new(vellum.document.Document.new("welcome"))
         vellum.app.save_on_exit(mut m)
         let blank = unsaved(" ", .None)
         vellum.app.save_on_exit(mut blank)

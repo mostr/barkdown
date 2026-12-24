@@ -49,10 +49,10 @@ test "a link to another Markdown file opens it at the heading, saving this one f
         let app = opened("/d/a.md", "one")?
         edit(mut app, "my ")
         follow(mut app, "other%20file.md#there")
-        assert app.doc.file.path == .Some("/d/other file.md") && app.doc.focus() == .Some(2)
+        assert app.files[0].doc.file.path == .Some("/d/other file.md") && app.files[0].doc.focus() == .Some(2)
         assert read("/d/a.md") == "my one"
         follow(mut app, "missing.md")
-        assert app.doc.file.path == .Some("/d/other file.md") && app.status.contains("missing.md")
+        assert app.files[0].doc.file.path == .Some("/d/other file.md") && app.status.contains("missing.md")
     }
 }
 test "a file link never throws away unsaved text" {
@@ -60,7 +60,7 @@ test "a file link never throws away unsaved text" {
         write("/d/b.md", "b")?
         let app = unsaved("draft", .None)
         follow(mut app, "/d/b.md")
-        assert app.doc.text == "draft"
+        assert app.files[0].doc.text == "draft"
     }
 }
 test "other files are shown in Finder, not run" {

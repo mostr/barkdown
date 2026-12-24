@@ -13,14 +13,13 @@ priv const MIN_CELLS: u64 = 6
 
 /// What is open: the file's name, then its folder.
 priv fn draw_title(app: vellum.state.App, mut v: ui.View<Msg>) {
-    let (file, folder) = match app.doc.file.path {
-        .Some(p) => (vellum.paths.basename(p), vellum.paths.short_folder(p, app.home))
-        .None => ("Untitled", "not saved to a file")
-    }
+    let open = app.file()
+    let file = open.name()
+    let folder = if open.doc.file.path is .Some(p) { vellum.paths.short_folder(p, app.home) } else { "not saved to a file" }
     let strong = font_for(vellum.blocks.RunStyle { bold: true }, app.look.plex, TITLE_PT)
     // One mono face: what fits is a number of characters.
     let cells = cells_in(v.vp().w - 2.0 * TITLE_SIDE - 12.0, strong, mut v)
-    let name = ui.tokens.fit(if app.doc.file.dirty { "● ${file}" } else { file }, cells, .Middle)
+    let name = ui.tokens.fit(if open.doc.file.dirty { "● ${file}" } else { file }, cells, .Middle)
     let left = cells - std.num.min(cells, name.str_width())
     v.row("titlebar", ui.Box { w: .Fill, h: .Fixed(TITLE_H), gap: 12.0, align: .Center, justify: .Center, pad: ui.Insets.xy(TITLE_SIDE, 0.0) }) { mut v =>
         v.text("name", name, v.style(ui.Style { color: .Some(paper(app.look.light)), font: strong }))
@@ -49,7 +48,7 @@ priv fn draw_footer(app: vellum.state.App, mut v: ui.View<Msg>) {
         button("zoom", "${(app.look.scale * 100.0 + 0.5).to_u64()}%", Msg.ZoomReset, control, mut v)
         button("zoom_in", "+", Msg.ZoomIn, control, mut v)
         v.space()
-        let words = "${app.doc.words()} words"
+        let words = "${app.file().doc.words()} words"
         let message = if app.hover.is_empty() { app.status.clone() } else { "Cmd+click: ${app.hover}" }
         let meta = v.style(ui.Style { color: .Some(muted(light)), font, pad: ui.Insets.xy(10.0, 0.0) })
         // The message gets what the controls and the word count leave.

@@ -5,10 +5,10 @@ namespace vellum.app
 /// Free space kept around what is scrolled into view.
 priv const MARGIN: f32 = 32.0
 
-/// Does what `app.scroll` asks for.
+/// Does what `app.files[app.active].scroll` asks for.
 pub fn after_input(mut w: ui.Scene<vellum.view.Msg>, mut app: vellum.state.App) {
-    let asked = app.scroll
-    app.scroll = vellum.state.Scroll { focus_turns: asked.focus_turns }
+    let asked = app.files[app.active].scroll
+    app.files[app.active].scroll = vellum.state.Scroll { focus_turns: asked.focus_turns }
     let .Some(view) = w.rect_of(vellum.view.scroll_id()) else { return }
     let .Some(column) = w.rect_of(vellum.view.column_id()) else { return }
     // A wheel step does nothing once the text fits the window, so after the
@@ -26,19 +26,19 @@ pub fn after_input(mut w: ui.Scene<vellum.view.Msg>, mut app: vellum.state.App) 
 /// Waits for the block with the caret to be drawn, a few turns at most, and
 /// gives it the keyboard.
 priv fn retry_focus(mut w: ui.Scene<vellum.view.Msg>, mut app: vellum.state.App) {
-    if app.scroll.focus_turns == 0 { return }
-    app.scroll.focus_turns -= 1
-    let id = match app.doc.focus() { .Some(block) => vellum.view.block_id(block), .None => ui.Id.none() }
+    if app.files[app.active].scroll.focus_turns == 0 { return }
+    app.files[app.active].scroll.focus_turns -= 1
+    let id = match app.files[app.active].doc.focus() { .Some(block) => vellum.view.block_id(block), .None => ui.Id.none() }
     let settled = id.is_none() || w.focused() == id
     if !settled && w.control(id) is .None { return }
-    app.scroll.focus_turns = 0
+    app.files[app.active].scroll.focus_turns = 0
     if !settled { w.input_with(mut app, ui.Input.Focus { id }, vellum.view.draw, on_cmd) }
 }
 
 /// Scrolls just enough to show the caret's line, and its whole block if that
 /// fits the window.
 priv fn show_caret(mut w: ui.Scene<vellum.view.Msg>, mut app: vellum.state.App, view: ui.Rect) {
-    let .Some(e) = app.doc.editor else { return }
+    let .Some(e) = app.files[app.active].doc.editor else { return }
     let id = vellum.view.editor_id(e)
     let .Some(target) = w.rect_of(id) else { return }
     if target.h + 2.0 * MARGIN > view.h && w.rect_of(vellum.view.caret_id(id)) is .Some(line) { target = line }

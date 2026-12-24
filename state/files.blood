@@ -1,0 +1,44 @@
+/// The open files and which of them is shown.
+namespace vellum.state
+
+/// One open file with everything that belongs to it alone.
+pub struct OpenFile {
+    /// Names the file for work that finishes later; never used again.
+    pub id: u64 = 0
+    pub doc: vellum.document.Document = vellum.document.Document {}
+    /// The open find bar.
+    pub find: Option<vellum.document.Find> = .None
+    pub scroll: Scroll = Scroll {}
+    /// Where the page was scrolled to when another file took its place.
+    pub offset: f32 = 0.0
+    pub pictures: Vec<vellum.pictures.Picture> = []
+    /// A press is held: moves extend the selection, plain hover does not.
+    pub dragging: bool = false
+}
+
+/// An app showing just `doc`.
+pub fn App.new(move doc: vellum.document.Document) -> App { App { files: [OpenFile { doc }] } }
+
+/// The file being shown.
+pub fn App.file(app: App) -> view OpenFile from { app } { app.files[app.active] }
+
+/// Where file `id` is in the list, if it is still open.
+pub fn App.find_file(app: App, id: u64) -> Option<u64> { app.files.find_index({ f => f.id == id }) }
+
+/// Shows `doc` in place of the open document.
+pub fn App.show(mut app: App, move doc: vellum.document.Document) {
+    app.files[app.active].doc = move doc
+    app.hover = ""
+    app.files[app.active].scroll = Scroll { to_top: true }
+}
+
+/// What the file is called in the window.
+pub fn OpenFile.name(f: OpenFile) -> str {
+    if f.doc.file.path is .Some(p) { vellum.paths.basename(p) } else { "Untitled" }
+}
+
+/// Forgets the pictures that the file no longer shows or that changed on disk.
+/// Returns the window's ids to free.
+pub fn OpenFile.drop_stale_pictures(mut f: OpenFile) -> Vec<ui.ImageId> needs { std.sys.Fs } {
+    vellum.pictures.drop_stale(mut f.pictures, f.doc.blocks, f.doc.file.path)
+}

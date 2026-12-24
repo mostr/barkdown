@@ -3,7 +3,7 @@
 namespace vellum.tests
 
 fn lands(text: str, word: str) -> bool {
-    let d = open_in(vellum.state.App { doc: vellum.document.Document.new(text) }, 800.0, 2400.0)
+    let d = open_in(vellum.state.App.new(vellum.document.Document.new(text)), 800.0, 2400.0)
     click_word(mut d, word).starts_with(word)
 }
 test "a click in a hard-wrapped paragraph lands on the word" {
@@ -43,7 +43,7 @@ test "a click in an item's second paragraph lands on the word" {
     assert lands(t, "three")
 }
 test "a click at any zoom lands on the word" {
-    let app = vellum.state.App { doc: vellum.document.Document.new("- aa\n- bb\n- cc\n- dd\n- ee\n- ff") }
+    let app = vellum.state.App.new(vellum.document.Document.new("- aa\n- bb\n- cc\n- dd\n- ee\n- ff"))
     app.look.scale = 2.0
     let d = open_in(move app, 800.0, 2400.0)
     assert click_word(mut d, "ff") == "ff"
@@ -58,5 +58,5 @@ test "ticking a nested task ticks that one" {
     let r = word_rect(d, "cc")
     send(mut d, ui.Input.Down { x: r.x - 12.0, y: r.y + r.h / 2.0 })
     send(mut d, ui.Input.Up { x: r.x - 12.0, y: r.y + r.h / 2.0 })
-    assert d.app.doc.text == "- [x] aa\n  - [ ] bb\n  - [x] cc\n- [ ] dd"
+    assert d.app.files[0].doc.text == "- [x] aa\n  - [ ] bb\n  - [x] cc\n- [ ] dd"
 }

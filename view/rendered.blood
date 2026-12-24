@@ -197,7 +197,7 @@ priv fn Pen.render_code(mut p: Pen, text: str, at: Spot, mut v: ui.View<Msg>) ->
 
 /// The loaded picture for `target`, if there is one.
 fn Pen.picture(p: Pen, target: str) -> Option<view vellum.pictures.Picture> from { p } {
-    vellum.pictures.find_loaded(p.app.pictures, p.app.doc.file.path, target)
+    vellum.pictures.find_loaded(p.app.file().pictures, p.app.file().doc.file.path, target)
 }
 
 /// `runs` with pictures that are not loaded turned into plain words, so their
