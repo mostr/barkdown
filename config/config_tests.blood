@@ -43,7 +43,7 @@ test "the font of the text is a setting" {
     assert app.look.face == .Serif
 }
 test "every kind of key can be a shortcut" {
-    for keys in ["cmd+plus", "cmd+#", "ctrl+=", "cmd+opt+left", "ctrl+pagedown", "f5", "cmd+shift+]", "opt+space", "ctrl+ż"] {
+    for keys in ["cmd+plus", "cmd+#", "ctrl+=", "cmd+opt+left", "ctrl+pagedown", "f5", "cmd+shift+]", "cmd+opt+space", "ctrl+ż"] {
         assert shortcut("next_file = ${keys}", "next_file") == keys
     }
 }
@@ -56,7 +56,7 @@ test "a wrong line is named and skipped, the other lines count" {
     }
 }
 test "a shortcut that would take a key away from typing or editing is refused" {
-    for keys in ["x", "shift+x", "tab", "shift+tab", "enter", "cmd+c", "cmd+z", "cmd+b", "opt+up", "escape", "ctrl+a", "opt+left", "cmd+q"] {
+    for keys in ["x", "shift+x", "tab", "shift+tab", "enter", "cmd+c", "cmd+z", "cmd+b", "opt+up", "opt+space", "opt+shift+enter", "escape", "ctrl+a", "opt+left", "cmd+q"] {
         assert shortcut("next_file = ${keys}", "next_file") == "ctrl+tab"
         assert problems("next_file = ${keys}").contains(keys)
     }

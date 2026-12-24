@@ -266,3 +266,38 @@ test "typing goes on after another program shortened the file" {
         assert d.app.files[0].doc.text.contains("!")
     }
 }
+test "Space and Enter count while Shift or Option is still held from the character before" {
+    // Shift for most of the marks, Option for letters as in "są".
+    for mark in ["#", ">", "*", "+", "|", "_", "~", ":", "\"", ")", "ą", "1."] {
+        for mods in [PLAIN, ui.Mods { shift: true }, ui.Mods { opt: true }, ui.Mods { shift: true, opt: true }] {
+            let d = open("")
+            click_block(mut d, 0)
+            say(mut d, mark)
+            hit(mut d, .Space, mods)
+            assert d.app.file().doc.text == "${mark} "
+        }
+    }
+    let after: Vec<str> = []
+    for mods in [PLAIN, ui.Mods { opt: true }] {
+        let d = open("")
+        click_block(mut d, 0)
+        say(mut d, "- są")
+        hit(mut d, .Enter, mods)
+        after.push(d.app.file().doc.text.clone())
+    }
+    assert after[0] == "- są\n- " && after[1] == after[0]
+}
+test "a quickly typed heading, quote and list look like one at once" {
+    for (mark, size) in [("###", barkdown.layout.text_size(3, 1.0)), (">", barkdown.layout.BODY_PT), ("*", barkdown.layout.BODY_PT)] {
+        let d = open("")
+        click_block(mut d, 0)
+        say(mut d, mark)
+        hit(mut d, .Space, ui.Mods { shift: true })
+        say(mut d, "word")
+        assert d.app.file().doc.text == "${mark} word"
+        let decl = d.w.slab.v.decl
+        assert decl.paint_texts.any({ p => p.size_pt == size })
+        hit(mut d, .Escape, PLAIN)
+        assert word_rect(d, "word").x >= 0.0
+    }
+}

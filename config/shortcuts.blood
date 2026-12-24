@@ -122,6 +122,8 @@ pub fn Chord.is_free(c: Chord) -> bool {
         // Option with a letter types a special character.
         .Char { .. } if !m.cmd && !m.ctrl => false
         .Up | .Down | .Home | .End => m.ctrl
+        // With Option alone they type, see `key_reply` in `view`.
+        .Space | .Enter => m.cmd || m.ctrl
         // Bold, italic and find next; Quit, Hide, Minimize, Close Window and
         // Enter Full Screen.
         .Char { ch } if m.cmd && !m.ctrl && !m.opt => !(ch == 'b' && !m.shift || ch == 'i' && !m.shift || ch == 'g' || ch == 'q' || ch == 'h' || ch == 'm' || ch == 'w' && m.shift)

@@ -19,7 +19,10 @@ priv fn key_reply(key: ui.KeyIn, mods: ui.Mods) -> ui.Reply<Msg> {
     let ours = match key {
         // Printable characters also arrive as plain keys.
         .Char { ch } if mods == (ui.Mods {}) => return .Send(Msg.Typed { text: std.text.from_scalar(ch) })
-        .Space if mods == (ui.Mods {}) => return .Send(Msg.Typed { text: " " })
+        // In fast typing Shift or Option is often still down from the character
+        // before: `#` needs Shift, `ą` Option.
+        .Space if !mods.cmd && !mods.ctrl => return .Send(Msg.Typed { text: " " })
+        .Enter if mods.opt && !mods.cmd && !mods.ctrl => return .Send(Msg.Key { key, mods: ui.Mods { opt: false, ..mods } })
         .Char { ch } if ch == 'b' || ch == 'i' => mods == (ui.Mods { cmd: true })
         // With other modifiers they are free for shortcuts.
         .Enter | .Tab => !mods.cmd && !mods.ctrl && !mods.opt
