@@ -4,9 +4,9 @@ namespace vellum.document
 pub struct Find {
     pub query: str = ""
     /// Byte ranges of every match.
-    pub hits: Vec<(u64, u64)> = []
+    hits: Vec<(u64, u64)> = []
     /// The current match, when there are any.
-    pub at: u64 = 0
+    at: u64 = 0
     /// Where the search starts from when the query changes.
     origin: u64 = 0
     /// The selection the current match got. While it is untouched, stepping
@@ -17,12 +17,18 @@ pub struct Find {
 /// Starts a search at the caret, for the selected text if there is any.
 pub fn Find.open(mut d: Document) -> Find {
     let .Some(e) = d.editor else { return Find {} }
-    let picked = e.selected()
     let (lo, _) = e.span()
     let f = Find { origin: e.start + lo }
-    if !picked.contains("\n") { f.search(mut d, picked) }
+    if d.has_selected_line() { f.search(mut d, e.selected()) }
     f
 }
+
+/// Whether the selection is something to search for: text within one line.
+pub fn Document.has_selected_line(d: Document) -> bool {
+    if d.editor is .Some(e) { e.has_selection() && !e.selected().contains("\n") } else { false }
+}
+
+pub fn Find.has_match(f: Find) -> bool { !f.hits.is_empty() }
 
 /// Looks for `query` and selects the first match from where the search began.
 pub fn Find.search(mut f: Find, mut d: Document, query: str) {

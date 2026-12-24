@@ -19,7 +19,7 @@ pub fn main() -> u8 {
 }
 
 /// What the loop remembers between turns.
-priv struct Turn {
+struct Turn {
     /// The page has been laid out since the last message.
     laid_out: bool = false
     has_fonts: bool = false
@@ -59,7 +59,7 @@ priv fn run() -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, ui.desktop.H
     0
 }
 
-priv fn show_window(mut r: ui.app.Runner<ui.app.Main, vellum.view.Msg>, app: vellum.state.App) needs { ui.WindowHost } {
+fn show_window(mut r: ui.app.Runner<ui.app.Main, vellum.view.Msg>, app: vellum.state.App) needs { ui.WindowHost } {
     let name = match app.doc.file.path { .Some(p) => vellum.paths.basename(p), .None => "Untitled" }
     r.sh.clear()
     r.sh.window_with(ui.app.MAIN, "${if app.doc.file.dirty { "● " } else { "" }}${name} — Vellum", ui.app.WindowSpec {
@@ -75,7 +75,7 @@ priv fn load_fonts(mut r: ui.app.Runner<ui.app.Main, vellum.view.Msg>, mut app: 
 }
 
 /// Draws and routes everything pending. True when the app was asked to quit.
-priv fn pump(mut r: ui.app.Runner<ui.app.Main, vellum.view.Msg>, mut app: vellum.state.App, mut t: Turn) -> bool needs { ui.WindowHost } {
+fn pump(mut r: ui.app.Runner<ui.app.Main, vellum.view.Msg>, mut app: vellum.state.App, mut t: Turn) -> bool needs { ui.WindowHost } {
     let step = r.begin_pre_shell()
     loop {
         match move step {

@@ -6,7 +6,7 @@ priv const MAX_STEPS: u64 = 200
 
 /// Consecutive edits that undo as one step.
 @derive(Copy, Eq)
-enum Streak {
+priv enum Streak {
     None
     /// Letters inside one word.
     Word
@@ -14,7 +14,7 @@ enum Streak {
     Delete
 }
 
-struct Snapshot {
+priv struct Snapshot {
     text: str
     caret: u64
     crlf: bool
@@ -22,7 +22,7 @@ struct Snapshot {
     epoch: u64
 }
 
-struct History {
+priv struct History {
     undo: Vec<Snapshot> = []
     redo: Vec<Snapshot> = []
     streak: Streak = .None

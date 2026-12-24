@@ -48,7 +48,7 @@ priv fn editor_reply(app: vellum.state.App, e: vellum.editor.Editor, layout: Edi
         .Move => hover_reply(app.hover, link)
         .Leave => hover_reply(app.hover, .None)
         .Up { .. } | .Cancel => .Send(Msg.DragEnd)
-        .Key { key, .. } if !ev.mods.cmd => row_key_reply(layout, key, ev.mods)
+        .Key { key, .. } => row_key_reply(layout, key, ev.mods)
         _ => typing_reply(ev.kind, ev.mods)
     }
 }
@@ -59,6 +59,8 @@ priv fn row_key_reply(layout: EditorLayout, key: ui.KeyIn, mods: ui.Mods) -> ui.
     let k = layout.caret_row
     let extend = mods.shift
     match key {
+        // To the ends of the document: not a matter of rows.
+        .Up | .Down if mods.cmd => key_reply(key, mods)
         .Up if mods.opt => .Send(Msg.PrevBlock)
         .Down if mods.opt => .Send(Msg.NextBlock)
         .Up if vellum.layout.is_soft_wrap(rows, k) => .Send(Msg.Caret { at: rows[k - 1].offset_at_x(layout.caret_x), extend })

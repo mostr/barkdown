@@ -7,9 +7,9 @@ priv const UNSAVED: str = "Unsaved changes - save first"
 /// by the loop.
 pub fn perform(mut app: vellum.state.App, work: vellum.state.Work) needs { std.sys.Fs, ui.desktop.Host } {
     match work {
-        .Save => if app.doc.file.path is .Some(_) { save(mut app) } else { save_as(mut app) }
+        .Save => save(mut app)
         .SaveAs => save_as(mut app)
-        .KeepMine => app.status = saved_status(try { app.doc.save_over()? } catch { std.sys.IoError { .. } => return app.status = NOT_SAVED })
+        .KeepMine => after_save(mut app, try { app.doc.save_over()? } catch { std.sys.IoError { .. } => return app.status = NOT_SAVED })
         .LoadTheirs => {
             let taken = app.doc.take_file()
             if taken { followed_file(mut app) }
@@ -57,12 +57,16 @@ pub fn save_on_exit(mut app: vellum.state.App) needs { std.sys.Fs, ui.desktop.Ho
 
 priv const NOT_SAVED: str = "Could not save the file"
 
-priv fn save(mut app: vellum.state.App) needs { std.sys.Fs } {
-    app.status = try { saved_status(app.doc.save()?) } catch { std.sys.IoError { .. } => NOT_SAVED }
+priv fn save(mut app: vellum.state.App) needs { std.sys.Fs, ui.desktop.Host } {
+    after_save(mut app, try { app.doc.save()? } catch { std.sys.IoError { .. } => return app.status = NOT_SAVED })
 }
 
-priv fn saved_status(saved: vellum.document.Saved) -> str {
-    match saved { .Done => "Saved", .Conflict => "Not saved", .Untitled => "No path yet - use Save As" }
+priv fn after_save(mut app: vellum.state.App, saved: vellum.document.Saved) needs { std.sys.Fs, ui.desktop.Host } {
+    match saved {
+        .Done => app.status = "Saved"
+        .Conflict => app.status = "Not saved"
+        .Untitled => save_as(mut app)
+    }
 }
 
 priv fn save_as(mut app: vellum.state.App) needs { std.sys.Fs, ui.desktop.Host } {
@@ -131,7 +135,7 @@ priv fn show_in_finder(path: str) -> bool needs { ui.desktop.Host } {
 }
 
 /// The linked file takes this window, so this document must be safe first.
-priv fn open_linked(mut app: vellum.state.App, path: str, heading: str) needs { std.sys.Fs } {
+priv fn open_linked(mut app: vellum.state.App, path: str, heading: str) needs { std.sys.Fs, ui.desktop.Host } {
     if app.doc.file.dirty && app.doc.file.path is .Some(_) { save(mut app) }
     if app.doc.file.dirty {
         if !app.doc.file.conflict { app.status = UNSAVED }

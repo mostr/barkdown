@@ -40,13 +40,16 @@ pub fn on(mut app: vellum.state.App, move msg: vellum.view.Msg, mut cmds: ui.Cmd
             app.doc.enter_end()
             app.dragging = false
             app.scroll.to_caret = true
+            // The line after a block counts as that block, so the check below
+            // cannot tell that the keyboard has to move.
+            focus_doc(mut app, mut cmds)
         }
         .Blur => {
             app.doc.leave()
             app.dragging = false
         }
-        .NextBlock => step_block(mut app, true)
-        .PrevBlock => step_block(mut app, false)
+        .NextBlock => step_block(mut app, true, mut cmds)
+        .PrevBlock => step_block(mut app, false, mut cmds)
         .Caret { at, extend } => app.doc.set_caret(at, extend)
         .ExtendSpan { down } => app.doc.extend_block(down)
         .DragEnd => app.dragging = false
@@ -88,10 +91,12 @@ pub fn on(mut app: vellum.state.App, move msg: vellum.view.Msg, mut cmds: ui.Cmd
 /// The find field keeps the keyboard while matches are walked through.
 priv fn on_find(mut app: vellum.state.App, move msg: vellum.view.Msg, mut cmds: ui.Cmds<vellum.view.Msg>) {
     if msg is .FindOpen {
-        let selected = if app.doc.editor is .Some(e) { e.has_selection() } else { false }
-        if app.find is .None || selected { app.find = .Some(vellum.document.Find.open(mut app.doc)) }
+        if app.find is .None || app.doc.has_selected_line() {
+            let find = vellum.document.Find.open(mut app.doc)
+            app.scroll.to_caret = find.has_match()
+            app.find = .Some(move find)
+        }
         app.scroll.focus_turns = 0
-        app.scroll.to_caret = true
         cmds.focus(vellum.view.find_id())
         return
     }
@@ -102,13 +107,14 @@ priv fn on_find(mut app: vellum.state.App, move msg: vellum.view.Msg, mut cmds: 
         .FindPrev => find.step(mut app.doc, false)
         _ => return focus_doc(mut app, mut cmds)
     }
-    app.scroll.to_caret = true
+    app.scroll.to_caret = find.has_match()
     app.find = .Some(move find)
 }
 
-priv fn step_block(mut app: vellum.state.App, down: bool) {
+priv fn step_block(mut app: vellum.state.App, down: bool, mut cmds: ui.Cmds<vellum.view.Msg>) {
     app.doc.step_block(down)
     app.scroll.to_caret = true
+    focus_doc(mut app, mut cmds)
 }
 
 /// After an edit: keep the caret in view, and save soon.
