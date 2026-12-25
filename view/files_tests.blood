@@ -3,7 +3,7 @@ namespace barkdown.tests
 
 /// A window `w` wide with files at `paths` open, without touching a disk.
 fn listing(paths: Vec<str>, w: f32, config: str) -> Desk {
-    let app = barkdown.state.App.new(barkdown.document.Document.new("text"))
+    let app = showing("text")
     app.home = "/Users/me"
     app.configure(barkdown.config.parse(config))
     for i in 0..paths.len() {
@@ -125,8 +125,9 @@ fn drag_edge(mut d: Desk, dx: f32) {
     send(mut d, ui.Input.Up { x: x + dx, y })
 }
 test "the sidebar's edge can be dragged; list and page share the window at any width" {
-    let d = listing(["/a.md", "/b.md"], 1000.0, "")
+    let d = listing(["/a.md", "/b.md"], 1000.0, "sidebar_width = 240")
     let before = body(d).w
+    assert (before - 240.0).abs() < 10.0
     drag_edge(mut d, 80.0)
     assert (body(d).w - before - 80.0).abs() < 1.5
     let column = rect(d, barkdown.view.column_id())
@@ -142,7 +143,4 @@ test "the sidebar's edge can be dragged; list and page share the window at any w
     hit(mut d, .Char { ch: '1' }, CMD)
     hit(mut d, .Char { ch: '1' }, CMD)
     assert body(d).w == widest
-}
-test "the config sets the width the sidebar starts with" {
-    assert (body(listing(["/a.md", "/b.md"], 1200.0, "sidebar_width = 320")).w - 320.0).abs() < 10.0
 }

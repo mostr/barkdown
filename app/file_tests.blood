@@ -256,7 +256,7 @@ test "losing the window offers to save an untitled document" {
 test "losing the window of an untouched or empty document asks nothing" {
     provide { std.sys.MemFs, ui.desktop.Host.Memory } {
         ui.desktop.MemoryDesktopCtrl.push_save_reply(.Some("/barkdown-must-not-exist.md"))
-        let m = barkdown.state.App.new(barkdown.document.Document.new("welcome"))
+        let m = showing("welcome")
         barkdown.app.save_on_exit(mut m)
         let blank = unsaved(" ", .None)
         barkdown.app.save_on_exit(mut blank)

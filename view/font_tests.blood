@@ -5,7 +5,7 @@ namespace barkdown.tests
 const CMD_SHIFT_F: ui.KeyIn = .Char { ch: 'f' }
 
 fn in_serif(text: str) -> Desk {
-    let app = barkdown.state.App.new(barkdown.document.Document.new(text))
+    let app = showing(text)
     app.look.plex = true
     app.look.literata = true
     app.look.face = .Serif
@@ -123,7 +123,7 @@ test "text being composed looks like the text around it" {
     assert live_font_of(d, "´") == around
 }
 test "a line of serif text is as easy to follow as one of mono" {
-    let app = barkdown.state.App.new(barkdown.document.Document.new("x"))
+    let app = showing("x")
     let mono = rect(open_in(app.clone(), 1440.0, 900.0), barkdown.view.column_id()).w
     app.look.literata = true
     app.look.face = .Serif

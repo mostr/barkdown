@@ -11,7 +11,7 @@ fn png(path: str, w: u32, h: u32) needs { std.sys.Fs } fails { std.sys.IoError }
     std.sys.Fs.write(path, image.png_encode(red(w, h)) ?? [])?
 }
 fn in_folder(text: str) -> barkdown.state.App {
-    let app = barkdown.state.App.new(barkdown.document.Document.new(text))
+    let app = showing(text)
     app.files[0].doc.file.path = .Some("/d/a.md")
     app
 }

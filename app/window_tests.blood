@@ -18,10 +18,14 @@ test "an empty document can be clicked into and typed in" {
     assert d.app.files[0].doc.text == "h "
 }
 test "a click under the text starts a new line there" {
-    let d = open("one")
-    send(mut d, ui.Input.Down { x: 400.0, y: 400.0 })
-    say(mut d, "two")
-    assert d.app.files[0].doc.text == "one\n\ntwo"
+    for is_editing in [false, true] {
+        let d = open("one")
+        if is_editing { click_block(mut d, 0) }
+        send(mut d, ui.Input.Down { x: 400.0, y: 400.0 })
+        send(mut d, ui.Input.Up { x: 400.0, y: 400.0 })
+        say(mut d, "two")
+        assert d.app.files[0].doc.text == "one\n\ntwo"
+    }
 }
 test "typing keeps working after an edit moved the caret to another block" {
     let d = open("one")
@@ -68,12 +72,6 @@ test "dragging selects, across blocks too; hovering does not" {
     assert selected.starts_with("one «two\n\nthree")
     send(mut d, ui.Input.Move { x: a.x, y: a.y + 8.0 })
     assert drawn(d.app.files[0].doc) == selected
-}
-test "entering a paragraph does not move the blocks below" {
-    let d = open("one\n\ntwo\n\n# three")
-    let before = rect(d, barkdown.view.block_id(2)).y
-    let _ = click_word(mut d, "one")
-    assert rect(d, barkdown.view.block_id(2)).y == before
 }
 test "zoom steps, resets and stops at its ends" {
     let d = open("x")
@@ -164,14 +162,6 @@ test "find shows the matching line of a block taller than the window" {
     assert rect(d, found).y > 0.0 && rect(d, found).y < 600.0
 }
 
-test "a click below the block being edited goes on there" {
-    let d = open("one")
-    click_block(mut d, 0)
-    send(mut d, ui.Input.Down { x: 400.0, y: 400.0 })
-    send(mut d, ui.Input.Up { x: 400.0, y: 400.0 })
-    say(mut d, "two")
-    assert d.app.files[0].doc.text == "one\n\ntwo"
-}
 test "Option+arrows take the keyboard from the find field, even at the ends" {
     for key in [ui.KeyIn.Up, ui.KeyIn.Down] {
         let d = open("one")

@@ -38,7 +38,7 @@ test "the font of the text is a setting" {
     assert barkdown.config.parse("").font == .Mono && barkdown.config.parse("font = serif").font == .Serif && barkdown.config.parse("font = Mono").font == .Mono
     assert problems("font = Papyrus") == "Config line 1: font is mono or serif, not \"Papyrus\""
     assert shortcut("", "toggle_font") == "cmd+shift+f" && shortcut("", "toggle_reading") == "cmd+e"
-    let app = barkdown.state.App.new(barkdown.document.Document.new(""))
+    let app = showing("")
     app.configure(barkdown.config.parse("font = serif"))
     assert app.look.face == .Serif
 }

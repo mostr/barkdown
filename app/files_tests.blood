@@ -333,15 +333,6 @@ test "Save As never lands on a file that is open here" {
         assert sidebar(d) == "c.md | b.md" && read("/d/c.md").starts_with("A!")
     }
 }
-test "a link opens its file beside this one, the edits here stay" {
-    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
-        write("/d/b.md", "# Top\n\n# There")?
-        let app = unsaved("draft", .None)
-        follow(mut app, "/d/b.md#there")
-        assert app.file().doc.text.starts_with("# Top") && app.file().doc.focus() == .Some(1)
-        assert app.files[0].doc.text == "draft"
-    }
-}
 test "a picture is looked for beside the file that shows it" {
     provide { std.sys.MemFs } {
         let d = with_files(["x/a.md", "y/a.md"])?

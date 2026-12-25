@@ -81,18 +81,6 @@ test "quitting asks for every file with unsaved edits" {
         assert d.app.quit && read("/d/b.md").starts_with("/d/b.md")
     }
 }
-test "moving to another file saves the one left, so closing it asks nothing" {
-    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
-        let d = with_files(["a.md", "b.md"])?
-        click_block(mut d, 0)
-        say(mut d, "last ")
-        press_and_work(mut d, .Tab, CTRL)
-        assert read("/d/a.md").starts_with("last ") && sidebar(d) == "a.md | b.md"
-        click(mut d, barkdown.view.row_id(d.app.files[0].id).child("close"))
-        work(mut d)
-        assert question(d) == "" && sidebar(d) == "" && title(d) == "b.md"
-    }
-}
 test "closing an untitled file with text asks: cancel keeps it, Don't save drops it" {
     provide { std.sys.MemFs, ui.desktop.Host.Memory } {
         let d = with_files(["a.md"])?

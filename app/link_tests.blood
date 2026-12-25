@@ -55,14 +55,6 @@ test "a link to another Markdown file opens it at the heading, beside this one" 
         assert app.file().doc.file.path == .Some("/d/other file.md") && app.status.contains("missing.md")
     }
 }
-test "a file link never throws away unsaved text" {
-    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
-        write("/d/b.md", "b")?
-        let app = unsaved("draft", .None)
-        follow(mut app, "/d/b.md")
-        assert app.files[0].doc.text == "draft"
-    }
-}
 test "other files are shown in Finder, not run" {
     provide { std.sys.MemFs, ui.desktop.Host.Memory } {
         write("/d/tool.command", "x")?

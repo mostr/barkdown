@@ -6,7 +6,7 @@ const CONFIG: str = "/h/.config/barkdown/config"
 
 /// The app as it starts with the config file as it is now.
 fn next_session() -> Desk needs { std.sys.Fs } {
-    let app = barkdown.state.App.new(barkdown.document.Document.new("text"))
+    let app = showing("text")
     app.configure(barkdown.config.load(CONFIG))
     app.config_path = CONFIG.clone()
     open_in(move app, 1000.0, 700.0)

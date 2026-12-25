@@ -4,7 +4,7 @@ namespace barkdown.tests
 const ROOT: str = "root"
 
 fn at_path(path: str) -> barkdown.state.App {
-    let app = barkdown.state.App.new(barkdown.document.Document.new("text"))
+    let app = showing("text")
     app.home = "/Users/me"
     app.files[0].doc.file.path = .Some(path.clone())
     app
@@ -52,7 +52,7 @@ test "the conflict bar offers both versions" {
     }
 }
 test "the column is centered and steps through its widths" {
-    let app = barkdown.state.App.new(barkdown.document.Document.new("x"))
+    let app = showing("x")
     let d = open_in(move app, 1600.0, 600.0)
     let toggle = rect(d, ui.key(ROOT).child("footer").child("measure"))
     let widths: Vec<f32> = []
@@ -69,7 +69,7 @@ test "the column is centered and steps through its widths" {
 }
 test "a small window keeps its margins, a panoramic one is not filled" {
     for (width, least, most) in [(500.0f32, 400.0f32, 460.0f32), (3440.0, 880.0, 3000.0)] {
-        let d = open_in(barkdown.state.App.new(barkdown.document.Document.new("x")), width, 600.0)
+        let d = open_in(showing("x"), width, 600.0)
         let w = rect(d, barkdown.view.column_id()).w
         assert w >= least && w <= most
     }
@@ -78,7 +78,7 @@ test "a small window keeps its margins, a panoramic one is not filled" {
 /// Whether every text on the page of `text` sits inside the column, on rows no
 /// longer than fit there.
 fn fits(text: str) -> bool {
-    let d = open_in(barkdown.state.App.new(barkdown.document.Document.new(text)), 800.0, 2400.0)
+    let d = open_in(showing(text), 800.0, 2400.0)
     let column = rect(d, barkdown.view.column_id())
     for i in 0..d.w.slab.v.decl.id.len() {
         let r = rect(d, d.w.slab.v.decl.id[i])
@@ -161,12 +161,6 @@ test "what follows a quote is as far away as after a paragraph, inside it and be
     let inside = word_rect(n, "two").y - word_rect(n, "one").y
     assert (inside - (word_rect(n, "three").y - word_rect(n, "two").y)).abs() < 3.0
 }
-test "entering a quote does not move the blocks below" {
-    let d = open("> one two\n\n# three")
-    let before = rect(d, barkdown.view.block_id(1)).y
-    click_block(mut d, 0)
-    assert d.app.file().doc.focus() == .Some(0) && (rect(d, barkdown.view.block_id(1)).y - before).abs() < 0.5
-}
 
 /// The bar at depth `k` beside the quote being edited, nowhere when none is.
 fn live_bar(d: Desk, k: u64) -> ui.Rect {
@@ -200,13 +194,6 @@ test "typing > and a space makes a quote at once: bar, indent, and wrapped lines
     say(mut d, "> x")
     assert live_bar(d, 1).h > 0.0 && live_bar(d, 1).x > live_bar(d, 0).x
     assert d.app.file().doc.text.ends_with("\n> > x")
-}
-test "clicking into a quote leaves its text where it was" {
-    let text = "> ${"some words ".repeat(14)}target and more"
-    let d = open(text)
-    let before = word_rect(d, "target")
-    assert click_word(mut d, "target").starts_with("target")
-    assert (caret(d).x - before.x).abs() < 1.5 && (caret(d).y + caret(d).h / 2.0 - before.y - before.h / 2.0).abs() < 1.5
 }
 test "an empty quote still shows its bar after the caret has left" {
     let d = open("> \n\nbelow")
@@ -243,7 +230,7 @@ test "a bullet keeps its size and place when its list is edited, and grows with 
     let edited = dots(d)
     assert shown.len() == 2 && edited.len() == 2
     assert edited[0].w == shown[0].w && (edited[0].x - shown[0].x).abs() < 1.0 && (edited[0].y - shown[0].y).abs() < 1.5
-    let app = barkdown.state.App.new(barkdown.document.Document.new("- one"))
+    let app = showing("- one")
     app.look.scale = 1.5
     assert (dots(open_in(move app, 900.0, 600.0))[0].w - 1.5 * shown[0].w).abs() < 0.1
 }

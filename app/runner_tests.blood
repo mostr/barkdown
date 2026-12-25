@@ -2,21 +2,48 @@
 // system sends them.
 namespace barkdown.tests
 
+/// A window showing `app`, drawn once.
+fn windowed(mut app: barkdown.state.App) -> ui.app.Runner<ui.app.Main, barkdown.view.Msg> needs { ui.WindowHost } {
+    let r = ui.app.Runner.open_headless<ui.app.Main, barkdown.view.Msg>()
+    r.set_idle_wait_ms(1)
+    barkdown.app.show_window(mut r, app)
+    pump(mut r, mut app)
+    r
+}
+fn pump(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.state.App) needs { ui.WindowHost } {
+    let t = barkdown.app.Turn {}
+    let _ = barkdown.app.pump(mut r, mut app, mut t)
+}
 /// Posts one event to the window and runs the turn that handles it.
 fn post(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.state.App, kind: u32, a: i32, b: i32, mods: u32 = 0) needs { ui.WindowHost } {
     let _ = r.with_window(ui.app.MAIN) { mut sh => { let _ = sh.post_event(kind, mods, a, b) } }
+    pump(mut r, mut app)
+}
+/// A few turns of the whole loop.
+fn run_turns(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.state.App) needs { ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
     let t = barkdown.app.Turn {}
-    let _ = barkdown.app.pump(mut r, mut app, mut t)
+    for _ in 0..8 {
+        barkdown.app.show_window(mut r, app)
+        let _ = barkdown.app.pump(mut r, mut app, mut t)
+        barkdown.app.finish_turn(mut r, mut app, mut t)
+    }
+}
+/// Where `id` is in the window, and how far the page is scrolled.
+fn seen_at(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, id: ui.Id) -> (ui.Rect, f32) {
+    let out = (ui.Rect.new(-1.0, -1.0, 0.0, 0.0), 0.0f32)
+    let .Some(slot) = r.find_slot(ui.app.MAIN) else { return out }
+    if move r.take_slot(slot) is .Some(lease) {
+        defer r.restore_slot(slot, move lease)
+        out = (lease.session.scene.rect_of(id) ?? out.0, lease.session.scene.scroll_of(barkdown.view.scroll_id()))
+    }
+    out
 }
 
 test "a click and keys reach the document through the window runner" {
     provide { ui.WindowHost } {
-        let r = ui.app.Runner.open_headless<ui.app.Main, barkdown.view.Msg>()
+        let app = showing("- first")
+        let r = windowed(mut app)
         defer r.close()
-        let app = barkdown.state.App.new(barkdown.document.Document.new("- first"))
-        barkdown.app.show_window(mut r, app)
-        let t = barkdown.app.Turn {}
-        let _ = barkdown.app.pump(mut r, mut app, mut t)
         post(mut r, mut app, ui.engine.EV_DOWN, 400 * 16, 95 * 16)
         assert app.files[0].doc.focus() == .Some(0)
         // The End key, then Enter.
@@ -25,15 +52,11 @@ test "a click and keys reach the document through the window runner" {
         assert app.files[0].doc.text == "- first\n- "
     }
 }
-
 test "the window's close button asks about unsaved text and the window stays" {
     provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
-        let r = ui.app.Runner.open_headless<ui.app.Main, barkdown.view.Msg>()
+        let app = showing("one")
+        let r = windowed(mut app)
         defer r.close()
-        let app = barkdown.state.App.new(barkdown.document.Document.new("one"))
-        barkdown.app.show_window(mut r, app)
-        let t = barkdown.app.Turn {}
-        let _ = barkdown.app.pump(mut r, mut app, mut t)
         app.add(barkdown.document.Document.new("two"))
         app.files[0].doc.file.dirty = true
         post(mut r, mut app, ui.engine.EV_QUIT, 0, 0)
@@ -43,14 +66,11 @@ test "the window's close button asks about unsaved text and the window stays" {
 }
 test "Ctrl+Tab as the system sends it switches files" {
     provide { ui.WindowHost } {
-        let r = ui.app.Runner.open_headless<ui.app.Main, barkdown.view.Msg>()
-        defer r.close()
-        let app = barkdown.state.App.new(barkdown.document.Document.new("one"))
+        let app = showing("one")
         app.files[0].doc.file.dirty = true
         app.add(barkdown.document.Document.new("two"))
-        barkdown.app.show_window(mut r, app)
-        let t = barkdown.app.Turn {}
-        let _ = barkdown.app.pump(mut r, mut app, mut t)
+        let r = windowed(mut app)
+        defer r.close()
         // Control is bit 3, Shift bit 1.
         post(mut r, mut app, ui.engine.EV_KEY, 9, 0, 8)
         assert app.file().doc.text == "one"
@@ -58,55 +78,35 @@ test "Ctrl+Tab as the system sends it switches files" {
         assert app.file().doc.text == "two"
     }
 }
-
 test "a search result in a file not shown yet is scrolled to by the window loop" {
     provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
-        let r = ui.app.Runner.open_headless<ui.app.Main, barkdown.view.Msg>()
-        defer r.close()
-        let app = barkdown.state.App.new(barkdown.document.Document.new("short"))
+        let app = showing("short")
         app.files[0].doc.file.path = .Some("/a.md")
         app.add(barkdown.document.Document.new("${lines(80)}needle"))
         app.switch_to(0)
-        let t = barkdown.app.Turn {}
-        for k in 0..16u64 {
-            // Cmd+P, the word, Enter: as the system sends them.
-            if k == 4 { let _ = r.with_window(ui.app.MAIN) { mut sh => { let _ = sh.post_event(ui.engine.EV_KEY, 1, 112, 0) } } }
-            if k == 7 { app.search_files("needle") }
-            if k == 8 { let _ = r.with_window(ui.app.MAIN) { mut sh => { let _ = sh.post_event(ui.engine.EV_KEY, 0, 13, 0) } } }
-            barkdown.app.show_window(mut r, app)
-            let _ = barkdown.app.pump(mut r, mut app, mut t)
-            barkdown.app.finish_turn(mut r, mut app, mut t)
-        }
-        let .Some(slot) = r.find_slot(ui.app.MAIN) else { assert false }
-        let seen = false
-        if move r.take_slot(slot) is .Some(lease) {
-            defer r.restore_slot(slot, move lease)
-            let w = lease.session.scene
-            seen = w.scroll_of(barkdown.view.scroll_id()) > 1000.0
-        }
-        assert app.active == 1 && seen
+        let r = windowed(mut app)
+        defer r.close()
+        run_turns(mut r, mut app)
+        // Cmd+P, the word, Enter.
+        post(mut r, mut app, ui.engine.EV_KEY, 112, 0, 1)
+        run_turns(mut r, mut app)
+        app.search_files("needle")
+        post(mut r, mut app, ui.engine.EV_KEY, 13, 0)
+        run_turns(mut r, mut app)
+        assert app.active == 1 && seen_at(mut r, barkdown.view.scroll_id()).1 > 1000.0
     }
 }
 test "text selected at the top is moved out from under the box by the window loop" {
     provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
-        let r = ui.app.Runner.open_headless<ui.app.Main, barkdown.view.Msg>()
-        defer r.close()
-        let app = barkdown.state.App.new(barkdown.document.Document.new("needle\n\n${lines(80)}"))
+        let app = showing("needle\n\n${lines(80)}")
         app.files[0].doc.select(0, 6)
-        let t = barkdown.app.Turn {}
-        for k in 0..16u64 {
-            // Cmd+R.
-            if k == 6 { let _ = r.with_window(ui.app.MAIN) { mut sh => { let _ = sh.post_event(ui.engine.EV_KEY, 1, 114, 0) } } }
-            barkdown.app.show_window(mut r, app)
-            let _ = barkdown.app.pump(mut r, mut app, mut t)
-            barkdown.app.finish_turn(mut r, mut app, mut t)
-        }
-        let .Some(slot) = r.find_slot(ui.app.MAIN) else { assert false }
-        let clear = false
-        if move r.take_slot(slot) is .Some(lease) {
-            defer r.restore_slot(slot, move lease)
-            if lease.session.scene.rect_of(barkdown.view.find_box()) is .Some(box) && lease.session.scene.rect_of(barkdown.view.block_id(0)) is .Some(block) { clear = block.y >= box.y + box.h }
-        }
-        assert clear
+        let r = windowed(mut app)
+        defer r.close()
+        run_turns(mut r, mut app)
+        // Cmd+R.
+        post(mut r, mut app, ui.engine.EV_KEY, 114, 0, 1)
+        run_turns(mut r, mut app)
+        let (box, _) = seen_at(mut r, barkdown.view.find_box())
+        assert box.h > 0.0 && seen_at(mut r, barkdown.view.block_id(0)).0.y >= box.y + box.h
     }
 }

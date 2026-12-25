@@ -3,47 +3,29 @@
 namespace barkdown.tests
 
 fn lands(text: str, word: str) -> bool {
-    let d = open_in(barkdown.state.App.new(barkdown.document.Document.new(text)), 800.0, 2400.0)
+    let d = open_in(showing(text), 800.0, 2400.0)
     click_word(mut d, word).starts_with(word)
 }
-test "a click in a hard-wrapped paragraph lands on the word" {
-    assert lands("one two\nthree four\nfive six", "six")
-}
-test "a click in a list lands on the word" {
-    assert lands("- aa\n- bb\n- cc\n- dd\n- ee\n- ff\n- gg\n- hh\n- ii\n- jj\n- kk\n- ll\n- mm", "mm")
-}
-test "a click in a loose list lands on the word" {
-    assert lands("1. aa\n\n2. bb\n\n3. cc\n\n   more\n\n4. dd\n   - nested\n\n5. ee", "ee")
-    assert lands("1. aa\n\n2. bb\n\n3. cc\n\n   more\n\n4. dd\n   - nested\n\n5. ee", "nested")
-}
-test "a click in a table lands on the word" {
-    let t = "| aa | bb |\n|---|---|\n| cc | dd |\n| ee | ff |\n|  | hh |\n| ii | jj |"
-    assert lands(t, "aa")
-    assert lands(t, "dd")
-    assert lands(t, "hh")
-    assert lands(t, "ii")
-}
-test "a click in a nested quote lands on the word" {
-    assert lands("> one\n>\n> two\n>\n> > three\n>\n> - four", "three")
-    assert lands("> one\n>\n> two\n>\n> > three\n>\n> - four", "four")
-}
-test "a click after links, entities and escapes lands on the word" {
-    let t = "see [docs](https://e.com/word) and \\*star\\* &copy; **bold** `code` word"
-    assert lands(t, "word")
-    assert lands(t, "bold")
-}
-test "a click on code inside a list lands on the word" {
-    assert lands("- aa\n\n  ```js\n  xx\n  yy\n  ```\n- bb", "yy")
-    assert lands("- aa\n\n  ```js\n  xx\n  yy\n  ```\n- bb", "bb")
-}
-test "a click in an item's second paragraph lands on the word" {
-    let t = "* loose one\n\n* loose two\n\n  second paragraph in loose two\n\n* loose three"
-    assert lands(t, "second")
-    assert lands(t, "paragraph")
-    assert lands(t, "three")
+test "a click lands on the word in every kind of block" {
+    let loose = "1. aa\n\n2. bb\n\n3. cc\n\n   more\n\n4. dd\n   - nested\n\n5. ee"
+    let table = "| aa | bb |\n|---|---|\n| cc | dd |\n| ee | ff |\n|  | hh |\n| ii | jj |"
+    let quote = "> one\n>\n> two\n>\n> > three\n>\n> - four"
+    let marks = "see [docs](https://e.com/word) and \\*star\\* &copy; **bold** `code` word"
+    let code = "- aa\n\n  ```js\n  xx\n  yy\n  ```\n- bb"
+    let item = "* loose one\n\n* loose two\n\n  second paragraph in loose two\n\n* loose three"
+    for (text, words) in [
+        ("one two\nthree four\nfive six", "six")
+        ("- aa\n- bb\n- cc\n- dd\n- ee\n- ff\n- gg\n- hh\n- ii\n- jj\n- kk\n- ll\n- mm", "mm")
+        (loose, "ee nested")
+        (table, "aa dd hh ii")
+        (quote, "three four")
+        (marks, "word bold")
+        (code, "yy bb")
+        (item, "second paragraph three")
+    ] { for word in words.split(" ") { assert lands(text, word) } }
 }
 test "a click at any zoom lands on the word" {
-    let app = barkdown.state.App.new(barkdown.document.Document.new("- aa\n- bb\n- cc\n- dd\n- ee\n- ff"))
+    let app = showing("- aa\n- bb\n- cc\n- dd\n- ee\n- ff")
     app.look.scale = 2.0
     let d = open_in(move app, 800.0, 2400.0)
     assert click_word(mut d, "ff") == "ff"

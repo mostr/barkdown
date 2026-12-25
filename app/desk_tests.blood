@@ -3,7 +3,10 @@ namespace barkdown.tests
 
 struct Desk { app: barkdown.state.App, w: ui.Scene<barkdown.view.Msg>, sh: ui.FakeShell }
 
-fn open(text: str) -> Desk { open_in(barkdown.state.App.new(barkdown.document.Document.new(text)), 800.0, 600.0) }
+/// An app showing an untitled document.
+fn showing(text: str) -> barkdown.state.App { barkdown.state.App.new(barkdown.document.Document.new(text)) }
+
+fn open(text: str) -> Desk { open_in(showing(text), 800.0, 600.0) }
 
 fn open_in(move app: barkdown.state.App, w: f32, h: f32) -> Desk {
     let d = Desk { app, w: ui.Scene.open<barkdown.view.Msg>(512, w, h), sh: ui.FakeShell {} }
