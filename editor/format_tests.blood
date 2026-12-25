@@ -27,6 +27,8 @@ test "the caret away from any word opens a pair and closes it again" {
     assert bold("a ‸ b") == "a **‸** b"
     assert bold("a **‸** b") == "a ‸ b"
     assert ital("a ‸ b") == "a *‸* b"
+    assert bold("- a\n- ‸") == "- a\n- **‸**" && bold("> ‸") == "> **‸**"
+    assert bold("word ‸") == "word **‸**"
 }
 
 test "bold and italic combine and come apart" {
@@ -89,7 +91,7 @@ test "bold over a soft line break comes off and goes on as one stretch" {
 }
 
 test "source that is not prose takes no marks" {
-    for t in ["<div cla‸ss=\"a\">\nx\n</div>", "---\ntitle: a ‸b\n---", "    code he‸re", "[re‸f]: http://e.com", "- a\n\n  ```\n  co‸de\n  ```"] {
+    for t in ["<div cla‸ss=\"a\">\nx\n</div>", "---\ntitle: a ‸b\n---", "    code he‸re", "[re‸f]: http://e.com", "- a\n\n  ```\n  co‸de\n  ```", "> ```\n> ‸", "‸- a"] {
         assert bold(t) == t
         assert ital(t) == t
     }

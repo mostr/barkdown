@@ -32,9 +32,9 @@ pub fn Editor.toggle_mark(mut e: Editor, bold: bool) -> bool {
     let (lo, hi) = if e.has_selection() { e.span() } else { word_around(e.text, e.sel.caret) }
     if lo == hi { return toggle_empty(mut e, f.mark) }
     let parts: Vec<Part> = []
-    for (from, to) in markable(e.text) {
-        let (a, b) = trimmed(e.text, std.num.max(lo, from), std.num.min(hi, to))
-        if a < b { parts.push(Part { lo: a, hi: b, pairs: barkdown.source.pairs_in(e.text, from, to) }) }
+    for s in barkdown.blocks.prose(e.text) {
+        let (a, b) = trimmed(e.text, std.num.max(lo, s.start), std.num.min(hi, s.end))
+        if a < b { parts.push(Part { lo: a, hi: b, pairs: barkdown.source.pairs_in(e.text, s.start, s.end) }) }
     }
     if parts.is_empty() { return false }
     // The marks come off only when all of the selection has them.
@@ -68,9 +68,13 @@ priv fn toggle_empty(mut e: Editor, mark: str) -> bool {
         e.replace(at - k, at + k, "")
         return true
     }
-    // Anywhere in prose, and on a blank line, but not in code or HTML.
-    let line = e.text[barkdown.source.line_start(e.text, at)..barkdown.source.line_end(e.text, at)]
-    if !line.trim().is_empty() && !markable(e.text).any({ s => at >= s.0 && at <= s.1 }) { return false }
+    // Only in prose, behind the markers of its line. Where nothing is written yet
+    // a letter shows what it would be.
+    let (start, end) = (barkdown.source.line_start(e.text, at), barkdown.source.line_end(e.text, at))
+    let body = barkdown.source.text_start(e.text, start, end)
+    if at < body && !e.text[start..end].trim().is_empty() { return false }
+    let text = if e.text[body..end].trim().is_empty() { "${e.text[0..at]}x${e.text[at..]}" } else { e.text.clone() }
+    if !barkdown.blocks.prose(text).any({ s => at >= s.start && at <= barkdown.source.line_end(text, s.end) }) { return false }
     e.replace(at, at, "${mark}${mark}")
     e.set_caret(at + k, false)
     true
