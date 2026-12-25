@@ -1,43 +1,88 @@
-![Barkdown](assets/icon.png)
+<div align="center">
+
+<img src="assets/icon.png" alt="" width="128">
 
 # Barkdown
 
-A one-pane Markdown editor for macOS, written in Blood. Every block is rendered except the one holding the caret, which shows its source.
+**A one-pane Markdown editor for macOS, written in [Blood](https://blood-lang.org).**
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/light.png">
+  <img src="docs/screenshots/dark.png" alt="A Barkdown window with a list of open files, a heading, a picture and a table" width="840">
+</picture>
+
+</div>
+
+There is no preview beside the text: the text is the preview. The block you are in shows its Markdown, everything else looks finished.
+
+This is an early version. It is tested, but young, so keep a backup of texts you care about.
+
+## What it does
+
+- **Renders while you type:** headings, lists, tasks, quotes, tables, code, links, pictures and emoji (GitHub-flavoured Markdown).
+- **Several files in one window,** with a sidebar. Each keeps its place, selection and undo.
+- **Search** in all open files, find and replace in one.
+- **Reading mode:** only the finished page. Links open with a click, tasks can still be ticked.
+- **Light and dark, mono and serif,** text size and column width.
+- **Careful with your text:** when another program changes the file, you decide whose version stays. Closing and quitting ask before unsaved text goes.
+
+## Install
+
+There is no download yet, so you build it yourself. That needs macOS 15 or newer on Apple Silicon, the Xcode Command Line Tools and [Blood](https://github.com/anomalyco/blood#get-started) 0.0.20.
 
 ```sh
-~/.blood/bin/blood test                 # all tests
-~/.blood/bin/blood build -o Barkdown    # then ./barkdown
-./bundle.sh                             # builds Barkdown.app
+./bundle.sh
 ```
 
-Created in [T3 Code](https://t3.codes).
+This makes `Barkdown.app` in the same folder. Move it to Applications.
 
-## Several files
+For the terminal, build the bare program. It needs the `assets` folder beside it:
 
 ```sh
-./barkdown notes.md ideas.md "trips/plan.md"      # the first one is shown
+blood build --release -o Barkdown
+./Barkdown notes.md ideas.md
 ```
 
-- The prompt comes back at once. When Barkdown is running already, its window takes the files: new ones are added, one that is open is switched to.
-- A sidebar lists the open files once there is more than one. `●` marks unsaved edits, `!` a file that another program changed as well. Files with the same name show the folder that tells them apart. "3 files" in the footer, or Cmd+1, hides and shows the list; its edge can be dragged.
-- Ctrl+Tab and Ctrl+Shift+Tab go through the files in the order they are listed. A click on a name switches, its `×` closes it, and Cmd+W closes the file being shown. Cmd+Shift+W and the red button close the window.
-- Cmd+P finds an open file by its name, or by what it says: type, choose with the arrows, Enter goes there. Cmd+F finds in the file being shown, and Cmd+R replaces there: Enter one match after the other, Cmd+Enter all of them.
-- Cmd+E, or "edit" in the footer, goes to reading mode and back: only the finished page, no Markdown. A plain click opens a link there; Space, the arrows, Home and End move the page; tasks can be ticked. Text is selected with the mouse, and Cmd+C copies it without Markdown.
-- Opening a file that is already open switches to it. Links to Markdown files open beside the file they are in.
-- Each file keeps its own text, selection, place on the page, undo, search and pictures.
-- Edits are saved when you move on to another file or another app. Closing and quitting never save by themselves: with unsaved edits the window asks to save, not to save, or to cancel. Cancelling a quit keeps every file.
+The prompt comes back at once. When Barkdown is running already, its window takes the files.
 
-## Config file
+## Using it
 
-`~/.config/barkdown/config`, or `$XDG_CONFIG_HOME/barkdown/config`. It is read when Barkdown starts. What you change in the window (light, font, width, zoom, reading, the sidebar) is written there, so the next start looks the same; your own lines and comments stay as they are. The window's size and place are not in there: macOS remembers them, and the first start takes half of the screen. One `name = value` a line, `#` starts a comment:
+| | |
+|---|---|
+| Cmd+N, Cmd+O | New file, open files |
+| Cmd+S, Cmd+Shift+S | Save, save as |
+| Cmd+W | Close the file |
+| Ctrl+Tab, Ctrl+Shift+Tab | Next and previous file |
+| Cmd+1 | Show or hide the sidebar |
+| Cmd+P | Search all open files, by name or by what they say |
+| Cmd+F, Cmd+G | Find, next match |
+| Cmd+R | Replace: Enter one match, Cmd+Enter all of them |
+| Cmd+B, Cmd+I | Bold, italic |
+| Cmd+E | Reading mode |
+| Cmd+Shift+L, Cmd+Shift+F | Light or dark, mono or serif |
+| Cmd+=, Cmd+-, Cmd+0 | Text size |
+| Cmd+click | Follow a link while editing |
+
+Good to know:
+
+- In the sidebar `●` marks unsaved edits, `!` a file that another program changed as well.
+- **Edits are saved by themselves when you move on** to another file or another app. `autosave = off` turns that off. Closing and quitting always ask.
+- Three backticks open a code block. Down leaves it.
+- Links to Markdown files open beside the file they are in. Other files are shown in Finder, never run.
+
+## Settings
+
+They are in `~/.config/barkdown/config`, or `$XDG_CONFIG_HOME/barkdown/config`, which is read when Barkdown starts. What you change in the window is written there; your own lines and comments stay as they are. One `name = value` a line, `#` starts a comment:
 
 ```ini
-tabs = on                  # tabs along the top
-sidebar = off
+font = serif
+autosave = off
 next_file = cmd+shift+]
-previous_file = cmd+shift+[
 zoom_reset = none          # no shortcut
 ```
+
+<details>
+<summary>All settings and shortcuts</summary>
 
 | Name | Default | |
 |---|---|---|
@@ -64,30 +109,21 @@ A shortcut is `cmd`, `ctrl`, `opt` and `shift` with a character, `f1` to `f12`, 
 
 Nothing in the file can keep Barkdown from starting: a wrong line is named at the bottom of the window and its setting keeps the default.
 
-## Modules
+</details>
 
-Each folder is one namespace (`barkdown.<folder>`). A module only uses the ones above it.
+## Not there yet
 
-| Module | What it knows |
-|---|---|
-| `source` | Raw Markdown text: lines, line markers, inline pairs, links |
-| `blocks` | The parsed document, through the `md` package. Every run of text knows its place in the source |
-| `paths` | File paths, files on disk, and what link targets mean |
-| `config` | The settings, the commands and their shortcuts, and the config file |
-| `document` | The document: its text, the editor on one block, typing, moving, undo, find, its file |
-| `layout` | Styled words, wrapping, and mapping points back to source |
-| `pictures` | Which picture files are needed, and reading them |
-| `state` | The open files, everything else the window shows, and the work queued for the loop |
-| `view` | Drawing the state, and turning input into messages |
-| `app` | What messages and commands do, scrolling, files and dialogs, closing and quitting, the window loop |
+- Code has no colours, and Mermaid diagrams show as code.
+- Finder does not offer Barkdown for Markdown files. Open them from Barkdown or the terminal.
 
-`blood map --deps` shows the dependencies and must list no cycle between them. Tests sit beside the module they cover and share the helpers in `document/notation_tests.blood` and `app/desk_tests.blood`.
+**Planned:** colours in code, Mermaid diagrams, opening files from Finder.
 
-## Where new things go
+## Contributing
 
-- **A command**: a line in `Command`, one in the table under it for its shortcut (`config/shortcuts.blood`), and what it does in `app/commands.blood`.
-- **A setting**: a field in `Config`, a line in `SETTINGS`, and one each in `set` and `value` (`config/config.blood`). When the window changes the field, it is written to the file by itself.
-- **Something that needs the disk or a dialog**: a case of `Work` (`state/app.blood`), done in `app/work.blood`.
-- **Colours in code**: `layout.source_rows` cuts code into pieces for the rendered block and for the editor alike; a piece's colour is picked in `Pen.render_rows` and `paint_row` (`view`).
-  The parser also knows the language on the fence (`info`); keep it on `Node.Code` then.
-- **A new kind of block**, such as a diagram: a case of `Node` (`blocks/tree.blood`), made in `blocks/parse.blood` and drawn by `Pen.render` (`view/rendered.blood`).
+[CONTRIBUTING.md](CONTRIBUTING.md) explains how to build and test it, how the code is laid out and where new things go.
+
+## Licence
+
+[MIT](LICENSE). The bundled fonts, [IBM Plex Mono](assets/fonts/OFL.txt) and [Literata](assets/fonts/OFL-Literata.txt), have the SIL Open Font License.
+
+Created in [T3 Code](https://t3.codes).

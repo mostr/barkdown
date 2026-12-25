@@ -1,0 +1,69 @@
+# Contributing
+
+Bug reports and small fixes are welcome. For anything bigger, open an issue first, so that no work is wasted.
+
+For a bug, the text you had, what you pressed and what happened instead are the most useful.
+
+## Build and test
+
+You need macOS 15 or newer on Apple Silicon, the Xcode Command Line Tools and [Blood](https://github.com/anomalyco/blood#get-started) 0.0.20. Blood changes a lot between versions.
+
+```sh
+blood check                     # types and ownership
+blood lint                      # should report nothing about Barkdown's own files
+blood test                      # everything, or one folder: blood test document
+blood build -o Barkdown         # with a capital B, the name the Dock shows
+./bundle.sh                     # Barkdown.app
+```
+
+Do not build while tests run: the tests get refused.
+
+To try a change without touching the Barkdown you write with, give it a config of its own. That also makes it a separate instance; without it, your running window takes the files.
+
+```sh
+XDG_CONFIG_HOME=/tmp/barkdown-dev ./Barkdown docs/qa/01-kitchen-sink.md
+```
+
+`docs/qa` has files with every kind of block to look at.
+
+## How it works
+
+A key or click becomes a message (`view/msg.blood`), the message changes the state (`app/update.blood`), and the page is drawn again from the state. A message never touches the disk itself: it queues a `Work`, which the window loop does afterwards (`app/work.blood`). So most of the app can be tested without a window or a disk.
+
+## Modules
+
+Each folder is one namespace (`barkdown.<folder>`). A module only uses the ones above it.
+
+| Module | What it knows |
+|---|---|
+| `source` | Raw Markdown text: lines, line markers, inline pairs, links |
+| `blocks` | The parsed document, through the `md` package. Every run of text knows its place in the source |
+| `paths` | File paths, files on disk, and what link targets mean |
+| `config` | The settings, the commands and their shortcuts, and the config file |
+| `document` | The document: its text, the editor on one block, typing, moving, undo, find, its file |
+| `layout` | Styled words, wrapping, and mapping points back to source |
+| `pictures` | Which picture files are needed, and reading them |
+| `state` | The open files, everything else the window shows, and the work queued for the loop |
+| `view` | Drawing the state, and turning input into messages |
+| `app` | What messages and commands do, scrolling, files and dialogs, closing and quitting, the window loop |
+
+`blood map --deps` shows the dependencies and must list no cycle between them. Tests sit beside the module they cover and share the helpers in `document/notation_tests.blood` and `app/desk_tests.blood`.
+
+## Where new things go
+
+- **A command**: a line in `Command`, one in the table under it for its shortcut (`config/shortcuts.blood`), and what it does in `app/commands.blood`.
+- **A setting**: a field in `Config`, a line in `SETTINGS`, and one each in `set` and `value` (`config/config.blood`). When the window changes the field, it is written to the file by itself.
+- **Something that needs the disk or a dialog**: a case of `Work` (`state/app.blood`), done in `app/work.blood`.
+- **Colours in code**: `layout.source_rows` cuts code into pieces for the rendered block and for the editor alike; a piece's colour is picked in `Pen.render_rows` and `paint_row` (`view`).
+  The parser also knows the language on the fence (`info`); keep it on `Node.Code` then.
+- **A new kind of block**, such as a diagram: a case of `Node` (`blocks/tree.blood`), made in `blocks/parse.blood` and drawn by `Pen.render` (`view/rendered.blood`).
+
+## Before you send a change
+
+- A bug fix comes with a test that fails without it. Tests press keys and click in a page without a window (`app/desk_tests.blood`), or write edited text as `on‸e`, with `«…»` for a selection (`document/notation_tests.blood`).
+- Nothing the user wrote may get lost: look at undo, at files that other programs change, and at line ends.
+- The config file belongs to the user. Only values change in it.
+- Names of test helpers are shared by all test files, so a second one of the same name is refused.
+- Keep it simple. An `enum` and a `match` do more here than an abstraction for later.
+
+By contributing you agree that your work is under the [MIT licence](LICENSE).
