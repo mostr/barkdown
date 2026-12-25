@@ -75,6 +75,8 @@ priv fn open_handed(mut app: barkdown.state.App) -> bool needs { Mac, std.sys.Fs
     true
 }
 
+priv const NOTHING: (u64, u64, str) = (std.u64.MAX, 0, "")
+
 /// What the loop remembers between turns.
 struct Turn {
     /// The page has been laid out since the last message.
@@ -84,10 +86,9 @@ struct Turn {
     /// The window has the keyboard.
     focused: bool = false
     looked_at: u64 = 0
-    /// The file the pictures were last gathered for.
-    pictured: u64 = std.u64.MAX
-    pictured_path: Option<str> = .None
-    pictured_version: u64 = 0
+    /// What the pictures were last gathered for: a file, its text and its place.
+    pictured: (u64, u64, str) = NOTHING
+    /// Those still to load, the next one last.
     wanted: Vec<str> = []
 }
 
@@ -152,8 +153,8 @@ fn show_window(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, app: barkdo
 /// Registers the bundled faces. False while there is no window yet.
 priv fn load_fonts(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.state.App) -> bool needs { ui.WindowHost } {
     r.with_window(ui.app.MAIN) { mut sh =>
-        app.has_literata = barkdown.view.register_serif(mut sh)
-        app.has_plex = barkdown.view.register_faces(mut sh)
+        app.has_literata = barkdown.view.register_literata(mut sh)
+        app.has_plex = barkdown.view.register_plex(mut sh)
         app.check_font()
     }
 }
@@ -261,27 +262,24 @@ priv fn use_clipboard(host: u64, mut app: barkdown.state.App, job: barkdown.stat
 /// Brings the window's pictures in line with the file being shown, loading one
 /// per turn so that a page full of them stays usable. True when something changed.
 priv fn load_pictures(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.state.App, mut t: Turn, look: bool) -> bool needs { ui.WindowHost, std.sys.Fs } {
-    let changed = false
     let ix = app.active
-    if look || t.pictured != app.files[ix].id || t.pictured_path != app.files[ix].doc.file.path || t.pictured_version != app.files[ix].doc.version {
-        let free = app.files[ix].drop_stale_pictures()
-        changed = !free.is_empty()
-        app.free_pictures.append_copy(free)
-        t.pictured = app.files[ix].id
-        t.pictured_path = app.files[ix].doc.file.path.clone()
-        t.pictured_version = app.files[ix].doc.version
+    let now = (app.files[ix].id, app.files[ix].doc.version, app.files[ix].doc.file.path.clone() ?? "")
+    if look || t.pictured != now {
+        app.drop_stale_pictures(ix)
+        t.pictured = move now
         t.wanted = barkdown.pictures.missing(app.files[ix].pictures, app.files[ix].doc.blocks, app.files[ix].doc.file.path)
         app.make_room_for_pictures(t.wanted.len())
         // Taken from the end: the top of the document comes first.
         t.wanted.reverse()
     }
-    if !app.free_pictures.is_empty() {
+    let changed = !app.free_pictures.is_empty()
+    if changed {
         let free = std.mem.take(mut app.free_pictures)
         let _ = r.with_window(ui.app.MAIN) { mut sh => for id in free { sh.release_image(id) } }
     }
     let path = t.wanted.pop() ?? ""
     if path.is_empty() { return changed }
-    let p = barkdown.pictures.Picture { path: path.clone(), stamp: barkdown.pictures.last_changed(path) }
+    let p = barkdown.pictures.Picture { path: path.clone(), stamp: barkdown.paths.stamp(path) }
     if barkdown.pictures.read(path) is .Some(decoded) {
         p.w = decoded.w
         p.h = decoded.h

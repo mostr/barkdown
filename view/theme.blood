@@ -2,125 +2,81 @@
 /// for the text if the user likes a serif, one ink, one faint, one hairline per mode, nothing else.
 namespace barkdown.view
 
-// User font face slots (16 and up) for the bundled IBM Plex Mono.
-priv const FACE_BODY: u8 = 16
-priv const FACE_BODY_BOLD: u8 = 17
-
-priv const FACE_BODY_ITALIC: u8 = 18
-priv const FACE_BODY_BOLD_ITALIC: u8 = 19
-
-/// Four slots: regular, italic, bold, bold italic. Semibold is bold enough.
-priv const FACE_SERIF: u8 = 20
-priv const LITERATA_FILES: [str; 4] = [
-    "assets/fonts/Literata-Regular.ttf"
-    "assets/fonts/Literata-Italic.ttf"
-    "assets/fonts/Literata-SemiBold.ttf"
-    "assets/fonts/Literata-SemiBoldItalic.ttf"
-]
+// The bundled fonts: regular, italic, bold and bold italic, in four slots each.
+// The first 16 slots are the system's. Semibold is bold enough for Literata.
+priv const PLEX: u8 = 16
+priv const PLEX_FILES: [str; 4] = ["IBMPlexMono-Regular", "IBMPlexMono-Italic", "IBMPlexMono-Bold", "IBMPlexMono-BoldItalic"]
+priv const LITERATA: u8 = 20
+priv const LITERATA_FILES: [str; 4] = ["Literata-Regular", "Literata-Italic", "Literata-SemiBold", "Literata-SemiBoldItalic"]
+/// Literata's letters are smaller than Plex Mono's, so it gets more.
 priv const SERIF_SIZE: f32 = 17.0 / 15.0
 
-/// The bundled font files, tried relative to the working directory.
-priv const PLEX_FILES: [str; 4] = [
-    "assets/fonts/IBMPlexMono-Regular.ttf"
-    "assets/fonts/IBMPlexMono-Italic.ttf"
-    "assets/fonts/IBMPlexMono-Bold.ttf"
-    "assets/fonts/IBMPlexMono-BoldItalic.ttf"
-]
-
 // Palette. `light` picks the mode; both are paper-and-ink neutral.
-priv fn bg(light: bool) -> ui.Color {
-    if light { ui.Color.srgb(250, 250, 248, 1.0) } else { ui.Color.srgb(24, 24, 26, 1.0) }
-}
+priv fn shade(rgb: u32, alpha: f32 = 1.0) -> ui.Color { ui.Color.srgb((rgb / 65536).to_u8(), (rgb / 256 % 256).to_u8(), (rgb % 256).to_u8(), alpha) }
+
+priv fn bg(light: bool) -> ui.Color { if light { shade(0xFAFAF8) } else { shade(0x18181A) } }
 
 /// Text.
-priv fn paper(light: bool) -> ui.Color {
-    if light { ui.Color.srgb(58, 60, 64, 1.0) } else { ui.Color.srgb(200, 200, 197, 1.0) }
-}
+priv fn paper(light: bool) -> ui.Color { if light { shade(0x3A3C40) } else { shade(0xC8C8C5) } }
 
 /// Headings and bold words: darker than the text, so weight is not all they have.
-priv fn strong(light: bool) -> ui.Color {
-    if light { ui.Color.srgb(22, 22, 24, 1.0) } else { ui.Color.srgb(240, 240, 237, 1.0) }
-}
+priv fn strong(light: bool) -> ui.Color { if light { shade(0x161618) } else { shade(0xF0F0ED) } }
 
-priv fn muted(light: bool) -> ui.Color {
-    if light { ui.Color.srgb(130, 130, 127, 1.0) } else { ui.Color.srgb(124, 124, 122, 1.0) }
-}
+priv fn muted(light: bool) -> ui.Color { if light { shade(0x82827F) } else { shade(0x7C7C7A) } }
 
-priv fn faint(light: bool) -> ui.Color {
-    if light { ui.Color.srgb(170, 170, 166, 1.0) } else { ui.Color.srgb(88, 88, 86, 1.0) }
-}
+priv fn faint(light: bool) -> ui.Color { if light { shade(0xAAAAA6) } else { shade(0x585856) } }
 
-priv fn link(light: bool) -> ui.Color {
-    if light { ui.Color.srgb(62, 99, 155, 1.0) } else { ui.Color.srgb(120, 152, 200, 1.0) }
-}
+priv fn link(light: bool) -> ui.Color { if light { shade(0x3E639B) } else { shade(0x7898C8) } }
 
 /// Laid over text selected while reading.
-priv fn select_tint(light: bool) -> ui.Color {
-    if light { ui.Color.srgb(70, 90, 130, 0.16) } else { ui.Color.srgb(170, 190, 230, 0.09) }
-}
+priv fn select_tint(light: bool) -> ui.Color { if light { shade(0x465A82, 0.16) } else { shade(0xAABEE6, 0.09) } }
 
 /// Laid over what was found while reading.
-priv fn mark_tint(light: bool) -> ui.Color {
-    if light { ui.Color.srgb(255, 200, 0, 0.18) } else { ui.Color.srgb(255, 200, 60, 0.07) }
-}
+priv fn mark_tint(light: bool) -> ui.Color { if light { shade(0xFFC800, 0.18) } else { shade(0xFFC83C, 0.07) } }
 
 /// Its outline, which does the pointing out: the words stay easy to read.
-priv fn mark_edge(light: bool) -> ui.Color {
-    if light { ui.Color.srgb(214, 158, 20, 1.0) } else { ui.Color.srgb(196, 152, 58, 1.0) }
-}
+priv fn mark_edge(light: bool) -> ui.Color { if light { shade(0xD69E14) } else { shade(0xC4983A) } }
 
 /// The line under a link, fainter than its words.
-priv fn link_line(light: bool) -> ui.Color {
-    if light { ui.Color.srgb(178, 194, 218, 1.0) } else { ui.Color.srgb(62, 76, 98, 1.0) }
-}
+priv fn link_line(light: bool) -> ui.Color { if light { shade(0xB2C2DA) } else { shade(0x3E4C62) } }
 
 /// Text in quotes: a step back from the rest, still easy to read.
-priv fn quoted(light: bool) -> ui.Color {
-    if light { ui.Color.srgb(92, 92, 92, 1.0) } else { ui.Color.srgb(166, 166, 163, 1.0) }
-}
+priv fn quoted(light: bool) -> ui.Color { if light { shade(0x5C5C5C) } else { shade(0xA6A6A3) } }
 
-priv fn quote_bar(light: bool) -> ui.Color {
-    if light { ui.Color.srgb(204, 204, 198, 1.0) } else { ui.Color.srgb(74, 74, 78, 1.0) }
-}
+priv fn quote_bar(light: bool) -> ui.Color { if light { shade(0xCCCCC6) } else { shade(0x4A4A4E) } }
 
-priv fn sel(light: bool) -> ui.Color {
-    if light { ui.Color.srgb(222, 222, 216, 1.0) } else { ui.Color.srgb(54, 54, 58, 1.0) }
-}
+priv fn sel(light: bool) -> ui.Color { if light { shade(0xDEDED8) } else { shade(0x36363A) } }
 
-priv fn code_bg(light: bool) -> ui.Color {
-    if light { ui.Color.srgb(241, 241, 237, 1.0) } else { ui.Color.srgb(33, 33, 36, 1.0) }
-}
+priv fn code_bg(light: bool) -> ui.Color { if light { shade(0xF1F1ED) } else { shade(0x212124) } }
 
-priv fn hairline(light: bool) -> ui.Color {
-    if light { ui.Color.srgb(228, 228, 223, 1.0) } else { ui.Color.srgb(44, 44, 47, 1.0) }
-}
+priv fn hairline(light: bool) -> ui.Color { if light { shade(0xE4E4DF) } else { shade(0x2C2C2F) } }
 
 // Sizes of the window's own text, in points.
 priv const STATUS_PT: f32 = 13.0
 priv const TITLE_PT: f32 = 12.5
 
-/// Registers the bundled faces with a window; false when they are not there.
-pub fn register_faces(mut sh: ui.Window) -> bool needs { ui.WindowHost } {
-    if !sh.font(FACE_BODY, PLEX_FILES[0], 0) { return false }
-    let _ = sh.font(FACE_BODY_ITALIC, PLEX_FILES[1], 0)
-    let _ = sh.font(FACE_BODY_BOLD, PLEX_FILES[2], 0)
-    let _ = sh.font(FACE_BODY_BOLD_ITALIC, PLEX_FILES[3], 0)
+/// Registers the bundled fonts with a window; each answers whether it is all
+/// there.
+pub fn register_plex(mut sh: ui.Window) -> bool needs { ui.WindowHost } { register(mut sh, PLEX, PLEX_FILES) }
+pub fn register_literata(mut sh: ui.Window) -> bool needs { ui.WindowHost } { register(mut sh, LITERATA, LITERATA_FILES) }
+
+priv fn register(mut sh: ui.Window, first: u8, files: [str; 4]) -> bool needs { ui.WindowHost } {
+    for i in 0..files.len() { if !sh.font(first + i.to_u8(), "assets/fonts/${files[i]}.ttf", 0) { return false } }
     true
 }
 
-/// Registers the serif faces; false when they are not all there.
-pub fn register_serif(mut sh: ui.Window) -> bool needs { ui.WindowHost } {
-    for i in 0..LITERATA_FILES.len() { if !sh.font(FACE_SERIF + i.to_u8(), LITERATA_FILES[i], 0) { return false } }
-    true
-}
-
-/// The font of text in one inline style, code and markers always being mono. `size` is what
-/// mono would have: Literata's letters are smaller, so it gets more.
+/// The font of text in one inline style; code and markers are always mono.
+/// `size` is what mono has.
 priv fn font_for(style: barkdown.blocks.RunStyle, look: barkdown.state.Look, size: f32) -> ui.Font {
-    if !look.serif || style.is_mono() { return mono_font(style, look, size) }
-    let cut: u8 = if style.bold && style.italic { 3 } else if style.bold { 2 } else if style.italic { 1 } else { 0 }
-    ui.Font.sized(size * SERIF_SIZE, FACE_SERIF + cut)
+    if look.serif && !style.is_mono() { ui.Font.sized(size * SERIF_SIZE, LITERATA + cut_of(style)) } else { mono_font(style, look, size) }
 }
+
+priv fn mono_font(style: barkdown.blocks.RunStyle, look: barkdown.state.Look, size: f32) -> ui.Font {
+    ui.Font.sized(size, if look.plex { PLEX + cut_of(style) } else { ui.FACE_MONO })
+}
+
+/// Which of a font's four files a style is set in.
+priv fn cut_of(style: barkdown.blocks.RunStyle) -> u8 { (if style.bold { 2 } else { 0 }) + (if style.italic { 1 } else { 0 }) }
 
 /// What a line of the text's font needs of the size: Literata has long tails.
 priv fn tight(look: barkdown.state.Look) -> f32 { if look.serif { 1.485 * SERIF_SIZE } else { barkdown.layout.TIGHT } }
@@ -128,15 +84,6 @@ priv fn tight(look: barkdown.state.Look) -> f32 { if look.serif { 1.485 * SERIF_
 /// How much lower than mono the serif's baseline is in a line, both being
 /// centred. Mono parts, bullets and lines go down by it to stand level.
 priv fn sink(look: barkdown.state.Look, size: f32) -> f32 { if look.serif { size * 0.1175 } else { 0.0 } }
-
-priv fn mono_font(style: barkdown.blocks.RunStyle, look: barkdown.state.Look, size: f32) -> ui.Font {
-    let face = if !look.plex { ui.FACE_MONO }
-        else if style.bold && style.italic { FACE_BODY_BOLD_ITALIC }
-        else if style.bold { FACE_BODY_BOLD }
-        else if style.italic { FACE_BODY_ITALIC }
-        else { FACE_BODY }
-    ui.Font.sized(size, face)
-}
 
 /// The font of code, the title strip and the bars.
 priv fn bar_font(look: barkdown.state.Look, size: f32) -> ui.Font { mono_font(barkdown.blocks.RunStyle {}, look, size) }

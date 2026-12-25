@@ -89,7 +89,7 @@ pub fn App.step(mut app: App, forward: bool) {
 /// last one a blank page does.
 pub fn App.remove(mut app: App, ix: u64) {
     let .Some(gone) = app.files.try_remove(ix) else { return }
-    for p in gone.pictures { if !p.id.is_none() { app.free_pictures.push(p.id) } }
+    for p in gone.pictures { app.free_picture(p) }
     if app.files.is_empty() {
         app.files.push(OpenFile { id: app.next_id, doc: barkdown.document.Document.new("") })
         app.next_id += 1
@@ -136,11 +136,16 @@ pub fn App.folder_hint(app: App, ix: u64) -> str {
     if others.is_empty() { "" } else { barkdown.paths.unlike(barkdown.paths.short_folder(path, app.home), others) }
 }
 
-/// Forgets the pictures that the file no longer shows or that changed on disk.
-/// Returns the window's ids to free.
-pub fn OpenFile.drop_stale_pictures(mut f: OpenFile) -> Vec<ui.ImageId> needs { std.sys.Fs } {
-    barkdown.pictures.drop_stale(mut f.pictures, f.doc.blocks, f.doc.file.path)
+/// Forgets the pictures that the file at `ix` no longer shows or that changed on
+/// disk.
+pub fn App.drop_stale_pictures(mut app: App, ix: u64) needs { std.sys.Fs } {
+    let shown = barkdown.pictures.shown(app.files[ix].doc.blocks, app.files[ix].doc.file.path)
+    for p in move std.mem.take(mut app.files[ix].pictures) {
+        if shown.contains(p.path) && barkdown.paths.stamp(p.path) == p.stamp { app.files[ix].pictures.push(move p) } else { app.free_picture(p) }
+    }
 }
+
+priv fn App.free_picture(mut app: App, p: barkdown.pictures.Picture) { if !p.id.is_none() { app.free_pictures.push(p.id) } }
 
 /// Whether the window can hold `more` pictures next to those of every open file.
 /// If not, the files in the background give theirs up; they load again when the
@@ -151,6 +156,6 @@ pub fn App.make_room_for_pictures(mut app: App, more: u64) {
     if held + more <= barkdown.pictures.MAX_PICTURES { return }
     for i in 0..app.files.len() {
         if i == app.active { continue }
-        for p in move std.mem.take(mut app.files[i].pictures) { if !p.id.is_none() { app.free_pictures.push(p.id) } }
+        for p in move std.mem.take(mut app.files[i].pictures) { app.free_picture(p) }
     }
 }

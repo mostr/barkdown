@@ -25,6 +25,15 @@ pub fn editor_id(e: barkdown.document.Editor) -> ui.Id { if e.is_gap() { column_
 /// The caret's line inside the node `around` the editor.
 pub fn caret_id(around: ui.Id) -> ui.Id { around.child("ed").child("caret").child("at") }
 
+/// What should have the keyboard; none without a caret.
+pub fn focus_target(app: barkdown.state.App) -> ui.Id {
+    let f = app.file()
+    if app.switcher is .Some(_) { return switcher_field() }
+    if f.in_find && f.find is .Some(find) { return find_field(find) }
+    if app.reading { return column_id() }
+    if f.doc.focus() is .Some(block) { block_id(block) } else { ui.Id.none() }
+}
+
 pub fn draw(app: barkdown.state.App, mut v: ui.View<Msg>) {
     bind_keys(app, mut v)
     let window_w = v.vp().w

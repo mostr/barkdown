@@ -8,8 +8,8 @@ pub struct Picture {
     pub id: ui.ImageId = ui.ImageId.none()
     pub w: u32 = 0
     pub h: u32 = 0
-    /// When the file was last changed, -1 for a missing one.
-    pub stamp: i64 = -1
+    /// The state of the file it was read from.
+    pub stamp: Option<barkdown.paths.Stamp> = .None
 }
 
 /// The window has 256 picture slots.
@@ -36,27 +36,8 @@ pub fn missing(loaded: Vec<Picture>, blocks: Vec<barkdown.blocks.Block>, doc_pat
     out
 }
 
-/// Forgets pictures that left the text and ones whose file changed (those load
-/// again). Returns the window's ids to free.
-pub fn drop_stale(mut loaded: Vec<Picture>, blocks: Vec<barkdown.blocks.Block>, doc_path: Option<str>) -> Vec<ui.ImageId> needs { std.sys.Fs } {
-    let free: Vec<ui.ImageId> = []
-    if loaded.is_empty() { return free }
-    let paths = shown(blocks, doc_path)
-    let kept: Vec<Picture> = []
-    for p in move std.mem.take(mut loaded) {
-        if paths.contains(p.path) && last_changed(p.path) == p.stamp { kept.push(move p) } else if !p.id.is_none() { free.push(p.id) }
-    }
-    loaded = move kept
-    free
-}
-
-/// When the file at `path` was last changed, -1 without one.
-pub fn last_changed(path: str) -> i64 needs { std.sys.Fs } {
-    try { std.sys.Fs.stat(std.sys.Fs.resolve(path)?)?.modified.ns } catch { std.sys.IoError { .. } => -1 }
-}
-
 /// Every picture file the document shows, once each.
-priv fn shown(blocks: Vec<barkdown.blocks.Block>, doc_path: Option<str>) -> Vec<str> {
+pub fn shown(blocks: Vec<barkdown.blocks.Block>, doc_path: Option<str>) -> Vec<str> {
     let out: Vec<str> = []
     for target in barkdown.blocks.picture_targets(blocks) {
         if barkdown.paths.file_target(doc_path, target) is .Some(path) && !out.contains(path) { out.push(path) }
