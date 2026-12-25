@@ -60,4 +60,4 @@ priv fn under_heading(level: u64) -> f32 {
 }
 
 /// Blocks with lines or a box of their own.
-priv fn is_set_apart(node: barkdown.blocks.Node) -> bool { node is .Code { .. } | .Table { .. } }
+priv fn is_set_apart(node: barkdown.blocks.Node) -> bool { node.is_code() || node is .Table { .. } }

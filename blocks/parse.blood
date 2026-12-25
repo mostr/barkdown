@@ -161,7 +161,11 @@ priv fn blocks_from_batch(source: Source, mut inlines: md.Inlines) -> Vec<Block>
             .Heading { level, text: span } => b.add(.Heading { level, runs: inline_runs(mut inlines, source, span) }, start, end)
             .Para { text: span, .. } => b.add(.Para { runs: inline_runs(mut inlines, source, span) }, start, end)
             .Rule => b.add(.Rule, start, end)
-            .Code { text: span, .. } => b.add(.Code { text: std.text.from_utf8_slice(span.slice(text)) ?? "", lines: source.lines(span) }, start, end)
+            .Code { text: span, info } => {
+                let body = std.text.from_utf8_slice(span.slice(text)) ?? ""
+                let is_diagram = is_mermaid(std.text.from_utf8_slice(info.slice(text)) ?? "")
+                b.add(if is_diagram { .Diagram { text: body, lines: source.lines(span) } } else { .Code { text: body, lines: source.lines(span) } }, start, end)
+            }
             .Raw { text: span } => b.add(.Raw { text: std.text.from_utf8_slice(span.slice(text)) ?? "", lines: source.lines(span) }, start, end)
             .Table { text: span, layout } => b.add(table_node(mut inlines, source, span, layout), start, end)
         }
@@ -170,3 +174,6 @@ priv fn blocks_from_batch(source: Source, mut inlines: md.Inlines) -> Vec<Block>
     b.finish_all(b.open.len(), last_end)
     b.blocks
 }
+
+/// Whether what follows the fence names mermaid; more words may come after it.
+priv fn is_mermaid(info: str) -> bool { std.text.lower(info.trim().split(" ")[0]) == "mermaid" }

@@ -104,6 +104,12 @@ priv fn on_edit(mut f: barkdown.state.OpenFile, move msg: barkdown.view.EditMsg,
             // It also starts a possible drag-selection.
             f.dragging = true
         }
+        .Open { block, at } => {
+            let _ = f.doc.enter(block, at - f.doc.source_start(block))
+            f.dragging = false
+            f.scroll.to_caret = true
+            focus_doc(mut f, mut cmds)
+        }
         .FocusEnd => {
             f.doc.enter_end()
             f.dragging = false

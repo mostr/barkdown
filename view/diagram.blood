@@ -1,0 +1,207 @@
+/// Mermaid diagrams. The `mermaid` package reads them and says where everything
+/// goes; here that gets the page's own font and inks.
+namespace barkdown.view
+
+/// The text in a diagram at the normal text size, a little smaller than code.
+priv const DIAGRAM_PT: f32 = 13.0
+
+/// Measures labels without a window, as every letter of the mono font is as wide.
+@derive(Copy)
+priv struct MonoMeasure {}
+
+impl mermaid.TextMeasure for MonoMeasure {
+    fn measure_line(_m: Self, text: str, font: mermaid.FontSpec) -> mermaid.TextBox {
+        let box = mermaid.HeadlessMeasure {}.measure_line(text, font)
+        box.w += wide_letters(text).to_f32() * 0.5 * font.size_pt
+        box
+    }
+    fn measure_wrap(_m: Self, text: str, font: mermaid.FontSpec, max_w: f32) -> mermaid.TextBox { mermaid.HeadlessMeasure {}.measure_wrap(text, font, max_w) }
+}
+
+/// Counts the Chinese, Japanese and Korean characters and the emoji, which come
+/// from other fonts and are wider. Their first byte tells.
+priv fn wide_letters(text: str) -> u64 {
+    let n: u64 = 0
+    for i in 0..text.len() { if text.byte(i) >= 0xE3 { n += 1 } }
+    n
+}
+
+priv fn rgba(c: ui.Color) -> color.Rgba { color.Rgba { r: c.r, g: c.g, b: c.b, a: c.a } }
+
+/// The page's look in the package's words, for a column `width` wide.
+priv fn diagram_style(light: bool, width: f32) -> mermaid.Style {
+    mermaid.Style {
+        text: rgba(paper(light))
+        muted: rgba(muted(light))
+        surface: rgba(bg(light))
+        surface_border: rgba(hairline(light))
+        node_fill: rgba(code_bg(light))
+        node_border: rgba(quote_bar(light))
+        line: rgba(muted(light))
+        cluster_fill: rgba(ui.Color { a: 0.5, ..code_bg(light) })
+        cluster_border: rgba(quote_bar(light))
+        label_bg: rgba(bg(light))
+        font_pt: DIAGRAM_PT
+        edge_font_pt: DIAGRAM_PT - 1.0
+        title_font_pt: DIAGRAM_PT + 1.0
+        max_width: width
+        padding: 4.0
+        stroke_width: 1.2
+        // Room for an arrow on both sides of its label.
+        rank_spacing: 56.0
+    }
+}
+
+priv fn diagram_scene(text: str, style: mermaid.Style) -> mermaid.Scene fails { mermaid.Error } {
+    let scene = mermaid.layout_with(mermaid.parse(text)?, style, MonoMeasure {})?
+    for n in scene.nodes { keep_readable(mut scene.labels, n.rect, n.style) }
+    for s in scene.subgraphs { keep_readable(mut scene.labels, s.title_rect, s.style) }
+    // Lifelines are to stay behind the messages, as the frames do.
+    if scene.kind is .Sequence { for s in mut scene.strokes { if s.layer == 0 { s.color = style.cluster_border } } }
+    scene
+}
+
+/// Boxes may bring a colour of their own, chosen for a light page or a dark one.
+/// Unless the ink is given as well, the labels in `box` get one that shows on it.
+priv fn keep_readable(mut labels: Vec<mermaid.Label>, box: mermaid.Rect, style: mermaid.NodeStyle) {
+    if !(style.text_color is .None) { return }
+    let .Some(fill) = style.fill else { return }
+    // Nearly see-through: the page decides.
+    if fill.a < 0.5 { return }
+    // Linear: this is about the middle to the eye.
+    let is_light = 0.2126 * fill.r + 0.7152 * fill.g + 0.0722 * fill.b > 0.2
+    for l in mut labels {
+        if !l.is_edge_label && box.contains_rect(mermaid.Rect.new(l.x, l.y, l.w, l.h), 1.0) { l.color = rgba(strong(is_light)) }
+    }
+}
+
+/// Why there is no drawing, in a few words; "" when there is nothing to tell.
+priv fn reason(e: mermaid.Error) -> str {
+    match e {
+        .Empty => ""
+        .UnsupportedDiagram { header, .. } => "No drawing for \"${header}\" yet"
+        .Syntax { line, message, .. } => "Line ${line}: ${message}"
+        .LimitExceeded { .. } => "Too big to draw"
+    }
+}
+
+/// A diagram in the middle of the column, shrunk to fit. One that cannot be
+/// drawn shows its source and says why.
+///
+/// It is laid out anew for each draw: that takes microseconds, a millisecond
+/// for a hundred boxes and more.
+fn Pen.render_diagram(mut p: Pen, text: str, lines: Vec<u64>, at: Spot, mut v: ui.View<Msg>) -> f32 {
+    let look = p.app.look()
+    let scene = diagram_scene(text, diagram_style(look.light, at.width / look.scale)) catch { e => return p.render_code(text, lines, reason(e), at, mut v) }
+    // Only begun, so far.
+    if scene.labels.is_empty() && scene.strokes.is_empty() { return p.render_code(text, lines, "", at, mut v) }
+    let zoom = std.num.min(look.scale, at.width / scene.width)
+    let size = ui.Size { w: scene.width * zoom, h: scene.height * zoom }
+    let inset = (at.width - size.w) / 2.0
+    v.col("diagram", ui.Box { w: .Fixed(at.width), h: .Fixed(size.h), pad: top_left(inset, 0.0) }) { mut v =>
+        v.stack("scene", ui.Box { w: .Fixed(size.w), h: .Fixed(size.h) }) { mut v =>
+            paint_fills(scene, zoom, mut v)
+            paint_strokes(scene, zoom, size, mut v)
+            v.stack("labels", ui.Box { w: .Fixed(size.w), h: .Fixed(size.h) }) { mut v =>
+                if scene.kind is .Sequence { clear_behind_labels(scene.labels, zoom, look, mut v) }
+                paint_labels(scene.labels, zoom, look, mut v)
+            }
+        }
+    }
+    let body = text.trim_end()
+    let from = lines.get(0) ?? p.app.file().doc.source_start(p.block)
+    let rows = std.text.split(body, "\n")
+    let to = (lines.get(rows.len() - 1) ?? from) + rows[rows.len() - 1].len()
+    p.rows.push(barkdown.layout.RenderedRow { x: at.x, y: at.y, w: at.width, h: size.h, inset, at: from, pieces: [barkdown.layout.Piece { text: body.clone(), src: md.Span { start: from, end: to }, w: size.w, whole: true }] })
+    size.h
+}
+
+priv fn ink_of(c: color.Rgba) -> ui.Color { ui.Color { r: c.r, g: c.g, b: c.b, a: c.a } }
+
+priv fn layer_of(f: mermaid.Fill) -> u8 { match f { .Rect { layer, .. } | .Tris { layer, .. } => layer } }
+
+priv fn paint_fills(scene: mermaid.Scene, zoom: f32, mut v: ui.View<Msg>) {
+    let fills = scene.fills.clone()
+    fills.sort_by_key({ f => layer_of(f) })
+    let tris: Vec<ui.engine.TriInst> = []
+    for f in fills {
+        match f {
+            .Rect { x, y, w, h, radius, corners, color, .. } => {
+                let round = match corners { .Sharp => 0.0, .Rounded => radius, .Capsule | .Circle => std.num.min(w, h) / 2.0 }
+                let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x * zoom, y * zoom, w * zoom, h * zoom), fill: ink_of(color), radius: round * zoom })
+            }
+            .Tris { from, len, color, .. } => {
+                for i in from.to_u64()..(from + len).to_u64() {
+                    let t = scene.tris[i]
+                    tris.push(ui.engine.tri_solid(t.a.x * zoom, t.a.y * zoom, t.b.x * zoom, t.b.y * zoom, t.c.x * zoom, t.c.y * zoom, ink_of(color), 1.0, ui.engine.NO_CLIP, t.sharp_bits))
+                }
+            }
+        }
+    }
+    v.tris(tris)
+}
+
+priv fn paint_strokes(scene: mermaid.Scene, zoom: f32, size: ui.Size, mut v: ui.View<Msg>) {
+    let all = scene.strokes.clone()
+    all.sort_by_key({ s => s.layer })
+    // One canvas takes only so many.
+    let most = ui.canvas.CTX_STROKES
+    for n in 0..(all.len() + most - 1) / most {
+        v.stack_ix(n, ui.Box { w: .Fixed(size.w), h: .Fixed(size.h) }) { mut v =>
+            v.canvas_static("lines", size) { mut ctx => for i in n * most..std.num.min((n + 1) * most, all.len()) { paint_stroke(all[i], zoom, mut ctx) } }
+        }
+    }
+}
+
+priv fn paint_stroke(s: mermaid.Stroke, zoom: f32, mut ctx: ui.canvas.Ctx) {
+    let (a, b) = (ui.canvas.Pt.new(s.p0.x * zoom, s.p0.y * zoom), ui.canvas.Pt.new(s.p1.x * zoom, s.p1.y * zoom))
+    let style = ui.canvas.StrokeStyle { width: s.width * zoom, ink: ink_of(s.color), caps: if s.round_cap { ui.CAP_ROUND } else { 0 } }
+    if s.dash_period > 0.0 { style = ui.canvas.StrokeStyle { dash_period: s.dash_period * zoom, dash_duty: s.dash_duty, caps: ui.CAP_DASH, ..style } }
+    match s.kind {
+        .Line => ctx.line(a, b, style)
+        .QuadBezier => ctx.quad_bezier(a, ui.canvas.Pt.new(s.ctrl.x * zoom, s.ctrl.y * zoom), b, style)
+        // Here the points stand for the angles and the radius.
+        .Arc => ctx.arc(a, s.p1.x * zoom, s.ctrl.x, s.ctrl.y, style)
+    }
+}
+
+/// How much of the `spare` room of a label is before its text.
+priv fn indent_of(l: mermaid.Label, spare: f32) -> f32 { match l.align { .Left => 0.0, .Center => spare / 2.0, .Right => spare } }
+
+/// The lifelines pass under messages and the conditions of a frame. Names and
+/// notes have a box of their own.
+priv fn clear_behind_labels(labels: Vec<mermaid.Label>, zoom: f32, look: barkdown.state.Look, mut v: ui.View<Msg>) {
+    for l in labels {
+        if !l.is_edge_label && l.color != rgba(muted(look.light)) { continue }
+        let w = mermaid.TextMeasure.measure_line(MonoMeasure {}, l.text, l.font).w
+        let x = l.x + indent_of(l, l.w - w)
+        fill(ui.Rect.new((x - 3.0) * zoom, l.y * zoom, (w + 6.0) * zoom, l.h * zoom), bg(look.light), mut v)
+    }
+}
+
+priv fn paint_labels(labels: Vec<mermaid.Label>, zoom: f32, look: barkdown.state.Look, mut v: ui.View<Msg>) {
+    let emoji: Vec<(str, ui.Rect)> = []
+    for l in labels {
+        let font = mono_font(barkdown.blocks.RunStyle { bold: l.font.weight >= 600, italic: l.font.italic }, look, l.font.size_pt * zoom)
+        let at = ui.Rect.new(l.x * zoom, l.y * zoom, l.w * zoom, l.h * zoom)
+        let pieces = barkdown.layout.run_pieces([barkdown.blocks.Run { text: l.text.clone() }])
+        if !pieces.any({ piece => piece.ink is .Emoji }) {
+            let align: ui.TextAlign = match l.align { .Left => .Left, .Center => .Center, .Right => .Right }
+            let _ = v.paint_text(l.text, ui.PaintText { at, color: ink_of(l.color), font: ui.Font { align, ..font } })
+            continue
+        }
+        // Emoji are nodes, not paint, so the words around them go one by one.
+        let w: f32 = 0.0
+        for piece in mut pieces {
+            piece.w = v.measure_text(piece.text, font)
+            w += piece.w
+        }
+        let x = at.x + indent_of(l, at.w - w)
+        for piece in pieces {
+            let box = ui.Rect.new(x, at.y, piece.w, at.h)
+            x += piece.w
+            if piece.ink is .Emoji { emoji.push((piece.text.clone(), box)) } else { let _ = v.paint_text(piece.text, ui.PaintText { at: box, color: ink_of(l.color), font }) }
+        }
+    }
+    for i in 0..emoji.len() { place_one_emoji(i, emoji[i].0, emoji[i].1, mut v) }
+}

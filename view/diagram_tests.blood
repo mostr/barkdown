@@ -1,0 +1,189 @@
+// Mermaid diagrams: drawn on the page, their source while they are edited.
+namespace barkdown.tests
+
+const FLOW: str = "```mermaid\nflowchart LR\n  A[Start] --> B[Finish]\n```"
+const SEQUENCE: str = "```mermaid\nsequenceDiagram\n  Alice->>Bob: Hello\n```"
+
+/// Every text painted by hand: the labels of diagrams, the words of an editor.
+fn painted(d: Desk) -> Vec<str> {
+    let decl = d.w.slab.v.decl
+    [std.text.from_utf8_slice(decl.bytes[t.byte_off.to_u64()..t.byte_off.to_u64() + t.byte_len.to_u64()]) ?? "" for t in decl.paint_texts]
+}
+fn paints(d: Desk, text: str) -> bool { painted(d).any({ t => t == text }) }
+/// The second press of a double-click, with a hand that shakes a little.
+fn double_click_label(mut d: Desk, text: str) {
+    let r = live_rect(d, text)
+    let (x, y) = (r.x + r.w / 2.0, r.y + r.h / 2.0)
+    click_label(mut d, text)
+    press_at(mut d, x, y)
+    send(mut d, ui.Input.Move { x: x + 2.0, y: y + 1.0 })
+    release_at(mut d, x + 2.0, y + 1.0)
+}
+fn click_label(mut d: Desk, text: str) {
+    let r = live_rect(d, text)
+    press_at(mut d, r.x + r.w / 2.0, r.y + r.h / 2.0)
+    release_at(mut d, r.x + r.w / 2.0, r.y + r.h / 2.0)
+}
+fn is_editing_source(d: Desk) -> bool { paints(d, "flowchart") }
+/// Whether the page has a text with `part` in it.
+fn says(d: Desk, part: str) -> bool {
+    for i in 0..d.w.slab.v.decl.id.len() { if text_at(d, i).contains(part) { return true } }
+    false
+}
+
+test "a flowchart and a sequence diagram are drawn instead of their source" {
+    let d = open("${FLOW}\n\n${SEQUENCE}\n\nend")
+    for label in ["Start", "Finish", "Alice", "Bob", "Hello"] { assert paints(d, label) }
+    assert !says(d, "flowchart") && !says(d, "sequenceDiagram") && !says(d, "-->")
+    // The boxes stand side by side, the text goes on below.
+    assert live_rect(d, "Start").x < live_rect(d, "Finish").x
+    assert live_rect(d, "Finish").y < live_rect(d, "Alice").y && live_rect(d, "Hello").y < word_rect(d, "end").y
+}
+test "a double-click on a diagram edits its source, Esc draws it again" {
+    for (text, label, first) in [(FLOW, "Finish", "flowchart"), (SEQUENCE, "Hello", "sequenceDiagram")] {
+        let d = open("above\n\n${text}\n\nbelow")
+        double_click_label(mut d, label)
+        assert d.app.file().doc.focus() == .Some(1) && paints(d, first)
+        // At the start, wherever the click was, with nothing selected.
+        assert d.app.file().doc.selection() is .Some((a, b)) && a == b
+        assert d.app.file().doc.text[(d.app.file().doc.selection() ?? (0, 0)).1..].starts_with(first)
+        hit(mut d, .Escape, PLAIN)
+        assert d.app.file().doc.focus() is .None && !paints(d, first) && paints(d, label)
+        assert d.app.file().doc.text == "above\n\n${text}\n\nbelow" && !d.app.file().doc.file.dirty
+    }
+}
+test "a single click on a diagram changes nothing, also in a list" {
+    for text in ["${FLOW}\n\nbelow", "- ```mermaid\n  flowchart LR\n    A[Start] --> B[Finish]\n  ```\n\nbelow"] {
+        let d = open(text)
+        click_label(mut d, "Finish")
+        assert !is_editing_source(d) && paints(d, "Finish")
+        // The caret stays where it was, and typing goes on there.
+        click_word(mut d, "below")
+        click_label(mut d, "Finish")
+        say(mut d, "X")
+        assert d.app.file().doc.text == text.replace("below", "Xbelow") && paints(d, "Finish")
+        double_click_label(mut d, "Finish")
+        assert is_editing_source(d)
+    }
+}
+test "what cannot be drawn is code, which one click edits" {
+    let d = open("```mermaid\nflowchart LR\n  A[Start --> B\n```")
+    click_word(mut d, "flowchart LR")
+    assert is_editing_source(d)
+}
+test "a diagram shows what was typed into it" {
+    let d = open(FLOW)
+    double_click_label(mut d, "Start")
+    hit(mut d, .Down, PLAIN)
+    hit(mut d, .End, PLAIN)
+    say(mut d, " --> C[Party]")
+    assert !paints(d, "Party")
+    hit(mut d, .Escape, PLAIN)
+    assert paints(d, "Start") && paints(d, "Party")
+}
+test "a diagram can be typed from nothing" {
+    let d = open("")
+    click_block(mut d, 0)
+    say(mut d, "```mermaid")
+    hit(mut d, .Enter, PLAIN)
+    say(mut d, "sequenceDiagram")
+    hit(mut d, .Enter, PLAIN)
+    say(mut d, "Ann->>Ben: Hi")
+    hit(mut d, .Escape, PLAIN)
+    assert paints(d, "Ann") && paints(d, "Hi") && !says(d, "->>")
+}
+test "what cannot be drawn keeps its source and says why" {
+    let broken = open("```mermaid\nflowchart LR\n  A[Start --> B\n```")
+    assert says(broken, "A[Start --> B") && says(broken, "Line 2")
+    let other = open("```mermaid\ngantt\n  title Plan\n```")
+    assert says(other, "title Plan") && says(other, "gantt")
+    // Nothing to say about one that is only begun.
+    let begun = open("```mermaid\n\n```\n\nend")
+    assert !says(begun, "Line") && painted(begun).is_empty()
+    assert says(open("```mermaid\nflowchart LR\n```"), "flowchart LR")
+}
+test "lifelines do not run through the text of a sequence diagram" {
+    let d = open("```mermaid\nsequenceDiagram\n  participant A\n  participant B\n  participant C\n  A->>C: across\n  alt one\n    A->>B: x\n  else other\n    B->>C: y\n  end\n```")
+    let decl = d.w.slab.v.decl
+    for text in ["across", "one", "other"] {
+        let label = live_rect(d, text)
+        // Something the colour of the page is painted behind it.
+        assert decl.paints.any({ p =>
+            let box = rect(d, decl.id[p.node.to_u64()])
+            let at = p.mark.at.offset(box.x, box.y)
+            at.y <= label.y + 1.0 && at.y + at.h >= label.y + label.h - 1.0 && at.w < 90.0 && at.x >= label.x - 6.0 && at.x + at.w <= label.x + label.w + 6.0
+        })
+    }
+}
+/// How bright the painted `text` is, from 0 to 1.
+fn brightness(d: Desk, text: str) -> f32 {
+    let .Some(i) = painted(d).find_index({ t => t == text }) else { return -1.0 }
+    d.w.slab.v.decl.paint_texts[i].ink_lin
+}
+test "text can be read on a box with a colour of its own, light and dark" {
+    let source = "```mermaid\nflowchart LR\n  A[pale] --> B[deep] --> C[own]\n  subgraph S [group]\n    D[plain]\n  end\n  style A fill:#ffdddd\n  style B fill:#331111\n  style C fill:#ffdddd,color:#ffffff\n  style S fill:#eeeeff\n```"
+    for light in [false, true] {
+        let app = showing(source)
+        app.config.light = light
+        let d = open_in(move app, 800.0, 600.0)
+        assert brightness(d, "pale") >= 0.0 && brightness(d, "pale") < 0.1 && brightness(d, "group") < 0.1
+        assert brightness(d, "deep") > 0.5 && brightness(d, "own") > 0.9
+        assert (brightness(d, "plain") > 0.3) == !light
+    }
+}
+test "wide letters fit their box and emoji are drawn in colour" {
+    let d = open("```mermaid\nflowchart LR\n  A[日本語のとても長いラベル] --> B[Ship 🚀 it]\n```")
+    let label = live_rect(d, "日本語のとても長いラベル")
+    assert label.w >= 12.0 * 13.0 && emoji_in(d) == "🚀"
+    assert paints(d, "Ship") && live_rect(d, "Ship").x < live_rect(d, "it").x
+}
+test "only mermaid fences are diagrams" {
+    for fence in ["```", "```js", "```mermaidish"] {
+        let d = open("${fence}\nflowchart LR\n  A --> B\n```")
+        assert says(d, "flowchart LR") && painted(d).is_empty()
+    }
+    for fence in ["```Mermaid", "``` mermaid", "```mermaid title=\"x\"", "~~~mermaid"] {
+        let d = open("${fence}\nflowchart LR\n  A[Start] --> B\n${fence[0..3]}")
+        assert paints(d, "Start")
+    }
+}
+test "a diagram inside a list or a quote is drawn there" {
+    let d = open("- item\n\n  ```mermaid\n  flowchart LR\n    A[Start] --> B\n  ```\n\n> ```mermaid\n> flowchart LR\n>   C[Quoted] --> D\n> ```")
+    assert paints(d, "Start") && paints(d, "Quoted") && !says(d, "flowchart")
+}
+test "a diagram wider or bigger than the page shrinks into the column, whole" {
+    let chain = std.text.join([" N${i}[Step number ${i}] --> N${i + 1}[Step number ${i + 1}]\n" for i in 0..40], "")
+    let fan = std.text.join([" R[Root] --> L${i}[Leaf number ${i}]\n" for i in 0..80], "")
+    let people = std.text.join([" P${i}->>P${i + 1}: message number ${i}\n" for i in 0..20], "")
+    for (source, last) in [("flowchart LR\n${chain}", "Step number 40"), ("flowchart TD\n${fan}", "Leaf number 79"), ("sequenceDiagram\n${people}", "message number 19")] {
+        let d = open("```mermaid\n${source}```")
+        let column = rect(d, barkdown.view.column_id())
+        assert paints(d, last)
+        for text in painted(d) {
+            let r = live_rect(d, text)
+            assert r.x >= column.x - 0.5 && r.x + r.w <= column.x + column.w + 0.5
+        }
+        // A canvas holds so many lines and drops the rest.
+        for c in d.w.slab.v.decl.canvases { assert c.dropped == 0 }
+    }
+}
+test "a small diagram is centred and grows with the text size" {
+    let d = open(FLOW)
+    let column = rect(d, barkdown.view.column_id())
+    let (a, b) = (live_rect(d, "Start"), live_rect(d, "Finish"))
+    assert (a.x - column.x - (column.x + column.w - b.x - b.w)).abs() < 12.0
+    let app = showing(FLOW)
+    app.config.zoom = 150
+    assert (live_rect(open_in(move app, 1200.0, 600.0), "Start").h - 1.5 * a.h).abs() < 0.5
+}
+test "while reading a diagram is not edited; it is copied and found as its source" {
+    let d = reading("above\n\n${FLOW}\n\nbelow")
+    click_label(mut d, "Finish")
+    assert paints(d, "Finish") && !paints(d, "flowchart")
+    hit(mut d, .Char { ch: 'a' }, CMD)
+    assert copied(mut d) == "above\n\nflowchart LR\n  A[Start] --> B[Finish]\n\nbelow"
+    hit(mut d, .Char { ch: 'f' }, CMD)
+    say(mut d, "Finish")
+    let (mark, label) = (rect(d, barkdown.view.mark_id(1, 0)), live_rect(d, "Finish"))
+    assert mark.w > 0.0 && mark.x <= label.x && mark.x + mark.w >= label.x + label.w && mark.y <= label.y
+}

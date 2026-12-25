@@ -139,14 +139,14 @@ priv fn add_code_line(mut d: Document, ix: u64) {
 
 /// Whether block `ix` is a fenced code block with its closing fence.
 priv fn is_closed_fence(d: Document, ix: u64) -> bool {
-    if !(d.blocks[ix].node is .Code { .. }) { return false }
+    if !d.blocks[ix].node.is_code() { return false }
     let src = d.text[d.blocks[ix].start..content_end(d, ix)].trim()
     src.contains("\n") && (src.starts_with("```") && src.ends_with("```") || src.starts_with("~~~") && src.ends_with("~~~"))
 }
 
 /// Blocks whose source must not be merged into.
 priv fn is_solid(d: Document, ix: u64) -> bool {
-    d.blocks[ix].node is .Code { .. } | .Table { .. } | .Rule | .Raw { .. }
+    d.blocks[ix].node.is_code() || d.blocks[ix].node is .Table { .. } | .Rule | .Raw { .. }
 }
 
 /// Where block `ix`'s editable text ends: without trailing newlines, but with

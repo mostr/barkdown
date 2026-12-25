@@ -19,6 +19,8 @@ pub struct Piece {
     /// The loaded picture and its height; none and 0 for text.
     pub picture: ui.ImageId = ui.ImageId.none()
     pub h: f32 = 0.0
+    /// Drawn in a form where no part tells its place in the source, as diagrams are.
+    pub whole: bool = false
 }
 
 /// What draws a piece.
@@ -87,7 +89,7 @@ priv fn push_emoji_word(mut out: Vec<Piece>, word: str, base: Piece) {
 }
 
 /// Written in the source just as it reads.
-fn Piece.is_plain(p: Piece) -> bool { p.image is .None && p.src.len() == p.text.len() }
+fn Piece.is_plain(p: Piece) -> bool { p.image is .None && !p.whole && p.src.len() == p.text.len() }
 
 /// The part `from..to` of `p`, `w` wide.
 priv fn Piece.part(p: Piece, from: u64, to: u64, w: f32) -> Piece {
