@@ -166,7 +166,7 @@ test "a sidebar hidden or shown by hand stays so when files come and go" {
     }
 }
 test "a line added to a file with Windows line ends has one too" {
-    assert barkdown.config.with_setting("tabs = on\r\n", "zoom", "85", "100") == "tabs = on\r\nzoom = 85\r\n"
-    assert barkdown.config.with_setting("a = 1\r\ntabs = on", "zoom", "85", "100") == "a = 1\r\ntabs = on\r\nzoom = 85\r\n"
-    assert barkdown.config.with_setting("# theme = dark\nfontx = 1\nfont=", "font", "serif", "mono") == "# theme = dark\nfontx = 1\nfont= serif"
+    assert barkdown.config.with_setting("tabs = on\r\n", ("zoom", "85"), "100") == "tabs = on\r\nzoom = 85\r\n"
+    assert barkdown.config.with_setting("a = 1\r\ntabs = on", ("zoom", "85"), "100") == "a = 1\r\ntabs = on\r\nzoom = 85\r\n"
+    assert barkdown.config.with_setting("# theme = dark\nfontx = 1\nfont=", ("font", "serif"), "mono") == "# theme = dark\nfontx = 1\nfont= serif"
 }

@@ -26,7 +26,7 @@ pub fn read(path: str) -> Option<Decoded> needs { std.sys.Fs } {
     let raw = std.sys.Fs.read(real) ?? []
     if raw.len() == 0 { return .None }
     let turn = exif_turn(raw.view_of())
-    let im = try { image.decode(raw.view_of(), image.Caps { max_pixels: MAX_PICTURE_PIXELS })? } catch { _ => return .None }
+    let .Ok(im) = try image.decode(raw.view_of(), image.Caps { max_pixels: MAX_PICTURE_PIXELS }) else { return .None }
     if im.w == 0 || im.h == 0 { return .None }
     let (w, h) = if turn >= 5 { (im.h, im.w) } else { (im.w, im.h) }
     let side = std.num.max(w, h).to_f64()

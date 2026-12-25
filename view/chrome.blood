@@ -13,18 +13,19 @@ priv const MIN_CELLS: u64 = 6
 
 /// What is open: the file's name, then its folder.
 priv fn draw_title(app: barkdown.state.App, mut v: ui.View<Msg>) {
+    let look = app.look()
     let open = app.file()
     let file = open.name()
     let folder = if open.doc.file.path is .Some(p) { barkdown.paths.short_folder(p, app.home) } else { "not saved to a file" }
-    let strong = mono_font(barkdown.blocks.RunStyle { bold: true }, app.look(), TITLE_PT)
+    let strong = mono_font(barkdown.blocks.RunStyle { bold: true }, look, TITLE_PT)
     // One mono face: what fits is a number of characters.
     let cells = cells_in(v.vp().w - 2.0 * TITLE_SIDE - 12.0, strong, mut v)
     let name = ui.tokens.fit(if open.doc.file.dirty { "● ${file}" } else { file }, cells, .Middle)
     let left = cells - std.num.min(cells, name.str_width())
     v.row("titlebar", ui.Box { w: .Fill, h: .Fixed(TITLE_H), gap: 12.0, align: .Center, justify: .Center, pad: ui.Insets.xy(TITLE_SIDE, 0.0) }) { mut v =>
-        v.text("name", name, v.style(ui.Style { color: .Some(paper(app.look().light)), font: strong }))
+        v.text("name", name, v.style(ui.Style { color: .Some(paper(look.light)), font: strong }))
         if left >= MIN_CELLS {
-            v.text("place", ui.tokens.fit(folder, left, .Middle), v.style(ui.Style { color: .Some(muted(app.look().light)), font: bar_font(app.look(), TITLE_PT) }))
+            v.text("place", ui.tokens.fit(folder, left, .Middle), v.style(ui.Style { color: .Some(muted(look.light)), font: bar_font(look, TITLE_PT) }))
         }
     }
 }

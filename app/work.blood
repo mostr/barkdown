@@ -125,7 +125,7 @@ priv fn tell(mut app: barkdown.state.App, ix: u64, text: str) {
 
 /// Saves in place, with `over` whatever another program has put there.
 priv fn save(mut app: barkdown.state.App, ix: u64, over: bool = false) needs { std.sys.Fs, ui.desktop.Host } {
-    let saved = try { if over { app.files[ix].doc.save_over()? } else { app.files[ix].doc.save()? } } catch { _ => return tell(mut app, ix, NOT_SAVED) }
+    let saved = try { if over { app.files[ix].doc.save_over()? } else { app.files[ix].doc.save()? } } catch { std.sys.IoError { .. } => return tell(mut app, ix, NOT_SAVED) }
     match saved {
         // An auto-save in the background is nobody's concern.
         .Done => if ix == app.active { app.status = "Saved" }
@@ -137,11 +137,9 @@ priv fn save(mut app: barkdown.state.App, ix: u64, over: bool = false) needs { s
 priv fn save_as(mut app: barkdown.state.App, ix: u64) needs { std.sys.Fs, ui.desktop.Host } {
     let name = app.files[ix].name()
     let suggested = if app.files[ix].doc.file.path is .None { "${name}.md" } else if app.files[ix].doc.file.conflict { "My version of ${name}" } else { name }
-    let picked = try { ui.desktop.save_file(ui.desktop.SaveFileOptions { default_name: .Some(suggested) })? } catch {
-        _ => {
-            app.status = "Save dialog failed"
-            Option<str>.None
-        }
+    let .Ok(picked) = try ui.desktop.save_file(ui.desktop.SaveFileOptions { default_name: .Some(suggested) }) else {
+        app.status = "Save dialog failed"
+        return
     }
     let .Some(path) = picked else { return }
     // Two entries on one file would overwrite each other.
@@ -158,11 +156,9 @@ priv fn save_as(mut app: barkdown.state.App, ix: u64) needs { std.sys.Fs, ui.des
 }
 
 priv fn ask_open(mut app: barkdown.state.App) -> Vec<str> needs { ui.desktop.Host } {
-    let picked = try { ui.desktop.open_files(ui.desktop.OpenFileOptions { allows_multiple: true })? } catch {
-        _ => {
-            app.status = "Open dialog failed"
-            Option<Vec<str>>.None
-        }
+    let .Ok(picked) = try ui.desktop.open_files(ui.desktop.OpenFileOptions { allows_multiple: true }) else {
+        app.status = "Open dialog failed"
+        return []
     }
     picked ?? []
 }
@@ -172,7 +168,7 @@ priv fn ask_open(mut app: barkdown.state.App) -> Vec<str> needs { ui.desktop.Hos
 /// ever run.
 priv fn follow_link(mut app: barkdown.state.App, ix: u64, target: str) needs { std.sys.Fs, ui.desktop.Host } {
     match barkdown.paths.read_link(app.files[ix].doc.file.path, target) {
-        .Outside => try { ui.desktop.open_url(target)? } catch { _ => app.status = "Could not open ${target}" }
+        .Outside => if (try ui.desktop.open_url(target)).is_err() { app.status = "Could not open ${target}" }
         .Heading(slug) => go_to_heading(mut app, ix, slug)
         .Homeless => app.status = "Save this document first: the link is relative to it"
         .Refused(scheme) => app.status = "Links of type ${scheme}: are not opened"
@@ -183,8 +179,8 @@ priv fn follow_link(mut app: barkdown.state.App, ix: u64, target: str) needs { s
                 let why = open(mut app, path)
                 app.status = why.clone()
                 if why.is_empty() && !heading.is_empty() { go_to_heading(mut app, app.active, heading) }
-            } else {
-                try { ui.desktop.reveal_file(path)? } catch { _ => app.status = "Could not show ${path}" }
+            } else if (try ui.desktop.reveal_file(path)).is_err() {
+                app.status = "Could not show ${path}"
             }
         }
     }

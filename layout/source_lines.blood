@@ -80,10 +80,10 @@ priv fn push_marker(mut out: Vec<Piece>, text: str, mark: Option<barkdown.source
     // which is where the rendered list puts its text.
     let faint = Piece { text: "", style: MONO, ink: .Mark }
     let rest = at
-    if mark is .Some(mark) && mark.number is .None {
-        push_words(mut out, text[at..mark.at], faint)
-        out.push(Piece { text: text[mark.at..mark.at + 1].clone(), style: MONO, ink: .Bullet })
-        rest = mark.at + 1
+    if mark is .Some(m) && m.number is .None {
+        push_words(mut out, text[at..m.at], faint)
+        out.push(Piece { text: text[m.at..m.at + 1].clone(), style: MONO, ink: .Bullet })
+        rest = m.at + 1
     }
     push_words(mut out, text[rest..body], faint)
 }

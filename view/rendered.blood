@@ -34,7 +34,8 @@ struct Spot {
 
 /// Draws `node` and returns its height.
 fn Pen.render(mut p: Pen, node: barkdown.blocks.Node, at: Spot, mut v: ui.View<Msg>) -> f32 {
-    let scale = p.app.look().scale
+    let look = p.app.look()
+    let scale = look.scale
     match node {
         .Heading { level, runs } => p.render_runs(in_bold(runs), barkdown.layout.text_size(level, scale), at, mut v)
         .Para { runs, .. } => p.render_runs(runs, barkdown.layout.text_size(0, scale), at, mut v)
@@ -44,7 +45,7 @@ fn Pen.render(mut p: Pen, node: barkdown.blocks.Node, at: Spot, mut v: ui.View<M
             // As tall as the line it is written on.
             let h = barkdown.layout.LINE_H * scale
             v.row("rule", ui.Box { w: .Fill, h: .Fixed(h), align: .Center }) { mut v =>
-                v.rect("line", ui.Box { w: .Fill, h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(quote_bar(p.app.look().light)) }) })
+                v.rect("line", ui.Box { w: .Fill, h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(quote_bar(look.light)) }) })
             }
             h
         }
@@ -55,7 +56,7 @@ fn Pen.render(mut p: Pen, node: barkdown.blocks.Node, at: Spot, mut v: ui.View<M
                 v.col("in", ui.Box { w: .Fill, pad: top_left(barkdown.layout.QUOTE_INDENT, 0.0) }) { mut v => h = p.render_all(children, .None, inner, mut v) }
                 // One with nothing in it is a line tall.
                 h = std.num.max(h, barkdown.layout.LINE_H * scale)
-                draw_bar(h, p.app.look().light, mut v)
+                draw_bar(h, look.light, mut v)
             }
             h
         }
@@ -134,7 +135,8 @@ priv fn Pen.render_list(mut p: Pen, items: Vec<barkdown.blocks.Item>, marks: Vec
 }
 
 priv fn Pen.render_task_box(mut p: Pen, checked: bool, mut v: ui.View<Msg>) {
-    let color = if checked { paper(p.app.look().light) } else { faint(p.app.look().light) }
+    let look = p.app.look()
+    let color = if checked { paper(look.light) } else { faint(look.light) }
     v.system_symbol("t${p.tasks}", if checked { "checkmark.circle.fill" } else { "circle" }, TASK_W, 15.0, 2, .Color { color })
     v.on_click(Msg.ToggleTask { block: p.block, task: p.tasks })
     p.tasks += 1

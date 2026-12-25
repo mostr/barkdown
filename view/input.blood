@@ -56,7 +56,8 @@ priv fn editor_reply(app: barkdown.state.App, e: barkdown.document.Editor, layou
         .Leave => hover_reply(app.hover, .None)
         .Up { .. } | .Cancel => .Send(Msg.DragEnd)
         .Key { key, .. } => {
-            if ev.mods == (ui.Mods { shift: true }) && (key is .Up | .Down) && row_target(app.file().doc, e, layout, key is .Down) is .Some(to) { return .Send(Msg.Edit(.SelectTo { at: to, goal_x: layout.goal_x })) }
+            let is_row_step = ev.mods == (ui.Mods { shift: true }) && (key is .Up | .Down)
+            if is_row_step && row_target(app.file().doc, e, layout, key is .Down) is .Some(to) { return .Send(Msg.Edit(.SelectTo { at: to, goal_x: layout.goal_x })) }
             row_key_reply(layout, key, ev.mods)
         }
         _ => typing_reply(ev.kind, ev.mods)

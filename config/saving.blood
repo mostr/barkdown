@@ -22,7 +22,10 @@ pub fn SettingsFile.keep(mut f: SettingsFile, c: Config, leaving: bool) -> bool 
     let now = values(c)
     if f.path.is_empty() || now == f.saved || now == f.tried && !leaving { return true }
     f.tried = now.clone()
-    try { f.write(now)? } catch { _ => return false }
+    try { f.write(now)? } catch {
+        std.sys.IoError { .. } => return false
+        std.Malformed { .. } => return false
+    }
     f.saved = move now
     true
 }
@@ -32,7 +35,7 @@ priv fn SettingsFile.write(f: SettingsFile, now: Vec<str>) needs { std.sys.Fs } 
     let new = old.clone()
     let standard = values(Config {})
     for i in 0..now.len() {
-        if now[i] != f.saved[i] { new = with_setting(new, SETTINGS[i].0, now[i], standard[i]) }
+        if now[i] != f.saved[i] { new = with_setting(new, (SETTINGS[i].0.clone(), now[i].clone()), standard[i]) }
     }
     if new == old { return }
     std.sys.Fs.make_dir_all(std.path.parent(f.path) ?? "/")?
@@ -44,9 +47,10 @@ priv fn values(c: Config) -> Vec<str> { [c.value(SETTINGS[i].0) for i in 0..SETT
 
 priv const HEADER: str = "# Barkdown keeps the settings here that you change in its window. Lines and\n# comments of your own stay as they are.\n\n"
 
-/// `text` with setting `name` being `value`. One that is not in there and has
-/// its `standard` value is not worth a line.
-pub fn with_setting(text: str, name: str, value: str, standard: str) -> str {
+/// `text` with `setting`, a name and its value, in it. One that is not in there
+/// and has its `standard` value is not worth a line.
+pub fn with_setting(text: str, setting: (str, str), standard: str) -> str {
+    let (name, value) = setting
     let found: Option<(u64, u64)> = .None
     let at: u64 = 0
     // The last one counts when there are several.
