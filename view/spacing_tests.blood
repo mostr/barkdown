@@ -40,7 +40,7 @@ test "list items are apart from each other, but closer than paragraphs" {
         assert step >= line + 3.0 && step < usual
     }
 }
-/// Where the word drawn by the editor is, found by its text.
+/// Where a word painted by hand is, by the editor or in a diagram.
 fn live_rect(d: Desk, word: str) -> ui.Rect {
     let decl = d.w.slab.v.decl
     for p in decl.paint_texts {

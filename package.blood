@@ -11,6 +11,10 @@ Package {
         Dep { name: "ui.desktop", source: .Blood, allow_ffi: true },
         Dep { name: "md", source: .Blood },
         Dep { name: "image", source: .Blood },
+        // Of Blood 0.0.23: the one of 0.0.20 draws only flowcharts. With a newer
+        // Blood both can be `.Blood` like the rest.
+        Dep { name: "mermaid", source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "f3fc22cb0beab5bef698feaf274a7d472deb61af", path: "pkg/mermaid" } },
+        Dep { name: "color", source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "f3fc22cb0beab5bef698feaf274a7d472deb61af", path: "pkg/color" } },
     ]
     ffi: Ffi {
         symbols: ["barkdown_*"]

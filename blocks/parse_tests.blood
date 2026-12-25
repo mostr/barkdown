@@ -10,6 +10,7 @@ fn kind(node: barkdown.blocks.Node) -> str {
         .Heading { level, .. } => "h${level}"
         .Para { .. } => "p"
         .Code { .. } => "code"
+        .Diagram { .. } => "diagram"
         .Rule => "rule"
         .Quote { children } => "quote(${std.text.join([kind(c) for c in children], " ")})"
         .List { ordered, items, tight, .. } => "${if tight { "" } else { "loose " }}${if ordered { "ol" } else { "ul" }}${items.len()}"

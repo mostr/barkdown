@@ -52,6 +52,8 @@ pub enum Node {
     Para { runs: Vec<Run> }
     /// `lines` is where each line of `text` starts in the source.
     Code { text: str, lines: Vec<u64> }
+    /// A code block in the language `mermaid`, edited like any other.
+    Diagram { text: str, lines: Vec<u64> }
     Rule
     Quote { children: Vec<Node> }
     /// `start` is the first item's number (ordered lists).
@@ -60,6 +62,9 @@ pub enum Node {
     /// Source that is shown as it is: HTML, front matter, link definitions.
     Raw { text: str, lines: Vec<u64> }
 }
+
+/// Whether the node is written as a code block.
+pub fn Node.is_code(n: Node) -> bool { n is .Code { .. } | .Diagram { .. } }
 
 /// One top-level block: its raw half-open byte span in the document and its render node.
 pub struct Block {

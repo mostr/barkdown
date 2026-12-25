@@ -17,6 +17,7 @@ This is an early version. It is tested, but young, so keep a backup of texts you
 ## What it does
 
 - **Renders while you type:** headings, lists, tasks, quotes, tables, code, links, pictures and emoji (GitHub-flavoured Markdown).
+- **Draws Mermaid diagrams:** flowcharts, sequence and state diagrams, and pies. Double-click one to edit its source, press Esc to see it again.
 - **Several files in one window,** with a sidebar. Each keeps its place, selection and undo.
 - **Search** in all open files, find and replace in one.
 - **Reading mode:** only the finished page. Links open with a click, tasks can still be ticked.

@@ -168,13 +168,18 @@ priv fn place_emoji(rows: Vec<barkdown.layout.SourceRow>, mut v: ui.View<Msg>) {
         let x = r.x
         for p in r.pieces {
             if p.ink is .Emoji {
-                let side = std.num.min(p.w, r.h)
-                v.col_ix(n, ui.Box { w: .Hug, h: .Hug, pad: top_left(x + (p.w - side) / 2.0, r.y + (r.h - side) / 2.0) }) { mut v => draw_emoji(p.text, side, mut v) }
+                place_one_emoji(n, p.text, ui.Rect.new(x, r.y, p.w, r.h), mut v)
                 n += 1
             }
             x += p.w
         }
     }
+}
+
+/// Emoji `n` of a stack, in the middle of `box`.
+priv fn place_one_emoji(n: u64, text: str, box: ui.Rect, mut v: ui.View<Msg>) {
+    let side = std.num.min(box.w, box.h)
+    v.col_ix(n, ui.Box { w: .Hug, h: .Hug, pad: top_left(box.x + (box.w - side) / 2.0, box.y + (box.h - side) / 2.0) }) { mut v => draw_emoji(text, side, mut v) }
 }
 
 priv fn draw_emoji(text: str, side: f32, mut v: ui.View<Msg>) {

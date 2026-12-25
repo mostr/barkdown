@@ -167,7 +167,7 @@ priv fn enter(mut d: Document) -> Option<Outcome> {
 /// code block.
 priv fn starts_fence(d: Document, e: Editor) -> bool {
     if e.is_code() || !e.is_gap() && !e.is_one_block() { return false }
-    if !e.is_gap() && e.block < d.blocks.len() && d.blocks[e.block].node is .Code { .. } { return false }
+    if !e.is_gap() && e.block < d.blocks.len() && d.blocks[e.block].node.is_code() { return false }
     let caret = e.sel.caret
     caret == barkdown.source.line_end(e.text, caret) && e.text[barkdown.source.line_start(e.text, caret)..caret] == "```"
 }
@@ -197,5 +197,5 @@ priv fn ends_block(d: Document, e: Editor) -> bool {
     // A line starting with a pipe is a table row in progress.
     let line = e.text[barkdown.source.line_start(e.text, e.sel.caret)..barkdown.source.line_end(e.text, e.sel.caret)]
     if line.trim().starts_with("|") { return false }
-    !(d.blocks[e.block].node is .Code { .. } | .Table { .. } | .List { .. } | .Quote { .. })
+    !d.blocks[e.block].node.is_code() && !(d.blocks[e.block].node is .Table { .. } | .List { .. } | .Quote { .. })
 }

@@ -39,7 +39,8 @@ fn Pen.render(mut p: Pen, node: barkdown.blocks.Node, at: Spot, mut v: ui.View<M
     match node {
         .Heading { level, runs } => p.render_runs(in_bold(runs), barkdown.layout.text_size(level, scale), at, mut v)
         .Para { runs, .. } => p.render_runs(runs, barkdown.layout.text_size(0, scale), at, mut v)
-        .Code { text, lines } => p.render_code(text, lines, at, mut v)
+        .Code { text, lines } => p.render_code(text, lines, "", at, mut v)
+        .Diagram { text, lines } => p.render_diagram(text, lines, at, mut v)
         .Raw { text, lines } => p.render_raw(text, lines, at, mut v)
         .Rule => {
             // As tall as the line it is written on.
@@ -215,8 +216,8 @@ priv fn render_piece(piece: barkdown.layout.Piece, line_h: f32, style: ui.StyleI
 }
 
 /// A code block: the same rows the code editor lays out, so entering and
-/// leaving it moves nothing.
-priv fn Pen.render_code(mut p: Pen, text: str, lines: Vec<u64>, at: Spot, mut v: ui.View<Msg>) -> f32 {
+/// leaving it moves nothing. A `note` goes under them.
+fn Pen.render_code(mut p: Pen, text: str, lines: Vec<u64>, note: str, at: Spot, mut v: ui.View<Msg>) -> f32 {
     let look = p.app.look()
     let width = at.width - 2.0 * CODE_PAD_X
     let body = if text.ends_with("\n") { text[0..text.len() - 1] } else { text }
@@ -224,7 +225,14 @@ priv fn Pen.render_code(mut p: Pen, text: str, lines: Vec<u64>, at: Spot, mut v:
     let shell = v.style(ui.Style { bg: .Some(code_bg(look.light)), radius: CODE_CORNER, pad: ui.Insets.xy(CODE_PAD_X, CODE_PAD_Y), clip_children: true })
     let inner = Spot { x: at.x + CODE_PAD_X, y: at.y + CODE_PAD_Y, width, ..at }
     let h: f32 = 0.0
-    v.col("code", ui.Box { w: .Fixed(at.width), style: shell }) { mut v => h = p.render_rows(rows, lines, paper(look.light), inner, mut v) }
+    v.col("code", ui.Box { w: .Fixed(at.width), style: shell }) { mut v =>
+        h = p.render_rows(rows, lines, paper(look.light), inner, mut v)
+        if !note.is_empty() {
+            let note_h = barkdown.layout.CODE_LINE_H * look.scale
+            v.row("note", ui.Box { h: .Fixed(note_h), align: .End }) { mut v => v.text("t", note, v.style(ui.Style { color: .Some(muted(look.light)), font: bar_font(look, 12.0 * look.scale) })) }
+            h += note_h
+        }
+    }
     h + 2.0 * CODE_PAD_Y
 }
 

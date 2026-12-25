@@ -54,13 +54,16 @@ pub fn source_at_point(rows: Vec<RenderedRow>, x: f32, y: f32) -> Option<u64> {
     let left = r.x + r.inset
     let at = r.at
     for p in r.pieces {
-        if x <= left { return .Some(p.src.start) }
+        if p.whole || x <= left { return .Some(p.src.start) }
         if x < left + p.w { return .Some(if p.is_plain() { p.src.start + cut_at(p, x - left, r.serif) } else if x < left + p.w / 2.0 { p.src.start } else { p.src.end }) }
         left += p.w
         if !p.hard { at = p.src.end }
     }
     .Some(at)
 }
+
+/// Whether a point means a drawing, which has no text to put a caret in.
+pub fn is_drawing_at(rows: Vec<RenderedRow>, x: f32, y: f32) -> bool { !rows.is_empty() && rows[nearest(rows, x, y)].pieces.any({ p => p.whole }) }
 
 /// Where the source `lo..hi` is drawn: one box for each stretch of a row. With
 /// `or_near`, what is not drawn, like the address of a link, is where the word

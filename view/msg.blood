@@ -37,6 +37,12 @@ pub enum EditMsg {
     /// Click on a rendered block: focus it with the caret at
     /// document offset `at`.
     Focus { block: u64, at: u64 }
+    /// Double-click on a diagram: the same, but no drag-selection begins, as the
+    /// pointer is nowhere near the caret.
+    Open { block: u64, at: u64 }
+    /// Single click on one: nothing changes. The press took the keyboard, which
+    /// goes back to the caret or the find box.
+    Stay
     /// Click in the empty space below the text: a new line at the end.
     FocusEnd
     /// No block is edited any more.

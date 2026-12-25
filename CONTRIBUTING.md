@@ -56,7 +56,10 @@ Each folder is one namespace (`barkdown.<folder>`). A module only uses the ones 
 - **Something that needs the disk or a dialog**: a case of `Work` (`state/app.blood`), done in `app/work.blood`.
 - **Colours in code**: `layout.source_rows` cuts code into pieces for the rendered block and for the editor alike; a piece's colour is picked in `Pen.render_rows` and `paint_row` (`view`).
   The parser also knows the language on the fence (`info`); keep it on `Node.Code` then.
-- **A new kind of block**, such as a diagram: a case of `Node` (`blocks/tree.blood`), made in `blocks/parse.blood` and drawn by `Pen.render` (`view/rendered.blood`).
+- **A new kind of block**, as diagrams are: a case of `Node` (`blocks/tree.blood`), made in `blocks/parse.blood` and drawn by `Pen.render` (`view/rendered.blood`).
+
+- **Diagrams**: Blood's `mermaid` package reads them and places everything; `view/diagram.blood` gives it the page's inks and paints the result.
+  It is pinned to a newer version than Blood 0.0.20, whose own knows only flowcharts. More kinds come with a newer pin.
 
 ## Before you send a change
 

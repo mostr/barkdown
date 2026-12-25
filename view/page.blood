@@ -179,7 +179,7 @@ priv fn draw_edited(app: barkdown.state.App, e: barkdown.document.Editor, width:
     let last = e.last_block()
     let area = ui.Box { w: .Fill, pad: bottom_pad(space_after(app, last)) }
     // HTML, and code that is only indented, whose area is not a code editor.
-    let plain = e.is_code() || !e.is_gap() && e.block == last && last < app.file().doc.blocks.len() && app.file().doc.blocks[last].node is .Code { .. } | .Raw { .. }
+    let plain = e.is_code() || !e.is_gap() && e.block == last && last < app.file().doc.blocks.len() && (app.file().doc.blocks[last].node.is_code() || app.file().doc.blocks[last].node is .Raw { .. })
     let layout = lay_out(e, look, width, plain, mut v)
     layout.goal_x = app.file().goal_x ?? layout.caret_x
     if layout.caret_row + 1 == layout.rows.len() { layout.below = offset_beside(app.file().doc, true, layout.goal_x, look, width, mut v) }
