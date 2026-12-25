@@ -6,10 +6,7 @@
 
 **A one-pane Markdown editor for macOS, written in [Blood](https://blood-lang.org).**
 
-<picture>
-  <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/light.png">
-  <img src="docs/screenshots/dark.png" alt="A Barkdown window with a list of open files, a heading, a picture and a table" width="840">
-</picture>
+https://github.com/user-attachments/assets/ebabb517-d736-4bb4-ab6d-e38f8f473711
 
 </div>
 
