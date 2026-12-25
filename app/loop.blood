@@ -37,6 +37,7 @@ priv fn run(move app: barkdown.state.App, name: [u8]) -> u8 needs { Mac, ui.Wind
             if t.has_window {
                 Mac.place_window(name)
                 Mac.act_on_double_click()
+                Mac.accept_drops()
                 Mac.show_icon()
             }
         }

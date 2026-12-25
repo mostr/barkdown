@@ -74,19 +74,60 @@ void barkdown_show_icon(void) {
 
 // --- One window for all files -------------------------------------------------
 
-// Paths given to later launches, NUL after each, until the loop takes them.
+// Paths given to later launches or by Finder, NUL after each, until the loop
+// takes them.
 static NSMutableData *handed;
 static bool was_called;
 
-static CFDataRef on_handed(CFMessagePortRef port, SInt32 kind, CFDataRef data, void *info) {
-    (void)port; (void)kind; (void)info;
+static void take_in(NSData *paths) {
     if (!handed) handed = [NSMutableData data];
-    if (data) [handed appendData:(__bridge NSData *)data];
+    if (paths) [handed appendData:paths];
     was_called = true;
     // The loop sleeps until something happens in the window.
     [NSApp postEvent:[NSEvent otherEventWithType:NSEventTypeApplicationDefined location:NSZeroPoint modifierFlags:0
         timestamp:0 windowNumber:0 context:nil subtype:0 data1:0 data2:0] atStart:NO];
+}
+
+static NSData *packed(NSArray<NSURL *> *files) {
+    NSMutableData *paths = [NSMutableData data];
+    for (NSURL *file in files) {
+        const char *path = file.fileSystemRepresentation;
+        [paths appendBytes:path length:strlen(path) + 1];
+    }
+    return paths;
+}
+
+static CFDataRef on_handed(CFMessagePortRef port, SInt32 kind, CFDataRef data, void *info) {
+    (void)port; (void)kind; (void)info;
+    take_in((__bridge NSData *)data);
     return NULL;
+}
+
+// Finder names files in an event, not as arguments, also when it starts the app
+// for them.
+@interface BarkdownFinder : NSObject
+@end
+@implementation BarkdownFinder
+- (void)open:(NSAppleEventDescriptor *)event reply:(NSAppleEventDescriptor *)reply {
+    (void)reply;
+    NSAppleEventDescriptor *files = [event paramDescriptorForKeyword:keyDirectObject];
+    NSMutableArray<NSURL *> *urls = [NSMutableArray array];
+    for (NSInteger i = 1; i <= files.numberOfItems; i++) {
+        NSURL *url = [files descriptorAtIndex:i].fileURLValue;
+        if (url) [urls addObject:url];
+    }
+    take_in(packed(urls));
+}
+@end
+
+// AppKit sets a handler of its own while it starts, so this one comes after.
+static void listen_to_finder(void) {
+    static BarkdownFinder *finder;
+    finder = [BarkdownFinder new];
+    [NSNotificationCenter.defaultCenter addObserverForName:NSApplicationWillFinishLaunchingNotification object:nil queue:nil usingBlock:^(NSNotification *n) {
+        (void)n;
+        [NSAppleEventManager.sharedAppleEventManager setEventHandler:finder andSelector:@selector(open:reply:) forEventClass:kCoreEventClass andEventID:kAEOpenDocuments];
+    }];
 }
 
 static NSString *port_name(const uint8_t *name, size_t len) {
@@ -100,13 +141,26 @@ bool barkdown_hand_over(const uint8_t *name, size_t name_len, const uint8_t *pat
         CFMessagePortRef port = CFMessagePortCreateRemote(NULL, (__bridge CFStringRef)port_name(name, name_len));
         if (!port) return false;
         NSData *data = [NSData dataWithBytes:paths length:len];
+        if (len == 0 && NSBundle.mainBundle.bundleIdentifier) {
+            // Maybe Finder started this one for a file, while the one that is
+            // running came from the terminal: the file has to go along.
+            listen_to_finder();
+            [NSApplication sharedApplication];
+            [NSApp finishLaunching];
+            NSDate *until = [NSDate dateWithTimeIntervalSinceNow:0.5];
+            while (!handed && until.timeIntervalSinceNow > 0) {
+                NSEvent *e = [NSApp nextEventMatchingMask:NSEventMaskAny untilDate:until inMode:NSDefaultRunLoopMode dequeue:YES];
+                if (e) [NSApp sendEvent:e];
+            }
+            if (handed) data = handed;
+        }
         SInt32 sent = CFMessagePortSendRequest(port, 1, (__bridge CFDataRef)data, 5.0, 5.0, kCFRunLoopDefaultMode, NULL);
         CFRelease(port);
         return sent == kCFMessagePortSuccess;
     }
 }
 
-// Takes files from later launches from now on. False when another process
+// Takes files from later launches and from Finder from now on. False when another process
 // already does under this name.
 bool barkdown_listen(const uint8_t *name, size_t name_len) {
     @autoreleasepool {
@@ -115,7 +169,36 @@ bool barkdown_listen(const uint8_t *name, size_t name_len) {
         CFRunLoopSourceRef source = CFMessagePortCreateRunLoopSource(NULL, port, 0);
         CFRunLoopAddSource(CFRunLoopGetMain(), source, kCFRunLoopCommonModes);
         CFRelease(source);
+        listen_to_finder();
         return true;
+    }
+}
+
+// Lies over the page, unseen, and takes text files that are dropped on it.
+// Clicks go through to what is below.
+@interface BarkdownDrop : NSView
+@end
+@implementation BarkdownDrop
+- (NSView *)hitTest:(NSPoint)point { (void)point; return nil; }
+- (NSArray<NSURL *> *)filesIn:(id<NSDraggingInfo>)drag {
+    return [drag.draggingPasteboard readObjectsForClasses:@[NSURL.class] options:@{
+        NSPasteboardURLReadingFileURLsOnlyKey: @YES, NSPasteboardURLReadingContentsConformToTypesKey: @[@"public.text"] }];
+}
+- (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)drag { return [self filesIn:drag].count ? NSDragOperationCopy : NSDragOperationNone; }
+- (BOOL)performDragOperation:(id<NSDraggingInfo>)drag {
+    NSArray<NSURL *> *files = [self filesIn:drag];
+    if (files.count) take_in(packed(files));
+    return files.count > 0;
+}
+@end
+
+void barkdown_accept_drops(void) {
+    for (NSWindow *w in NSApp.windows) {
+        if (!w.titlebarAppearsTransparent) continue;
+        BarkdownDrop *drop = [[BarkdownDrop alloc] initWithFrame:w.contentView.bounds];
+        drop.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+        [drop registerForDraggedTypes:@[NSPasteboardTypeFileURL]];
+        [w.contentView addSubview:drop];
     }
 }
 

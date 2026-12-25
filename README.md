@@ -48,6 +48,12 @@ xattr -dr com.apple.quarantine /Applications/Barkdown.app
 
 Only do this for an app you trust. If you would rather not, [build it yourself](CONTRIBUTING.md#build-and-test): what you build is not blocked.
 
+### Open Markdown files with it
+
+Right-click a Markdown file in Finder and choose **Open With → Barkdown**. To make it the usual one, choose **Get Info**, pick Barkdown under **Open with** and click **Change All…**.
+
+Files can also be dropped on the window or on the icon in the Dock.
+
 ### From the terminal
 
 To open files from there, give the program inside the app a short name:
@@ -128,10 +134,9 @@ Nothing in the file can keep Barkdown from starting: a wrong line is named at th
 
 ## Not there yet
 
-- Code has no colours, and Mermaid diagrams show as code.
-- Finder does not offer Barkdown for Markdown files. Open them from Barkdown or the terminal.
+Code has no colours, and Mermaid diagrams show as code.
 
-**Planned:** colours in code, Mermaid diagrams, opening files from Finder.
+**Planned:** colours in code and Mermaid diagrams.
 
 ## Contributing
 

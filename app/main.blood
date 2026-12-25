@@ -18,7 +18,7 @@ extern service Mac {
     fn hand_over(name: [u8], paths: [u8]) -> bool = "barkdown_hand_over"
     /// False when one is running already.
     fn listen(name: [u8]) -> bool = "barkdown_listen"
-    /// Another launch has called; `len` bytes of paths wait.
+    /// Another launch, or Finder, has called; `len` bytes of paths wait.
     fn was_called(mut len: u64) -> bool = "barkdown_was_called"
     fn take_handed(mut out: [u8]) = "barkdown_take_handed"
     fn come_forward() = "barkdown_come_forward"
@@ -26,6 +26,8 @@ extern service Mac {
     fn show_icon() = "barkdown_show_icon"
     /// Where it was the last time, or half of the screen; remembered as `name`.
     fn place_window(name: [u8]) = "barkdown_place_window"
+    /// Files dropped on the window come in like those of another launch.
+    fn accept_drops() = "barkdown_accept_drops"
     fn act_on_double_click() = "barkdown_title_bar_double_click"
 }
 
@@ -60,7 +62,7 @@ priv fn start() -> u8 needs { Mac, ui.WindowHost, std.sys.Fs, std.sys.Env, ui.de
     run(move app, name)
 }
 
-/// Opens what later launches were given. True when there was such a launch.
+/// Opens what later launches and Finder gave. True when there was something.
 priv fn open_handed(mut app: barkdown.state.App) -> bool needs { Mac, std.sys.Fs } {
     let len: u64 = 0
     if !Mac.was_called(mut len) { return false }
