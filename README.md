@@ -29,7 +29,7 @@ Created in [T3 Code](https://t3.codes).
 
 ## Config file
 
-`~/.config/barkdown/config`, or `$XDG_CONFIG_HOME/barkdown/config`. It is read when Barkdown starts. What you change in the window (light, font, width, zoom, reading, the sidebar) is written there, so the next start looks the same; your own lines and comments stay as they are. One `name = value` a line, `#` starts a comment:
+`~/.config/barkdown/config`, or `$XDG_CONFIG_HOME/barkdown/config`. It is read when Barkdown starts. What you change in the window (light, font, width, zoom, reading, the sidebar) is written there, so the next start looks the same; your own lines and comments stay as they are. The window's size and place are not in there: macOS remembers them, and the first start takes half of the screen. One `name = value` a line, `#` starts a comment:
 
 ```ini
 tabs = on                  # tabs along the top

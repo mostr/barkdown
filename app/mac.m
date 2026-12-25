@@ -154,3 +154,43 @@ void barkdown_title_bar_double_click(void) {
         }
     }
 }
+
+// --- Where the window is ------------------------------------------------------
+
+// Half of the screen, but wide enough for the text next to the sidebar on a
+// small one.
+static NSRect first_place(NSRect screen) {
+    CGFloat w = MIN(MAX(screen.size.width * 0.5, 1100), screen.size.width * 0.9);
+    CGFloat h = screen.size.height * 0.85;
+    return NSIntegralRect(NSMakeRect(NSMidX(screen) - w / 2, NSMidY(screen) - h / 2, w, h));
+}
+
+// Puts the window where it was the last time and remembers it from now on, in
+// the user's macOS preferences under `name`. They have a domain of their own:
+// the bare program and the bundle would each use another one. AppKit moves a
+// window whose screen is gone to one that is there.
+void barkdown_place_window(const uint8_t *name, size_t len) {
+    @autoreleasepool {
+        NSWindow *win = nil;
+        for (NSWindow *w in NSApp.windows) if (w.titlebarAppearsTransparent) win = w;
+        if (!win) return;
+        NSUserDefaults *kept = [[NSUserDefaults alloc] initWithSuiteName:@"local.barkdown.window"];
+        NSString *key = port_name(name, len);
+        NSString *place = [kept stringForKey:key];
+        NSScreen *screen = win.screen ?: NSScreen.mainScreen;
+        if (place) [win setFrameFromString:place];
+        else if (screen) [win setFrame:first_place(screen.visibleFrame) display:NO];
+
+        // The size of full screen is not one to come back to, nor are those on
+        // the way there and back.
+        __block bool full = false;
+        NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+        [center addObserverForName:NSWindowWillEnterFullScreenNotification object:win queue:nil usingBlock:^(NSNotification *n) { (void)n; full = true; }];
+        [center addObserverForName:NSWindowDidExitFullScreenNotification object:win queue:nil usingBlock:^(NSNotification *n) { (void)n; full = false; }];
+        for (NSNotificationName moved in @[NSWindowDidMoveNotification, NSWindowDidResizeNotification]) {
+            [center addObserverForName:moved object:win queue:nil usingBlock:^(NSNotification *n) {
+                if (!full) [kept setObject:((NSWindow *)n.object).stringWithSavedFrame forKey:key];
+            }];
+        }
+    }
+}

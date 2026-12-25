@@ -26,6 +26,8 @@ extern service Mac {
     fn come_forward() = "barkdown_come_forward"
     fn find_assets() = "barkdown_find_assets"
     fn show_icon() = "barkdown_show_icon"
+    /// Where it was the last time, or half of the screen; remembered as `name`.
+    fn place_window(name: [u8]) = "barkdown_place_window"
     fn act_on_double_click() = "barkdown_title_bar_double_click"
 }
 
@@ -58,7 +60,7 @@ priv fn start() -> u8 needs { Mac, ui.WindowHost, std.sys.Fs, std.sys.Env, ui.de
     // Without a home folder there is no place for it.
     if config.starts_with("/") { app.config_path = config.clone() }
     if !paths.is_empty() { open_all(mut app, paths) }
-    run(move app)
+    run(move app, name)
 }
 
 /// Opens what later launches were given. True when there was such a launch.
@@ -90,7 +92,7 @@ struct Turn {
     wanted: Vec<str> = []
 }
 
-priv fn run(move app: barkdown.state.App) -> u8 needs { Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+priv fn run(move app: barkdown.state.App, name: [u8]) -> u8 needs { Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
     let r = ui.app.Runner.open<ui.app.Main, barkdown.view.Msg>()
     defer r.close()
     // Notice what other programs do while nobody touches the window.
@@ -105,6 +107,7 @@ priv fn run(move app: barkdown.state.App) -> u8 needs { Mac, ui.WindowHost, std.
             t.has_fonts = load_fonts(mut r, mut app)
             // The window exists from here on.
             if t.has_fonts {
+                Mac.place_window(name)
                 Mac.act_on_double_click()
                 Mac.show_icon()
             }
