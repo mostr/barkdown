@@ -146,7 +146,7 @@ fn show_window(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, app: barkdo
     })
     // The close button and Quit both come as this message: the window stays
     // until the app says so.
-    r.sh.on_close(barkdown.view.Msg.Quit)
+    r.sh.on_close(barkdown.view.Msg.Queue(.Quit))
     r.reconcile_windows()
 }
 

@@ -1,0 +1,47 @@
+/// What each command does: the place for a new one, next to its line in
+/// `config/shortcuts.blood`.
+namespace barkdown.app
+
+priv const ZOOM_STEP: f32 = 0.15
+
+priv fn run_command(mut app: barkdown.state.App, command: barkdown.config.Command, mut cmds: ui.Cmds<barkdown.view.Msg>) {
+    match command {
+        .NewFile => {
+            app.set_reading(false)
+            let page = barkdown.document.Document.new("")
+            let _ = page.enter(0, 0)
+            app.add(move page)
+        }
+        .OpenFile => app.queue(.Open)
+        .Save => app.queue(.Save)
+        .SaveAs => app.queue(.SaveAs)
+        .CloseFile => app.queue(.Close)
+        .NextFile => app.step(true)
+        .PreviousFile => app.step(false)
+        .ToggleSidebar => app.toggle_sidebar()
+        .SearchFiles => if app.switcher is .Some(_) { app.close_switcher() } else {
+            app.open_switcher()
+            cmds.focus(barkdown.view.switcher_field())
+        }
+        .Find | .Replace => {
+            // There is nothing to replace while reading, and one box at a time.
+            if command is .Replace { app.set_reading(false) }
+            app.switcher = .None
+            open_find(mut app.files[app.active], command is .Replace, mut cmds)
+        }
+        .ToggleReading => {
+            app.set_reading(!app.look.reading)
+            app.wants_reading = app.look.reading
+        }
+        .ToggleTheme => app.look.light = !app.look.light
+        .ToggleFont => {
+            app.look.face = app.look.face.other()
+            app.check_font()
+        }
+        .CycleWidth => app.look.measure = app.look.measure.next()
+        .ZoomIn => app.look.zoom(ZOOM_STEP)
+        .ZoomOut => app.look.zoom(-ZOOM_STEP)
+        .ZoomReset => app.look.scale = 1.0
+    }
+    if app.look.reading { app.files[app.active].scroll.wait_for_focus() }
+}

@@ -9,7 +9,7 @@ fn answer(mut d: Desk, key: str) needs { std.sys.Fs, ui.desktop.Host } {
 fn close_shown(mut d: Desk) needs { std.sys.Fs, ui.desktop.Host } { press_and_work(mut d, .Char { ch: 'w' }, CMD) }
 fn quit(mut d: Desk) needs { std.sys.Fs, ui.desktop.Host } {
     let cmds = ui.Cmds.new<barkdown.view.Msg>()
-    barkdown.app.on(mut d.app, .Quit, mut cmds)
+    barkdown.app.on(mut d.app, .Queue(.Quit), mut cmds)
     work(mut d)
 }
 /// Adds an untitled file holding `text`.

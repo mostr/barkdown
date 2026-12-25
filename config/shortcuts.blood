@@ -1,4 +1,4 @@
-/// Keyboard shortcuts: the commands that have one, and how one is written.
+/// The commands, and the keyboard shortcuts most of them have.
 namespace barkdown.config
 
 @derive(Copy, Eq, Show)
@@ -20,6 +20,8 @@ pub enum Command {
     ZoomIn
     ZoomOut
     ZoomReset
+    /// Has only a button.
+    CycleWidth
 }
 
 pub struct Shortcut {

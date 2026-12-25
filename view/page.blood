@@ -49,7 +49,7 @@ pub fn draw(app: barkdown.state.App, mut v: ui.View<Msg>) {
                     if app.look.reading { v.on_input(|move ev| reading_reply(app, pages, margin, move ev)) }
                     // The empty space under the text: clicking it starts a new line.
                     v.col("tail", ui.Box { w: .Fill, h: .Fixed(v.vp().h * 0.6) }) { mut v => v.col_ix(page_number(app.file()), ui.Box { w: .Fill, h: .Fill }) { mut v => v.spacer("pad", .Fill, .Fill) } }
-                    v.on_input(|move ev| if ev.kind is .Down { .. } { .Send(Msg.FocusEnd) } else { .Pass })
+                    v.on_input(|move ev| if ev.kind is .Down { .. } { .Send(if app.look.reading { Msg.Read(.Nothing) } else { Msg.Edit(.FocusEnd) }) } else { .Pass })
                 }
                 if app.switcher is .Some(found) { draw_switcher(app, found, page_w, mut v) } else if app.file().find is .Some(f) { draw_find(app, f, page_w, mut v) }
             }
@@ -63,53 +63,31 @@ pub fn draw(app: barkdown.state.App, mut v: ui.View<Msg>) {
 
 /// Shortcuts that work wherever the keyboard is.
 priv fn bind_keys(app: barkdown.state.App, mut v: ui.View<Msg>) {
-    for s in app.config.shortcuts { if s.keys is .Some(keys) { v.key(keys.key, keys.mods, command_msg(app, s.command)) } }
+    for s in app.config.shortcuts { if s.keys is .Some(keys) { v.key(keys.key, keys.mods, Msg.Do(s.command)) } }
     // The rest cannot be changed.
     let cmd = ui.Mods { cmd: true }
     let cmd_shift = ui.Mods { cmd: true, shift: true }
-    v.key(.Up, ui.Mods { opt: true }, Msg.PrevBlock)
-    v.key(.Down, ui.Mods { opt: true }, Msg.NextBlock)
-    v.key(.PageUp, ui.Mods {}, Msg.Travel { by: .Page, down: false })
-    v.key(.PageDown, ui.Mods {}, Msg.Travel { by: .Page, down: true })
+    v.key(.Up, ui.Mods { opt: true }, Msg.Edit(.PrevBlock))
+    v.key(.Down, ui.Mods { opt: true }, Msg.Edit(.NextBlock))
+    v.key(.PageUp, ui.Mods {}, Msg.Travel(barkdown.state.Travel { by: .Page, down: false }))
+    v.key(.PageDown, ui.Mods {}, Msg.Travel(barkdown.state.Travel { by: .Page, down: true }))
     let in_field = app.switcher is .Some(_) || app.file().in_find && app.file().find is .Some(_)
     if app.look.reading && !in_field {
         // Without a caret these are free, as in a browser. Here they would win
         // over a field with the keyboard.
         for (key, by, down) in [(ui.KeyIn.Up, barkdown.state.Stretch.Line, false), (.Down, .Line, true), (.Space, .Page, true), (.Home, .All, false), (.End, .All, true)] {
-            v.key(key, ui.Mods {}, Msg.Travel { by, down })
+            v.key(key, ui.Mods {}, Msg.Travel(barkdown.state.Travel { by, down }))
         }
-        v.key(.Space, ui.Mods { shift: true }, Msg.Travel { by: .Page, down: false })
-        v.key(.Up, cmd, Msg.Travel { by: .All, down: false })
-        v.key(.Down, cmd, Msg.Travel { by: .All, down: true })
+        v.key(.Space, ui.Mods { shift: true }, Msg.Travel(barkdown.state.Travel { by: .Page, down: false }))
+        v.key(.Up, cmd, Msg.Travel(barkdown.state.Travel { by: .All, down: false }))
+        v.key(.Down, cmd, Msg.Travel(barkdown.state.Travel { by: .All, down: true }))
     }
-    v.key(.Escape, ui.Mods {}, if app.leaving is .Some(_) { Msg.StayOpen } else if app.file().find is .Some(_) { Msg.FindClose } else { Msg.Blur })
+    v.key(.Escape, ui.Mods {}, if app.leaving is .Some(_) { Msg.StayOpen } else if app.file().find is .Some(_) { Msg.Find(.Close) } else if app.look.reading { Msg.Read(.Nothing) } else { Msg.Edit(.Blur) })
     if app.file().find is .Some(_) {
-        v.key(.Char { ch: 'g' }, cmd, Msg.FindNext)
-        v.key(.Char { ch: 'g' }, cmd_shift, Msg.FindPrev)
+        v.key(.Char { ch: 'g' }, cmd, Msg.Find(.Step { forward: true }))
+        v.key(.Char { ch: 'g' }, cmd_shift, Msg.Find(.Step { forward: false }))
     }
-    v.key(.Char { ch: '+' }, cmd_shift, Msg.ZoomIn)
-}
-
-priv fn command_msg(app: barkdown.state.App, command: barkdown.config.Command) -> Msg {
-    match command {
-        .NewFile => Msg.NewDoc
-        .OpenFile => Msg.Open
-        .Save => Msg.Save
-        .SaveAs => Msg.SaveAs
-        .CloseFile => Msg.CloseFile { file: app.file().id }
-        .NextFile => Msg.NextFile
-        .PreviousFile => Msg.PreviousFile
-        .ToggleSidebar => Msg.ToggleSidebar
-        .SearchFiles => Msg.ToggleSwitcher
-        .Find => Msg.FindOpen
-        .Replace => Msg.ReplaceOpen
-        .ToggleReading => Msg.ToggleReading
-        .ToggleTheme => Msg.ToggleTheme
-        .ToggleFont => Msg.ToggleFont
-        .ZoomIn => Msg.ZoomIn
-        .ZoomOut => Msg.ZoomOut
-        .ZoomReset => Msg.ZoomReset
-    }
+    v.key(.Char { ch: '+' }, cmd_shift, Msg.Do(.ZoomIn))
 }
 
 /// Draws every block. Answers where each is in the column, the first one `top`
@@ -140,7 +118,7 @@ priv fn draw_blocks(app: barkdown.state.App, width: f32, top: f32, mut v: ui.Vie
     v.col_ix(0, ui.Box { w: .Fill, h: .Fixed(64.0) }) { mut v =>
         v.text("hint", if app.look.reading { "Nothing to read yet" } else { "Start writing…" }, v.style(ui.Style { color: .Some(faint(app.look.light)) }))
     }
-    v.on_input(|move ev| if ev.kind is .Down { .. } { .Send(Msg.Focus { block: 0, at: 0 }) } else { .Pass })
+    v.on_input(|move ev| if ev.kind is .Down { .. } { .Send(Msg.Edit(.Focus { block: 0, at: 0 })) } else { .Pass })
     pages
 }
 

@@ -61,23 +61,23 @@ priv fn draw_find(app: barkdown.state.App, f: barkdown.document.Find, page_w: f3
             v.on_input(|move _ev| .Take)
             let action = action_style(app.look, mut v)
             v.row("top", ui.Box { w: .Fill, h: .Fixed(BOX_LINE), gap: 4.0, align: .Center }) { mut v =>
-                v.field("q", "Find in this file", f.query, box_field(f.query, app.look, mut v), |move text| Msg.FindQuery { text })
-                v.on_key(.Enter, ui.Mods {}, Msg.FindNext)
-                v.on_key(.Enter, ui.Mods { shift: true }, Msg.FindPrev)
+                v.field("q", "Find in this file", f.query, box_field(f.query, app.look, mut v), |move text| Msg.Find(.Query { text }))
+                v.on_key(.Enter, ui.Mods {}, Msg.Find(.Step { forward: true }))
+                v.on_key(.Enter, ui.Mods { shift: true }, Msg.Find(.Step { forward: false }))
                 box_keys(f, mut v)
                 v.text("count", f.label(), v.style(ui.Style { color: .Some(muted(app.look.light)), font: bar_font(app.look, STATUS_PT), pad: ui.Insets.xy(6.0, 0.0) }))
-                button("prev", "‹", Msg.FindPrev, action, mut v)
-                button("next", "›", Msg.FindNext, action, mut v)
-                button("done", "×", Msg.FindClose, action, mut v)
+                button("prev", "‹", Msg.Find(.Step { forward: false }), action, mut v)
+                button("next", "›", Msg.Find(.Step { forward: true }), action, mut v)
+                button("done", "×", Msg.Find(.Close), action, mut v)
             }
             if f.replacing {
                 v.row("swap", ui.Box { w: .Fill, h: .Fixed(BOX_LINE), gap: 4.0, align: .Center }) { mut v =>
-                    v.field("r", "Replace with", f.with, box_field(f.with, app.look, mut v), |move text| Msg.ReplaceText { text })
-                    v.on_key(.Enter, ui.Mods {}, Msg.ReplaceOne)
-                    v.on_key(.Enter, ui.Mods { cmd: true }, Msg.ReplaceAll)
+                    v.field("r", "Replace with", f.with, box_field(f.with, app.look, mut v), |move text| Msg.Find(.With { text }))
+                    v.on_key(.Enter, ui.Mods {}, Msg.Find(.ReplaceOne))
+                    v.on_key(.Enter, ui.Mods { cmd: true }, Msg.Find(.ReplaceAll))
                     box_keys(f, mut v)
-                    button("one", "Replace", Msg.ReplaceOne, action, mut v)
-                    button("all", "All", Msg.ReplaceAll, action, mut v)
+                    button("one", "Replace", Msg.Find(.ReplaceOne), action, mut v)
+                    button("all", "All", Msg.Find(.ReplaceAll), action, mut v)
                 }
             }
             let keys = if f.replacing { "Tab, then Enter replaces, Cmd+Enter all" } else { "Enter next, Shift+Enter previous" }
@@ -88,10 +88,10 @@ priv fn draw_find(app: barkdown.state.App, f: barkdown.document.Find, page_w: f3
 
 /// Keys that both fields know.
 priv fn box_keys(f: barkdown.document.Find, mut v: ui.View<Msg>) {
-    v.on_key(.Escape, ui.Mods {}, Msg.FindClose)
+    v.on_key(.Escape, ui.Mods {}, Msg.Find(.Close))
     if f.replacing {
-        v.on_key(.Tab, ui.Mods {}, Msg.FindSwap)
-        v.on_key(.Tab, ui.Mods { shift: true }, Msg.FindSwap)
+        v.on_key(.Tab, ui.Mods {}, Msg.Find(.Swap))
+        v.on_key(.Tab, ui.Mods { shift: true }, Msg.Find(.Swap))
     }
-    if f.replaced > 0 { v.on_key(.Char { ch: 'z' }, ui.Mods { cmd: true }, Msg.UndoReplace) }
+    if f.replaced > 0 { v.on_key(.Char { ch: 'z' }, ui.Mods { cmd: true }, Msg.Find(.Undo)) }
 }

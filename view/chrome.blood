@@ -44,15 +44,15 @@ priv fn draw_footer(app: barkdown.state.App, mut v: ui.View<Msg>) {
         let control = v.style(look)
         // A single sign is hard to hit without more around it.
         let sign = v.style(ui.Style { pad: ui.Insets.xy(10.0, 6.0), ..look })
-        button("files", "${app.files.len()} file${if app.files.len() == 1 { "" } else { "s" }}", Msg.ToggleSidebar, control, mut v)
-        button("mode", if app.look.reading { "read" } else { "edit" }, Msg.ToggleReading, control, mut v)
-        button("theme", if light { "light" } else { "dark" }, Msg.ToggleTheme, control, mut v)
-        button("font", app.look.face.name(), Msg.ToggleFont, control, mut v)
-        button("measure", app.look.measure.name(), Msg.CycleMeasure, control, mut v)
+        button("files", "${app.files.len()} file${if app.files.len() == 1 { "" } else { "s" }}", Msg.Do(.ToggleSidebar), control, mut v)
+        button("mode", if app.look.reading { "read" } else { "edit" }, Msg.Do(.ToggleReading), control, mut v)
+        button("theme", if light { "light" } else { "dark" }, Msg.Do(.ToggleTheme), control, mut v)
+        button("font", app.look.face.name(), Msg.Do(.ToggleFont), control, mut v)
+        button("measure", app.look.measure.name(), Msg.Do(.CycleWidth), control, mut v)
         // Zoom: smaller, the level (click resets), larger.
-        button("zoom_out", "−", Msg.ZoomOut, sign, mut v)
-        button("zoom", "${app.look.percent()}%", Msg.ZoomReset, control, mut v)
-        button("zoom_in", "+", Msg.ZoomIn, sign, mut v)
+        button("zoom_out", "−", Msg.Do(.ZoomOut), sign, mut v)
+        button("zoom", "${app.look.percent()}%", Msg.Do(.ZoomReset), control, mut v)
+        button("zoom_in", "+", Msg.Do(.ZoomIn), sign, mut v)
         v.space()
         let words = "${app.file().doc.words()} words"
         let message = if app.hover.is_empty() { app.status.clone() } else if app.look.reading { app.hover.clone() } else { "Cmd+click: ${app.hover}" }
@@ -71,8 +71,8 @@ priv fn draw_conflict(look: barkdown.state.Look, mut v: ui.View<Msg>) {
         let action = action_style(look, mut v)
         v.text("what", "Another program changed this file.", v.style(ui.Style { color: .Some(paper(look.light)), font: bar_font(look, STATUS_PT) }))
         v.space()
-        button("theirs", "Load theirs", Msg.LoadTheirs, action, mut v)
-        button("mine", "Keep mine", Msg.KeepMine, action, mut v)
+        button("theirs", "Load theirs", Msg.Queue(.LoadTheirs), action, mut v)
+        button("mine", "Keep mine", Msg.Queue(.KeepMine), action, mut v)
     }
 }
 

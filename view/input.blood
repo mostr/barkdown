@@ -6,8 +6,8 @@ namespace barkdown.view
 /// block the caret has left.
 priv fn typing_reply(kind: ui.InputKind, mods: ui.Mods) -> ui.Reply<Msg> {
     match kind {
-        .Text { text } => .Send(Msg.Typed { text: text.clone() })
-        .Composing { text, caret } => .Send(Msg.Compose { text: text.clone(), caret })
+        .Text { text } => .Send(Msg.Edit(.Typed { text: text.clone() }))
+        .Composing { text, caret } => .Send(Msg.Edit(.Compose { text: text.clone(), caret }))
         .Key { key, .. } => key_reply(key, mods)
         _ => .Pass
     }
@@ -18,18 +18,18 @@ priv fn key_reply(key: ui.KeyIn, mods: ui.Mods) -> ui.Reply<Msg> {
     if mods.cmd && mods.opt && (key is .Left | .Right | .Up | .Down) { return .Pass }
     let ours = match key {
         // Printable characters also arrive as plain keys.
-        .Char { ch } if mods == (ui.Mods {}) => return .Send(Msg.Typed { text: std.text.from_scalar(ch) })
+        .Char { ch } if mods == (ui.Mods {}) => return .Send(Msg.Edit(.Typed { text: std.text.from_scalar(ch) }))
         // In fast typing Shift or Option is often still down from the character
         // before: `#` needs Shift, `ą` Option.
-        .Space if !mods.cmd && !mods.ctrl => return .Send(Msg.Typed { text: " " })
-        .Enter if mods.opt && !mods.cmd && !mods.ctrl => return .Send(Msg.Key { key, mods: ui.Mods { opt: false, ..mods } })
+        .Space if !mods.cmd && !mods.ctrl => return .Send(Msg.Edit(.Typed { text: " " }))
+        .Enter if mods.opt && !mods.cmd && !mods.ctrl => return .Send(Msg.Edit(.Key { key, mods: ui.Mods { opt: false, ..mods } }))
         .Char { ch } if ch == 'b' || ch == 'i' => mods == (ui.Mods { cmd: true })
         // With other modifiers they are free for shortcuts.
         .Enter | .Tab => !mods.cmd && !mods.ctrl && !mods.opt
         .Up | .Down | .Home | .End => !mods.ctrl
         _ => false
     }
-    if ours || !(ui.edit_key(key, mods) is .Pass) { .Send(Msg.Key { key, mods }) } else { .Pass }
+    if ours || !(ui.edit_key(key, mods) is .Pass) { .Send(Msg.Edit(.Key { key, mods })) } else { .Pass }
 }
 
 /// Events on the focused editor. Moves that depend on what is on screen
@@ -41,22 +41,22 @@ priv fn editor_reply(app: barkdown.state.App, e: barkdown.editor.Editor, layout:
     let link: Option<str> = if e.is_code() { .None } else { barkdown.source.link_at(e.text, at) }
     match ev.kind {
         .Down { clicks, .. } => {
-            if ev.mods.cmd && link is .Some(target) { return .Send(Msg.FollowLink { target: target.clone() }) }
-            if clicks == 2 { return .Send(Msg.SelectWord { at }) }
-            if clicks > 2 { return .Send(Msg.SelectBlock) }
-            .Send(if e.is_gap() { Msg.Caret { at, extend: false } } else { Msg.Focus { block: e.block, at } })
+            if ev.mods.cmd && link is .Some(target) { return .Send(Msg.Queue(.FollowLink(target.clone()))) }
+            if clicks == 2 { return .Send(Msg.Edit(.SelectWord { at })) }
+            if clicks > 2 { return .Send(Msg.Edit(.SelectBlock)) }
+            .Send(if e.is_gap() { Msg.Edit(.Caret { at, extend: false }) } else { Msg.Edit(.Focus { block: e.block, at }) })
         }
         .Move if app.file().dragging => {
             let last = rows[rows.len() - 1]
-            if !e.is_gap() && ev.y > last.y + last.h + 6.0 { return .Send(Msg.ExtendSpan { down: true }) }
-            if !e.is_gap() && ev.y < -6.0 { return .Send(Msg.ExtendSpan { down: false }) }
-            .Send(Msg.Caret { at, extend: true })
+            if !e.is_gap() && ev.y > last.y + last.h + 6.0 { return .Send(Msg.Edit(.ExtendSpan { down: true })) }
+            if !e.is_gap() && ev.y < -6.0 { return .Send(Msg.Edit(.ExtendSpan { down: false })) }
+            .Send(Msg.Edit(.Caret { at, extend: true }))
         }
         .Move => hover_reply(app.hover, link)
         .Leave => hover_reply(app.hover, .None)
         .Up { .. } | .Cancel => .Send(Msg.DragEnd)
         .Key { key, .. } => {
-            if ev.mods == (ui.Mods { shift: true }) && (key is .Up | .Down) && row_target(app.file().doc, e, layout, key is .Down) is .Some(to) { return .Send(Msg.SelectTo { at: to, goal_x: layout.goal_x }) }
+            if ev.mods == (ui.Mods { shift: true }) && (key is .Up | .Down) && row_target(app.file().doc, e, layout, key is .Down) is .Some(to) { return .Send(Msg.Edit(.SelectTo { at: to, goal_x: layout.goal_x })) }
             row_key_reply(layout, key, ev.mods)
         }
         _ => typing_reply(ev.kind, ev.mods)
@@ -91,12 +91,12 @@ priv fn row_key_reply(layout: EditorLayout, key: ui.KeyIn, mods: ui.Mods) -> ui.
         .Up | .Down if mods.cmd => key_reply(key, mods)
         // Paragraph by paragraph.
         .Up | .Down if mods.opt && extend => key_reply(key, mods)
-        .Up if mods.opt => .Send(Msg.PrevBlock)
-        .Down if mods.opt => .Send(Msg.NextBlock)
-        .Up if barkdown.layout.is_soft_wrap(rows, k) => .Send(Msg.Caret { at: rows[k - 1].offset_at_x(layout.caret_x, layout.serif), extend })
-        .Down if barkdown.layout.is_soft_wrap(rows, k + 1) => .Send(Msg.Caret { at: rows[k + 1].offset_at_x(layout.caret_x, layout.serif), extend })
-        .Home => .Send(Msg.Caret { at: rows[k].start, extend })
-        .End => .Send(Msg.Caret { at: rows[k].end, extend })
+        .Up if mods.opt => .Send(Msg.Edit(.PrevBlock))
+        .Down if mods.opt => .Send(Msg.Edit(.NextBlock))
+        .Up if barkdown.layout.is_soft_wrap(rows, k) => .Send(Msg.Edit(.Caret { at: rows[k - 1].offset_at_x(layout.caret_x, layout.serif), extend }))
+        .Down if barkdown.layout.is_soft_wrap(rows, k + 1) => .Send(Msg.Edit(.Caret { at: rows[k + 1].offset_at_x(layout.caret_x, layout.serif), extend }))
+        .Home => .Send(Msg.Edit(.Caret { at: rows[k].start, extend }))
+        .End => .Send(Msg.Edit(.Caret { at: rows[k].end, extend }))
         _ => key_reply(key, mods)
     }
 }
@@ -106,8 +106,8 @@ priv fn row_key_reply(layout: EditorLayout, key: ui.KeyIn, mods: ui.Mods) -> ui.
 pub fn rendered_reply(block: u64, src: str, rows: Vec<barkdown.layout.RenderedRow>, hover: str, move ev: ui.InputEvent) -> ui.Reply<Msg> {
     match ev.kind {
         .Down { .. } => {
-            if ev.mods.cmd && barkdown.layout.link_at_point(rows, ev.x, ev.y) is .Some(target) { return .Send(Msg.FollowLink { target }) }
-            .Send(Msg.Focus { block, at: barkdown.layout.source_at_point(src, rows, ev.x, ev.y) })
+            if ev.mods.cmd && barkdown.layout.link_at_point(rows, ev.x, ev.y) is .Some(target) { return .Send(Msg.Queue(.FollowLink(target))) }
+            .Send(Msg.Edit(.Focus { block, at: barkdown.layout.source_at_point(src, rows, ev.x, ev.y) }))
         }
         .Move => hover_reply(hover, barkdown.layout.link_at_point(rows, ev.x, ev.y))
         .Leave => hover_reply(hover, .None)

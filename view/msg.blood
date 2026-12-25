@@ -3,9 +3,42 @@ namespace barkdown.view
 
 @derive(Eq, Show)
 pub enum Msg {
+    /// A command, from its shortcut or its button.
+    Do(barkdown.config.Command)
+    /// Work for the file being shown that needs the disk, a dialog or another app.
+    Queue(barkdown.state.Work)
+    /// Only while the page is edited, or only while it is read.
+    Edit(EditMsg)
+    Read(ReadMsg)
+    Find(FindMsg)
+    /// Moves the page, not the caret.
+    Travel(barkdown.state.Travel)
+    ToggleTask { block: u64, task: u64 }
+    /// The pointer button released: a drag-selection ends.
+    DragEnd
+    /// The link under the pointer changed ("" for none).
+    Hover { target: str }
+    SwitchTo { file: u64 }
+    CloseFile { file: u64 }
+    /// The sidebar's edge was dragged.
+    ResizeSidebar { width: f32 }
+    /// The search box over all files. Go to the chosen result, or to number `at`.
+    SwitcherQuery { text: str }
+    SwitcherStep { down: bool }
+    SwitcherGo { at: Option<u64> }
+    /// Not closing after all.
+    StayOpen
+    /// The user has read the first problem with the config.
+    DismissProblem
+}
+
+@derive(Eq, Show)
+pub enum EditMsg {
     /// Click on a rendered block: focus it with the caret at `at`.
     Focus { block: u64, at: u64 }
-    /// Keyboard focus left editing; pure reading mode.
+    /// Click in the empty space below the text: a new line at the end.
+    FocusEnd
+    /// No block is edited any more.
     Blur
     NextBlock
     PrevBlock
@@ -17,25 +50,6 @@ pub enum Msg {
     Caret { at: u64, extend: bool }
     /// IME composition in progress.
     Compose { text: str, caret: u64 }
-    Save
-    SaveAs
-    Open
-    NewDoc
-    ToggleTask { block: u64, task: u64 }
-    /// Reading mode on or off.
-    ToggleReading
-    /// Switches the light/dark palette.
-    ToggleTheme
-    /// Switches the text between mono and serif.
-    ToggleFont
-    /// Text size steps (Cmd+=, Cmd+-, Cmd+0).
-    ZoomIn
-    ZoomOut
-    ZoomReset
-    /// The pointer button released: a drag-selection ends.
-    DragEnd
-    /// Click in the empty space below the text: a new line at the end.
-    FocusEnd
     /// Double-click: select the word at editor offset `at`.
     SelectWord { at: u64 }
     /// Triple-click: select the whole block.
@@ -44,61 +58,31 @@ pub enum Msg {
     ExtendSpan { down: bool }
     /// Select up to document offset `at`, the next one aiming for `goal_x` again.
     SelectTo { at: u64, goal_x: f32 }
-    /// Footer toggle: narrow, wide, full column.
-    CycleMeasure
-    /// Selecting while reading, all in document offsets: a press, a drag, a
-    /// word, a block, everything. `x` and `y` are where the pointer is, for the
-    /// press in the column, for the drag in the window.
-    ReadFrom { at: u64, x: f32, y: f32 }
-    ReadTo { at: u64, x: f32, y: f32 }
-    ReadWord { at: u64 }
-    ReadBlock { at: u64 }
-    ReadAll
-    CopyText { text: str }
-    /// Moves the page, not the caret.
-    Travel { by: barkdown.state.Stretch, down: bool }
-    /// Find bar.
-    FindOpen
-    FindQuery { text: str }
-    FindNext
-    FindPrev
-    FindClose
-    /// The find box with its second line, for replacing.
-    ReplaceOpen
-    ReplaceText { text: str }
+}
+
+/// Selecting on the finished page, all in document offsets. `x` and `y` are
+/// where the pointer is: for the press in the column, for the drag in the window.
+@derive(Eq, Show)
+pub enum ReadMsg {
+    From { at: u64, x: f32, y: f32 }
+    To { at: u64, x: f32, y: f32 }
+    Word { at: u64 }
+    Block { at: u64 }
+    All
+    Nothing
+}
+
+/// The open find box.
+@derive(Eq, Show)
+pub enum FindMsg {
+    Query { text: str }
+    Step { forward: bool }
+    Close
+    /// The second line, for replacing.
+    With { text: str }
     ReplaceOne
     ReplaceAll
-    UndoReplace
+    Undo
     /// Tab: from one field of the box to the other.
-    FindSwap
-    /// Cmd+click on a link.
-    FollowLink { target: str }
-    /// The link under the pointer changed ("" for none).
-    Hover { target: str }
-    /// The conflict bar's two answers.
-    KeepMine
-    LoadTheirs
-    /// The open files.
-    SwitchTo { file: u64 }
-    NextFile
-    PreviousFile
-    CloseFile { file: u64 }
-    ToggleSidebar
-    /// The sidebar's edge was dragged.
-    ResizeSidebar { width: f32 }
-    /// The search box: open it, or close it when it is open.
-    ToggleSwitcher
-    SwitcherQuery { text: str }
-    SwitcherStep { down: bool }
-    /// Go to the chosen result, or to number `at`.
-    SwitcherGo { at: Option<u64> }
-    /// The window's close button, or Quit.
-    Quit
-    /// Answers to the question about unsaved text: save it, give it up, or
-    /// don't close after all.
-    SaveFirst
-    DropText
-    StayOpen
-    /// The user has read the first problem with the config.
-    DismissProblem
+    Swap
 }

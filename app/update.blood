@@ -1,129 +1,41 @@
 /// What each message does to the app.
 namespace barkdown.app
 
-priv const ZOOM_STEP: f32 = 0.15
-
 pub fn on(mut app: barkdown.state.App, move msg: barkdown.view.Msg, mut cmds: ui.Cmds<barkdown.view.Msg>) {
-    // A clicked button or task has the keyboard now; copying needs it on the page.
-    if app.look.reading && msg is .ToggleTask { .. } | .ToggleSidebar | .ToggleTheme | .ToggleFont | .CycleMeasure | .ZoomIn | .ZoomOut | .ZoomReset { app.files[app.active].scroll.wait_for_focus() }
-    if app.look.reading && !is_for_window(msg) && !is_for_reading(msg) {
-        if msg is .Typed { .. } { app.status = reading_hint(app) }
-        if !(msg is .ReplaceOpen) {
-            if on_reading(mut app.files[app.active], move msg) is .Some(work) { app.queue(move work) }
-            return
-        }
-        app.set_reading(false)
-    }
-    if !is_for_window(msg) {
-        // One box at a time.
-        if msg is .FindOpen | .ReplaceOpen { app.switcher = .None }
-        if on_file(mut app.files[app.active], move msg, mut cmds) is .Some(work) { app.queue(move work) }
-        return
-    }
     match move msg {
-        .SwitchTo { file } => if app.find_file(file) is .Some(ix) { app.switch_to(ix) }
-        .NextFile => app.step(true)
-        .PreviousFile => app.step(false)
-        .CloseFile { file } => app.work.push(barkdown.state.Job { file, work: .Close })
-        .ToggleSidebar => app.toggle_sidebar()
-        .ResizeSidebar { width } => app.sidebar_w = .Some(width)
-        .ToggleSwitcher => if app.switcher is .Some(_) { app.close_switcher() } else {
-            app.open_switcher()
-            cmds.focus(barkdown.view.switcher_field())
+        .Do(command) => run_command(mut app, command, mut cmds)
+        .Queue(work) => {
+            // The press that asked for it is over.
+            app.files[app.active].dragging = false
+            app.files[app.active].pressed = .None
+            if work is .Quit && app.switcher is .Some(_) { app.close_switcher() }
+            app.queue(move work)
         }
+        .Edit(edit) => if app.look.reading {
+            if edit is .Typed { .. } { app.status = reading_hint(app) }
+        } else if on_edit(mut app.files[app.active], move edit, mut cmds) is .Some(work) { app.queue(move work) }
+        .Read(read) => on_read(mut app.files[app.active], read)
+        .Find(find) => on_find(mut app.files[app.active], move find, mut cmds)
+        .Travel(way) => app.files[app.active].scroll.travel = .Some(way)
+        .ToggleTask { block, task } => {
+            app.files[app.active].doc.toggle_task(block, task)
+            // The task has the keyboard now; copying needs it on the page.
+            if app.look.reading { app.files[app.active].scroll.wait_for_focus() }
+        }
+        .DragEnd => {
+            app.files[app.active].dragging = false
+            app.files[app.active].pressed = .None
+        }
+        .Hover { target } => app.hover = move target
+        .SwitchTo { file } => if app.find_file(file) is .Some(ix) { app.switch_to(ix) }
+        .CloseFile { file } => app.work.push(barkdown.state.Job { file, work: .Close })
+        .ResizeSidebar { width } => app.sidebar_w = .Some(width)
         .SwitcherQuery { text } => app.search_files(text)
         .SwitcherStep { down } => app.step_switcher(down)
         .SwitcherGo { at } => app.go_to_hit(at)
-        .FollowLink { target } => {
-            // The press that did it is over.
-            app.files[app.active].dragging = false
-            app.files[app.active].pressed = .None
-            app.queue(.FollowLink(move target))
-        }
-        .Hover { target } => app.hover = move target
-        .Save => app.queue(.Save)
-        .SaveAs => app.queue(.SaveAs)
-        .KeepMine => app.queue(.KeepMine)
-        .LoadTheirs => app.queue(.LoadTheirs)
-        .Open => app.queue(.Open)
-        .NewDoc => {
-            app.set_reading(false)
-            let page = barkdown.document.Document.new("")
-            let _ = page.enter(0, 0)
-            app.add(move page)
-        }
-        .Quit => {
-            if app.switcher is .Some(_) { app.close_switcher() }
-            app.queue(.Quit)
-        }
-        .SaveFirst => app.queue(.SaveFirst)
-        .DropText => app.queue(.DropText)
         .StayOpen => app.leaving = .None
         .DismissProblem => if !app.config.problems.is_empty() { app.config.problems.drop_front(1) }
-        .ToggleReading => {
-            app.set_reading(!app.look.reading)
-            app.wants_reading = app.look.reading
-        }
-        .ToggleTheme => app.look.light = !app.look.light
-        .ToggleFont => {
-            app.look.face = app.look.face.other()
-            app.check_font()
-        }
-        .CycleMeasure => app.look.measure = app.look.measure.next()
-        .ZoomIn => app.look.zoom(ZOOM_STEP)
-        .ZoomOut => app.look.zoom(-ZOOM_STEP)
-        .ZoomReset => app.look.scale = 1.0
-        _ => ()
     }
-}
-
-/// Messages about the window or the list of files, not the text on the page.
-priv fn is_for_window(msg: barkdown.view.Msg) -> bool {
-    msg is .FollowLink { .. } | .Hover { .. } | .Save | .SaveAs | .KeepMine | .LoadTheirs | .Open | .NewDoc
-        | .SwitchTo { .. } | .NextFile | .PreviousFile | .CloseFile { .. } | .ToggleSidebar | .ResizeSidebar { .. } | .ToggleSwitcher
-        | .SwitcherQuery { .. } | .SwitcherStep { .. } | .SwitcherGo { .. } | .Quit | .SaveFirst | .DropText | .StayOpen
-        | .DismissProblem | .ToggleReading | .ToggleTheme | .ToggleFont | .CycleMeasure | .ZoomIn | .ZoomOut | .ZoomReset
-}
-
-/// Messages about a page that is only read. The text stays as it is.
-priv fn on_reading(mut f: barkdown.state.OpenFile, move msg: barkdown.view.Msg) -> Option<barkdown.state.Work> {
-    f.pressed = .None
-    // A press on the page takes the keyboard from the find box.
-    if msg is .ReadFrom { .. } | .ReadTo { .. } | .ReadWord { .. } | .ReadBlock { .. } | .FocusEnd { f.in_find = false }
-    match move msg {
-        .ReadFrom { at, x, y } => {
-            f.doc.point_at(at)
-            f.dragging = true
-            f.pressed = .Some((x, y))
-        }
-        .ReadTo { at, x, y } => {
-            let anchor = (f.doc.selection() ?? (at, at)).0
-            if at == anchor { f.doc.point_at(at) } else { f.doc.select_to(at) }
-            f.dragging = true
-            f.scroll.drag = .Some((x, y))
-        }
-        .ReadWord { at } => {
-            f.doc.point_at(at)
-            if f.doc.editor is .Some(e) { f.doc.select_word(e.sel.caret) }
-        }
-        .ReadBlock { at } => {
-            f.doc.point_at(at)
-            f.doc.select_block()
-        }
-        .ReadAll => f.doc.select_all()
-        // Escape, or a press below the text.
-        .Blur | .FocusEnd => f.doc.unselect()
-        .DragEnd => f.dragging = false
-        .CopyText { text } => return .Some(.WriteClipboard(move text))
-        _ => ()
-    }
-    .None
-}
-
-/// Messages about the page that leave its text and caret alone, but for ticking
-/// a task.
-priv fn is_for_reading(msg: barkdown.view.Msg) -> bool {
-    msg is .Travel { .. } | .ToggleTask { .. } | .FindOpen | .FindQuery { .. } | .FindNext | .FindPrev | .FindClose
 }
 
 priv fn reading_hint(app: barkdown.state.App) -> str {
@@ -131,13 +43,39 @@ priv fn reading_hint(app: barkdown.state.App) -> str {
     "Reading mode, click \"read\" to edit"
 }
 
-/// What a message about the page does to the file on it. Answers work for the
-/// loop, if there is any.
-priv fn on_file(mut f: barkdown.state.OpenFile, move msg: barkdown.view.Msg, mut cmds: ui.Cmds<barkdown.view.Msg>) -> Option<barkdown.state.Work> {
-    if msg is .FindOpen | .FindQuery { .. } | .FindNext | .FindPrev | .FindClose | .ReplaceOpen | .ReplaceText { .. } | .ReplaceOne | .ReplaceAll | .UndoReplace | .FindSwap {
-        on_find(mut f, move msg, mut cmds)
-        return .None
+/// Selecting on a page that is only read. The text stays as it is.
+priv fn on_read(mut f: barkdown.state.OpenFile, msg: barkdown.view.ReadMsg) {
+    f.pressed = .None
+    // A press on the page takes the keyboard from the find box.
+    if !(msg is .All) { f.in_find = false }
+    match msg {
+        .From { at, x, y } => {
+            f.doc.point_at(at)
+            f.dragging = true
+            f.pressed = .Some((x, y))
+        }
+        .To { at, x, y } => {
+            let anchor = (f.doc.selection() ?? (at, at)).0
+            if at == anchor { f.doc.point_at(at) } else { f.doc.select_to(at) }
+            f.dragging = true
+            f.scroll.drag = .Some((x, y))
+        }
+        .Word { at } => {
+            f.doc.point_at(at)
+            if f.doc.editor is .Some(e) { f.doc.select_word(e.sel.caret) }
+        }
+        .Block { at } => {
+            f.doc.point_at(at)
+            f.doc.select_block()
+        }
+        .All => f.doc.select_all()
+        .Nothing => f.doc.unselect()
     }
+}
+
+/// What editing does to the file on the page. Answers work for the loop, if
+/// there is any.
+priv fn on_edit(mut f: barkdown.state.OpenFile, move msg: barkdown.view.EditMsg, mut cmds: ui.Cmds<barkdown.view.Msg>) -> Option<barkdown.state.Work> {
     let focus = f.doc.focus()
     f.goal_x = .None
     let work: Option<barkdown.state.Work> = .None
@@ -156,11 +94,6 @@ priv fn on_file(mut f: barkdown.state.OpenFile, move msg: barkdown.view.Msg, mut
             f.scroll.to_caret = true
         }
         .Compose { text, caret } => f.doc.compose(text, caret)
-        .ToggleTask { block, task } => {
-            f.doc.toggle_task(block, task)
-            f.scroll.to_caret = true
-            f.scroll.to_caret = false
-        }
         .Focus { block, at } => {
             // A press in the block being edited just moves the caret.
             let here = if f.doc.editor is .Some(e) { focus == .Some(block) && !e.is_gap() && !f.doc.blocks.is_empty() } else { false }
@@ -190,7 +123,6 @@ priv fn on_file(mut f: barkdown.state.OpenFile, move msg: barkdown.view.Msg, mut
             f.goal_x = .Some(goal_x)
             f.scroll.to_caret = true
         }
-        .DragEnd => f.dragging = false
         .SelectWord { at } => {
             f.doc.select_word(at)
             f.dragging = false
@@ -199,9 +131,6 @@ priv fn on_file(mut f: barkdown.state.OpenFile, move msg: barkdown.view.Msg, mut
             f.doc.select_block()
             f.dragging = false
         }
-        .Travel { by, down } => f.scroll.travel = .Some(barkdown.state.Travel { by, down })
-        // The rest is about the window, see `is_for_window`.
-        _ => ()
     }
     // An edit that moved the caret to another block must also move the
     // keyboard there, or later keys land on the old block and do nothing.
@@ -210,18 +139,16 @@ priv fn on_file(mut f: barkdown.state.OpenFile, move msg: barkdown.view.Msg, mut
 }
 
 /// The box keeps the keyboard while matches are walked through or replaced.
-priv fn on_find(mut f: barkdown.state.OpenFile, move msg: barkdown.view.Msg, mut cmds: ui.Cmds<barkdown.view.Msg>) {
-    if msg is .FindOpen | .ReplaceOpen { return open_find(mut f, msg is .ReplaceOpen, mut cmds) }
+priv fn on_find(mut f: barkdown.state.OpenFile, move msg: barkdown.view.FindMsg, mut cmds: ui.Cmds<barkdown.view.Msg>) {
     let .Some(find) = std.mem.replace(mut f.find, .None) else { return }
     match move msg {
-        .FindQuery { text } => {
+        .Query { text } => {
             f.in_find = true
             find.in_with = false
             find.search(mut f.doc, text)
         }
-        .FindNext => find.step(mut f.doc, true)
-        .FindPrev => find.step(mut f.doc, false)
-        .ReplaceText { text } => {
+        .Step { forward } => find.step(mut f.doc, forward)
+        .With { text } => {
             f.in_find = true
             find.in_with = true
             find.with = move text
@@ -230,13 +157,13 @@ priv fn on_find(mut f: barkdown.state.OpenFile, move msg: barkdown.view.Msg, mut
         }
         .ReplaceOne => find.replace(mut f.doc)
         .ReplaceAll => find.replace_all(mut f.doc)
-        .UndoReplace => find.undo(mut f.doc)
-        .FindSwap => {
+        .Undo => find.undo(mut f.doc)
+        .Swap => {
             find.in_with = find.replacing && !find.in_with
             f.find = .Some(move find)
             return focus_find(mut f, mut cmds)
         }
-        _ => return focus_doc(mut f, mut cmds)
+        .Close => return focus_doc(mut f, mut cmds)
     }
     f.scroll.to_caret = find.has_match()
     f.find = .Some(move find)

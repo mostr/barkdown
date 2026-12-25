@@ -29,27 +29,27 @@ priv fn reading_reply(app: barkdown.state.App, pages: Vec<PageBlock>, margin: f3
             // Else the page behind would take it for a press beside the text.
             if !(button is .Left) { return .Take }
             let at = offset_in(doc, page, left, ev.y)
-            if ev.mods.shift { return .Send(Msg.ReadTo { at, x: ev.rect.x + ev.x, y: ev.rect.y + ev.y }) }
-            if clicks == 2 { return .Send(Msg.ReadWord { at }) }
-            .Send(if clicks > 2 { Msg.ReadBlock { at } } else { Msg.ReadFrom { at, x: ev.x, y: ev.y } })
+            if ev.mods.shift { return .Send(Msg.Read(.To { at, x: ev.rect.x + ev.x, y: ev.rect.y + ev.y })) }
+            if clicks == 2 { return .Send(Msg.Read(.Word { at })) }
+            .Send(if clicks > 2 { Msg.Read(.Block { at }) } else { Msg.Read(.From { at, x: ev.x, y: ev.y }) })
         }
         .Move if app.file().dragging => {
             if app.file().pressed is .Some((x, y)) && (ev.x - x).abs() < SHAKE && (ev.y - y).abs() < SHAKE { return .Take }
-            .Send(Msg.ReadTo { at: offset_in(doc, page, left, ev.y), x: ev.rect.x + ev.x, y: ev.rect.y + ev.y })
+            .Send(Msg.Read(.To { at: offset_in(doc, page, left, ev.y), x: ev.rect.x + ev.x, y: ev.rect.y + ev.y }))
         }
         .Move => hover_reply(app.hover, link)
         .Leave => hover_reply(app.hover, .None)
         // A press that never moved is a click.
         .Up { .. } => {
-            if app.file().pressed is .Some(_) && link is .Some(target) { return .Send(Msg.FollowLink { target: target.clone() }) }
+            if app.file().pressed is .Some(_) && link is .Some(target) { return .Send(Msg.Queue(.FollowLink(target.clone()))) }
             .Send(Msg.DragEnd)
         }
         .Cancel => .Send(Msg.DragEnd)
         // Text gets a word on why nothing happens.
-        .Text { text } => .Send(Msg.Typed { text: text.clone() })
+        .Text { text } => .Send(Msg.Edit(.Typed { text: text.clone() }))
         .Key { key, .. } => match ui.edit_key(key, ev.mods) {
-            .Copy if has_selection(doc) => .Send(Msg.CopyText { text: selected_text(doc, pages) })
-            .SelectAll => .Send(Msg.ReadAll)
+            .Copy if has_selection(doc) => .Send(Msg.Queue(.WriteClipboard(selected_text(doc, pages))))
+            .SelectAll => .Send(Msg.Read(.All))
             _ => .Pass
         }
         _ => .Pass
