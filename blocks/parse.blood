@@ -7,14 +7,13 @@ namespace barkdown.blocks
 pub fn parse_blocks(src: str) -> Vec<Block> {
     let out: Vec<Block> = []
     let head = front_matter_end(src)
-    if head > 0 { out.push(Block { start: 0, end: head, node: .Raw { text: src[0..head].clone() } }) }
+    if head > 0 { out.push(raw_block(src, 0, head)) }
     let at = head
     md.parse_events(src[head..], .Gfm, |batch, mut inlines| {
-        let part = blocks_from_batch(batch, mut inlines)
-        for b in move part {
-            push_hidden(mut out, src, at, head + b.start)
-            at = head + b.end
-            out.push(Block { start: head + b.start, end: head + b.end, ..b })
+        for b in move blocks_from_batch(Source { batch, shift: head }, mut inlines) {
+            push_hidden(mut out, src, at, b.start)
+            at = b.end
+            out.push(move b)
         }
     })
     push_hidden(mut out, src, at, src.len())
@@ -31,7 +30,13 @@ priv fn push_hidden(mut out: Vec<Block>, src: str, from: u64, to: u64) {
     if a == b { return }
     a = barkdown.source.line_start(src, a)
     if a < from { a = from }
-    out.push(Block { start: a, end: b, node: .Raw { text: src[a..b].clone() } })
+    out.push(raw_block(src, a, b))
+}
+
+priv fn raw_block(src: str, start: u64, end: u64) -> Block {
+    let lines: Vec<u64> = [start]
+    for i in start..end { if src.byte(i) == '\n' { lines.push(i + 1) } }
+    Block { start, end, node: .Raw { text: src[start..end].clone(), lines } }
 }
 
 /// End of a YAML front matter block at the top of `src`, 0 without one. The
@@ -64,10 +69,29 @@ pub fn toggle_task(src: str, n: u64) -> str {
     "${src[0..at + 1]}${if src.byte(at + 1) == ' ' { "x" } else { " " }}${src[at + 2..]}"
 }
 
-@derive(Copy)
-enum FrameKind { Quote, List, Item }
+/// The stretches of `src` that can take bold and italic marks, leaving out code,
+/// HTML and the like: a paragraph with its soft line breaks, a heading, a cell.
+pub fn prose(src: str) -> Vec<md.Span> {
+    let out: Vec<md.Span> = []
+    let head = front_matter_end(src)
+    md.parse_events(src[head..], .Gfm, |batch, mut _inlines| {
+        let source = Source { batch, shift: head }
+        for ev in batch.events {
+            match ev {
+                .Heading { text, .. } | .Para { text, .. } => out.push(source.place(text))
+                .Table { text, layout } => { for row in table_cells(batch, text, layout) { for cell in row { out.push(source.place(cell)) } } }
+                _ => ()
+            }
+        }
+    })
+    out
+}
 
-struct Frame {
+@derive(Copy)
+priv enum FrameKind { Quote, List, Item }
+
+/// A quote, list or item whose end has not come yet.
+priv struct Frame {
     kind: FrameKind
     children: Vec<Node> = []
     items: Vec<Item> = []
@@ -78,138 +102,71 @@ struct Frame {
     task: Task = .None
 }
 
-priv fn pop_frame(mut stack: Vec<Frame>) -> Option<Frame> {
-    if stack.len() == 0 { return .None }
-    .Some(stack.pop() ?? Frame { kind: .Quote })
+/// The blocks being put together from the parser's events.
+priv struct Builder {
+    blocks: Vec<Block> = []
+    open: Vec<Frame> = []
+    /// Where the outermost open one starts.
+    start: u64 = 0
 }
 
-/// Pops the top frame. Nested frames fold their node into the new top; a frame
-/// popped at depth zero returns its node for the caller to finish as a block.
-priv fn close_frame(mut stack: Vec<Frame>) -> Option<Node> {
-    let .Some(frame) = pop_frame(mut stack) else { return .None }
-    let node = match frame.kind {
-        .Quote => Node.Quote { children: frame.children }
-        .List => Node.List { ordered: frame.ordered, start: frame.first, items: frame.items, tight: frame.tight }
-        .Item => Node.Para { runs: [] }
-    }
-    if stack.len() > 0 {
-        let n = stack.len() - 1
-        stack[n].children.push(node)
-        .None
-    } else {
-        .Some(node)
-    }
+priv fn Builder.begin(mut b: Builder, move frame: Frame, start: u64) {
+    if b.open.is_empty() { b.start = start }
+    b.open.push(move frame)
 }
 
-priv fn close_item(mut stack: Vec<Frame>) {
-    if stack.len() < 2 { return }
-    let .Some(item) = pop_frame(mut stack) else { return }
-    let list_at = stack.len() - 1
-    stack[list_at].items.push(Item { task: item.task, children: item.children })
+/// Puts a finished node into what is open around it, or out as a block.
+priv fn Builder.add(mut b: Builder, move node: Node, start: u64, end: u64) {
+    if b.open.is_empty() { return b.blocks.push(Block { start, end, node }) }
+    b.open[b.open.len() - 1].children.push(move node)
 }
 
-priv fn task_of(task: md.TaskState) -> Task {
-    match task {
-        .None => Task.None
-        .Unchecked => Task.Unchecked
-        .Checked => Task.Checked
+/// Finishes the innermost open one.
+priv fn Builder.finish(mut b: Builder, end: u64) {
+    let f = b.open.pop() ?? Frame { kind: .Item }
+    let start = b.start
+    match f.kind {
+        .Quote => b.add(.Quote { children: f.children }, start, end)
+        .List => b.add(.List { ordered: f.ordered, start: f.first, items: f.items, tight: f.tight }, start, end)
+        .Item => if !b.open.is_empty() { b.open[b.open.len() - 1].items.push(Item { task: f.task, children: f.children }) }
     }
 }
 
-priv fn blocks_from_batch(batch: md.Batch, mut inlines: md.Inlines) -> Vec<Block> {
-    let out: Vec<Block> = []
-    let stack: Vec<Frame> = []
-    let top_start: u64 = 0
+/// Finishes `count` quotes or lists, a list with its last item.
+priv fn Builder.finish_all(mut b: Builder, count: u64, end: u64) {
+    for _ in 0..count {
+        if !b.open.is_empty() && b.open[b.open.len() - 1].kind is .Item { b.finish(end) }
+        if !b.open.is_empty() { b.finish(end) }
+    }
+}
+
+priv fn blocks_from_batch(source: Source, mut inlines: md.Inlines) -> Vec<Block> {
+    let b = Builder {}
+    let text = source.batch.text
     let last_end: u64 = 0
-    for i in 0..batch.events.len() {
-        last_end = batch.sources[i].end
-        let depth_before = stack.len()
-        match batch.events[i] {
-            .Quote { count } => {
-                if count > 0 {
-                    if depth_before == 0 { top_start = batch.sources[i].start }
-                    for _ in 0..count { stack.push(Frame { kind: .Quote }) }
-                }
-            }
-            .EndQuote { count } => {
-                let closed: Option<Node> = .None
-                for _ in 0..count {
-                    match close_frame(mut stack) {
-                        .Some(node) => closed = .Some(node)
-                        .None => ()
-                    }
-                }
-                match move closed {
-                    .Some(node) => out.push(Block { start: top_start, end: batch.sources[i].end, node })
-                    .None => ()
-                }
-            }
+    for i in 0..source.batch.events.len() {
+        let (start, end) = (source.shift + source.batch.sources[i].start, source.shift + source.batch.sources[i].end)
+        last_end = end
+        match source.batch.events[i] {
+            .Quote { count } => { for _ in 0..count { b.begin(Frame { kind: .Quote }, start) } }
+            .EndQuote { count } | .EndList { count, .. } => b.finish_all(count, end)
             .Item { kind, position, task } => {
                 if position is .First { fit } {
-                    if depth_before == 0 { top_start = batch.sources[i].start }
-                    let first = match kind { .Ordered { start } => start, .Bullet => 1 }
-                    let frame = Frame { kind: .List, ordered: kind is .Ordered { .. }, first, tight: fit is .Tight }
-                    stack.push(frame)
+                    let first = match kind { .Ordered { start: n } => n, .Bullet => 1 }
+                    b.begin(Frame { kind: .List, ordered: kind is .Ordered { .. }, first, tight: fit is .Tight }, start)
                 }
-                stack.push(Frame { kind: .Item, task: task_of(task) })
+                b.begin(Frame { kind: .Item, task: match task { .None => .None, .Unchecked => .Unchecked, .Checked => .Checked } }, start)
             }
-            .EndItem => close_item(mut stack),
-            .EndList { count, .. } => {
-                let closed: Option<Node> = .None
-                for _ in 0..count {
-                    if stack.len() > 0 && stack[stack.len() - 1].kind is .Item {
-                        close_item(mut stack)
-                    }
-                    match close_frame(mut stack) {
-                        .Some(node) => closed = .Some(node)
-                        .None => ()
-                    }
-                }
-                match move closed {
-                    .Some(node) => out.push(Block { start: top_start, end: batch.sources[i].end, node })
-                    .None => ()
-                }
-            }
-            .Heading { level, text } => {
-                let runs: Vec<Run> = []
-                inline_runs(mut inlines, batch.text, text, mut runs)
-                push_leaf(mut stack, mut out, Node.Heading { level, runs }, batch.sources[i])
-            }
-            .Para { text, .. } => {
-                let runs: Vec<Run> = []
-                inline_runs(mut inlines, batch.text, text, mut runs)
-                push_leaf(mut stack, mut out, Node.Para { runs }, batch.sources[i])
-            }
-            .Rule => push_leaf(mut stack, mut out, Node.Rule, batch.sources[i]),
-            .Code { text, .. } => {
-                let body = std.text.from_utf8_slice(md.Span.slice(text, batch.text)) ?? ""
-                push_leaf(mut stack, mut out, Node.Code { text: body }, batch.sources[i])
-            }
-            .Raw { text } => {
-                let body = std.text.from_utf8_slice(md.Span.slice(text, batch.text)) ?? ""
-                push_leaf(mut stack, mut out, Node.Raw { text: body }, batch.sources[i])
-            }
-            .Table { text, layout } => {
-                let node = table_node(mut inlines, batch, text, layout)
-                push_leaf(mut stack, mut out, node, batch.sources[i])
-            }
+            .EndItem => b.finish(end)
+            .Heading { level, text: span } => b.add(.Heading { level, runs: inline_runs(mut inlines, source, span) }, start, end)
+            .Para { text: span, .. } => b.add(.Para { runs: inline_runs(mut inlines, source, span) }, start, end)
+            .Rule => b.add(.Rule, start, end)
+            .Code { text: span, .. } => b.add(.Code { text: std.text.from_utf8_slice(span.slice(text)) ?? "", lines: source.lines(span) }, start, end)
+            .Raw { text: span } => b.add(.Raw { text: std.text.from_utf8_slice(span.slice(text)) ?? "", lines: source.lines(span) }, start, end)
+            .Table { text: span, layout } => b.add(table_node(mut inlines, source, span, layout), start, end)
         }
     }
-    // Containers left open at EOF close at the last event's source end.
-    while stack.len() > 0 {
-        match close_frame(mut stack) {
-            .Some(node) => out.push(Block { start: top_start, end: last_end, node })
-            .None => ()
-        }
-    }
-    out
-}
-
-priv fn push_leaf(mut stack: Vec<Frame>, mut out: Vec<Block>, move node: Node, span: md.Span) {
-    if stack.len() > 0 {
-        let n = stack.len() - 1
-        stack[n].children.push(node)
-    } else {
-        out.push(Block { start: span.start, end: span.end, node })
-    }
+    // What is still open at the end of the text ends there.
+    b.finish_all(b.open.len(), last_end)
+    b.blocks
 }

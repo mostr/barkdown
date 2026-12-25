@@ -70,14 +70,13 @@ test "finding marks the match on the finished page and scrolls there" {
     hit(mut d, .Escape, PLAIN)
     assert rect(d, barkdown.view.mark_id(60, 0)).x < 0.0
 }
-test "a match over a wrap, in bold and in a heading is marked as it is drawn" {
-    let src = "one **two** three"
-    let rows: Vec<barkdown.layout.RenderedRow> = [
-        barkdown.layout.RenderedRow { x: 10.0, y: 0.0, w: 80.0, h: 20.0, pieces: [barkdown.layout.Piece { text: "one", w: 30.0 }, barkdown.layout.Piece { text: " ", w: 10.0, is_space: true }, barkdown.layout.Piece { text: "two", w: 30.0 }] }
-        barkdown.layout.RenderedRow { x: 10.0, y: 20.0, w: 80.0, h: 20.0, pieces: [barkdown.layout.Piece { text: "three", w: 50.0 }] }
-    ]
-    let marks = barkdown.layout.marked(src, rows, 2, 14)
-    assert marks == [ui.Rect.new(30.0, 0.0, 50.0, 20.0), ui.Rect.new(10.0, 20.0, 20.0, 20.0)]
+test "a match over bold and spaces is marked as it is drawn, from its first letter to its last" {
+    let d = reading("one **two** three")
+    hit(mut d, .Char { ch: 'f' }, CMD)
+    say(mut d, "e **two** thr")
+    let (one, three, mark) = (word_rect(d, "one"), word_rect(d, "three"), rect(d, barkdown.view.mark_id(0, 0)))
+    // A match has an outline a little off the letters.
+    assert (mark.x + 2.0 - one.x - one.w * 2.0 / 3.0).abs() < 3.0 && (mark.x + mark.w - 2.0 - three.x - three.w * 3.0 / 5.0).abs() < 3.0
 }
 test "Space, arrows, Home and End move the page while reading" {
     let d = reading("line\n\n".repeat(80))

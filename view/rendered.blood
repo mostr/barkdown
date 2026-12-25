@@ -38,8 +38,8 @@ fn Pen.render(mut p: Pen, node: barkdown.blocks.Node, at: Spot, mut v: ui.View<M
     match node {
         .Heading { level, runs } => p.render_runs(in_bold(runs), barkdown.layout.text_size(level, scale), at, mut v)
         .Para { runs, .. } => p.render_runs(runs, barkdown.layout.text_size(0, scale), at, mut v)
-        .Code { text } => p.render_code(text, at, mut v)
-        .Raw { text } => p.render_raw(text, at, mut v)
+        .Code { text, lines } => p.render_code(text, lines, at, mut v)
+        .Raw { text, lines } => p.render_raw(text, lines, at, mut v)
         .Rule => {
             // As tall as the line it is written on.
             let h = barkdown.layout.LINE_H * scale
@@ -146,6 +146,7 @@ fn Pen.render_runs(mut p: Pen, runs: Vec<barkdown.blocks.Run>, size: f32, at: Sp
     let text_h = barkdown.layout.line_height(size, look.scale, tight(look))
     let pieces = barkdown.layout.run_pieces(p.without_missing_pictures(runs))
     for piece in mut pieces {
+        if piece.hard { continue }
         piece.w = v.measure_text(piece.text, font_for(piece.style, look, size))
         if piece.image is .Some(target) && p.picture(target) is .Some(pic) {
             let fit = pic.fit(at.width, look.scale)
@@ -165,7 +166,7 @@ fn Pen.render_runs(mut p: Pen, runs: Vec<barkdown.blocks.Run>, size: f32, at: Sp
         v.row_ix(i, ui.Box { h: .Fixed(h), align: if h > text_h { .End } else { .Start } }) { mut v =>
             render_line(lines[i], ui.Rect.new(inset, h - text_h, at.width, text_h), size, at.quiet, look, mut v)
         }
-        p.rows.push(barkdown.layout.RenderedRow { x: at.x, y, w: at.width, h, inset, pieces: lines[i].clone(), serif: look.serif, follows: if i == 0 { .Line } else { .Space } })
+        p.rows.push(barkdown.layout.RenderedRow { x: at.x, y, w: at.width, h, inset, pieces: lines[i].clone(), serif: look.serif, follows: if i == 0 || barkdown.layout.is_broken(lines[i - 1]) { .Line } else { .Space } })
         y += h
     }
     y - at.y
@@ -178,6 +179,7 @@ priv fn render_line(line: Vec<barkdown.layout.Piece>, box: ui.Rect, size: f32, q
     let sunk = top_left(0.0, 2.0 * sink(look, size))
     if box.x > 0.0 { v.spacer("sh", .Fixed(box.x), .Fixed(box.h)) }
     for i in 0..line.len() {
+        if line[i].hard { continue }
         let style = v.style(ui.Style { color: .Some(ink_for(line[i].style, quiet, look)), font: font_for(line[i].style, look, size) })
         // Exactly the measured width: what a click is mapped with.
         v.row_ix(i, ui.Box { w: .Fixed(line[i].w), h: .Fixed(std.num.max(box.h, line[i].h)), align: .Center, pad: if line[i].style.code { sunk } else { ui.Insets {} } }) { mut v => render_piece(line[i], box.h, style, mut v) }
@@ -212,7 +214,7 @@ priv fn render_piece(piece: barkdown.layout.Piece, line_h: f32, style: ui.StyleI
 
 /// A code block: the same rows the code editor lays out, so entering and
 /// leaving it moves nothing.
-priv fn Pen.render_code(mut p: Pen, text: str, at: Spot, mut v: ui.View<Msg>) -> f32 {
+priv fn Pen.render_code(mut p: Pen, text: str, lines: Vec<u64>, at: Spot, mut v: ui.View<Msg>) -> f32 {
     let look = p.app.look()
     let width = at.width - 2.0 * CODE_PAD_X
     let body = if text.ends_with("\n") { text[0..text.len() - 1] } else { text }
@@ -220,25 +222,35 @@ priv fn Pen.render_code(mut p: Pen, text: str, at: Spot, mut v: ui.View<Msg>) ->
     let shell = v.style(ui.Style { bg: .Some(code_bg(look.light)), radius: CODE_CORNER, pad: ui.Insets.xy(CODE_PAD_X, CODE_PAD_Y), clip_children: true })
     let inner = Spot { x: at.x + CODE_PAD_X, y: at.y + CODE_PAD_Y, width, ..at }
     let h: f32 = 0.0
-    v.col("code", ui.Box { w: .Fixed(at.width), style: shell }) { mut v => h = p.render_rows(rows, paper(look.light), inner, mut v) }
+    v.col("code", ui.Box { w: .Fixed(at.width), style: shell }) { mut v => h = p.render_rows(rows, lines, paper(look.light), inner, mut v) }
     h + 2.0 * CODE_PAD_Y
 }
 
 /// HTML, which is not carried out: its source, as the editor lays it out too,
 /// and out of the way.
-priv fn Pen.render_raw(mut p: Pen, text: str, at: Spot, mut v: ui.View<Msg>) -> f32 {
+priv fn Pen.render_raw(mut p: Pen, text: str, lines: Vec<u64>, at: Spot, mut v: ui.View<Msg>) -> f32 {
     let look = p.app.look()
     let rows = barkdown.layout.source_rows(text.trim_end(), at.width, look.scale, barkdown.layout.TIGHT, true) { t, style, size => v.measure_text(t, font_for(style, look, size)) }
     let h: f32 = 0.0
-    v.col("raw", ui.Box { w: .Fixed(at.width) }) { mut v => h = p.render_rows(rows, muted(look.light), at, mut v) }
+    v.col("raw", ui.Box { w: .Fixed(at.width) }) { mut v => h = p.render_rows(rows, lines, muted(look.light), at, mut v) }
     h
 }
 
-/// Draws source rows in one plain ink and returns their height.
-priv fn Pen.render_rows(mut p: Pen, rows: Vec<barkdown.layout.SourceRow>, ink: ui.Color, at: Spot, mut v: ui.View<Msg>) -> f32 {
+/// Draws source rows in one plain ink and returns their height. `lines` is where
+/// each source line starts in the document.
+priv fn Pen.render_rows(mut p: Pen, move rows: Vec<barkdown.layout.SourceRow>, lines: Vec<u64>, ink: ui.Color, at: Spot, mut v: ui.View<Msg>) -> f32 {
     let end: f32 = 0.0
+    // The next source line, and where the text of the row is in the document.
+    let line: u64 = 0
+    let from: u64 = 0
     for i in 0..rows.len() {
-        let r = rows[i]
+        let wraps = barkdown.layout.is_soft_wrap(rows, i)
+        if !wraps {
+            from = lines.get(line) ?? p.app.file().doc.source_start(p.block)
+            line += 1
+        }
+        let r = rows[i].placed_at(from)
+        from += r.end - r.start
         let style = v.style(ui.Style { color: .Some(ink), font: bar_font(p.app.look(), r.size) })
         v.row_ix(i, ui.Box { h: .Fixed(r.h), align: .Center }) { mut v =>
             if r.pieces.any({ piece => piece.ink is .Emoji }) {
@@ -249,7 +261,7 @@ priv fn Pen.render_rows(mut p: Pen, rows: Vec<barkdown.layout.SourceRow>, ink: u
                 v.text("t", if r.pieces.is_empty() { " " } else { barkdown.layout.text_of(r.pieces) }, style)
             }
         }
-        p.rows.push(barkdown.layout.RenderedRow { x: at.x, y: at.y + r.y, w: at.width, h: r.h, pieces: r.pieces.clone(), breaks: !barkdown.layout.is_soft_wrap(rows, i), follows: if barkdown.layout.is_soft_wrap(rows, i) { .Direct } else { .Line } })
+        p.rows.push(barkdown.layout.RenderedRow { x: at.x, y: at.y + r.y, w: at.width, h: r.h, pieces: r.pieces.clone(), at: from, follows: if wraps { .Direct } else { .Line } })
         end = r.y + r.h
     }
     end

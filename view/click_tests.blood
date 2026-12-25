@@ -30,10 +30,13 @@ test "a click at any zoom lands on the word" {
     let d = open_in(move app, 800.0, 2400.0)
     assert click_word(mut d, "ff") == "ff"
 }
-test "a click beside a picture finds the text" {
-    let picture = barkdown.layout.Piece { text: "alt", w: 40.0, image: .Some("a.png") }
-    let row = barkdown.layout.RenderedRow { x: 0.0, y: 0.0, w: 200.0, h: 30.0, pieces: [picture, barkdown.layout.Piece { text: " ", w: 8.0, is_space: true }, barkdown.layout.Piece { text: "word", w: 32.0 }] }
-    assert barkdown.layout.source_at_point("![alt](a.png) word", [row], 49.0, 10.0) == 14
+test "a click after a character the source spells out lands right after it" {
+    for (text, word) in [("a &copy;x", "©"), ("a &lt;x", "<"), ("a \\*x", "*")] {
+        let d = open(text)
+        let r = word_rect(d, word)
+        send(mut d, ui.Input.Down { x: r.x + r.w - 0.5, y: r.y + r.h / 2.0 })
+        assert drawn(d.app.file().doc).ends_with("‸x")
+    }
 }
 test "ticking a nested task ticks that one" {
     let d = open("- [x] aa\n  - [ ] bb\n  - [ ] cc\n- [ ] dd")

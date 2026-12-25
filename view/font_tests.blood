@@ -70,7 +70,7 @@ test "the shortcut and the button change the font, without the font file it stay
 fn finds_letters(word: str, widths: Vec<f32>) -> bool {
     let total = widths.fold(0.0f32) { a, w => a + w }
     let row = barkdown.layout.SourceRow { start: 0, end: word.len(), x: 0.0, w: total, pieces: [barkdown.layout.Piece { text: word.clone(), w: total }], y: 0.0, h: 20.0, size: 17.0 }
-    let drawn = barkdown.layout.RenderedRow { x: 0.0, y: 0.0, w: total, h: 20.0, pieces: [barkdown.layout.Piece { text: word.clone(), w: total }], serif: true }
+    let drawn = barkdown.layout.RenderedRow { x: 0.0, y: 0.0, w: total, h: 20.0, pieces: [barkdown.layout.Piece { text: word.clone(), src: md.Span { start: 0, end: word.len() }, w: total }], serif: true }
     let left: f32 = 0.0
     let at: u64 = 0
     for i in 0..widths.len() {
@@ -78,7 +78,7 @@ fn finds_letters(word: str, widths: Vec<f32>) -> bool {
         while !word.is_char_boundary(next) { next += 1 }
         for (x, found) in [(left + widths[i] * 0.3, at), (left + widths[i] * 0.7, next)] {
             if barkdown.layout.offset_at([row.clone()], x, 5.0, true) != found { return false }
-            if barkdown.layout.source_at_point(word, [drawn.clone()], x, 5.0) != found { return false }
+            if barkdown.layout.source_at_point([drawn.clone()], x, 5.0) != .Some(found) { return false }
         }
         left += widths[i]
         at = next

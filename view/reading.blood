@@ -60,16 +60,14 @@ priv fn has_selection(doc: barkdown.document.Document) -> bool { if doc.selectio
 
 /// The document offset of what is drawn at a point of the column.
 priv fn offset_in(doc: barkdown.document.Document, page: PageBlock, x: f32, y: f32) -> u64 {
-    doc.source_start(page.ix) + barkdown.layout.source_at_point(doc.block_source(page.ix), page.rows, x, y - page.top)
+    barkdown.layout.source_at_point(page.rows, x, y - page.top) ?? doc.blocks[page.ix].start
 }
 
-/// The selected part of block `ix` within its source; `.None` without any.
+/// What is selected, when that reaches into block `ix`.
 priv fn selected_in(doc: barkdown.document.Document, ix: u64) -> Option<(u64, u64)> {
     let .Some((anchor, caret)) = doc.selection() else { return .None }
     let (lo, hi) = (std.num.min(anchor, caret), std.num.max(anchor, caret))
-    if lo == hi || lo >= doc.blocks[ix].end || hi <= doc.blocks[ix].start { return .None }
-    let start = doc.source_start(ix)
-    .Some((std.num.max(lo, start) - start, std.num.max(hi, start) - start))
+    if lo == hi || lo >= doc.blocks[ix].end || hi <= doc.blocks[ix].start { .None } else { .Some((lo, hi)) }
 }
 
 /// What is selected, as it is drawn; blocks are a blank line apart.
@@ -77,7 +75,7 @@ priv fn selected_text(doc: barkdown.document.Document, pages: Vec<PageBlock>) ->
     let parts: Vec<str> = []
     for page in pages {
         let .Some((lo, hi)) = selected_in(doc, page.ix) else { continue }
-        let text = barkdown.layout.drawn_text(doc.block_source(page.ix), page.rows, lo, hi)
+        let text = barkdown.layout.drawn_text(page.rows, lo, hi)
         if !text.is_empty() { parts.push(text) }
     }
     std.text.join(parts, "\n\n")
@@ -98,7 +96,7 @@ priv fn draw_marks(app: barkdown.state.App, ix: u64, rows: Vec<barkdown.layout.R
     let .Some((lo, hi)) = selected_in(doc, ix) else { return }
     let is_match = if app.file().find is .Some(find) { find.is_showing(doc) } else { false }
     let style = v.style(if is_match { ui.Style { bg: .Some(mark_tint(light)), border: .Some(mark_edge(light)), border_w: 1.0, radius: 4.0 } } else { ui.Style { bg: .Some(select_tint(light)) } })
-    let boxes = barkdown.layout.marked(doc.block_source(ix), rows, lo, hi, is_match)
+    let boxes = barkdown.layout.marked(rows, lo, hi, is_match)
     v.stack("marks", ui.Box { w: .Fill, h: .Hug }) { mut v =>
         for k in 0..boxes.len() {
             // The outline stands a little off the letters.

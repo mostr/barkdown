@@ -34,7 +34,8 @@ pub enum Msg {
 
 @derive(Eq, Show)
 pub enum EditMsg {
-    /// Click on a rendered block: focus it with the caret at `at`.
+    /// Click on a rendered block: focus it with the caret at
+    /// document offset `at`.
     Focus { block: u64, at: u64 }
     /// Click in the empty space below the text: a new line at the end.
     FocusEnd

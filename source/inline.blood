@@ -94,9 +94,9 @@ priv fn strike_pair(text: str, at: u64, to: u64) -> Option<Pair> {
 }
 
 priv fn link_pair(text: str, at: u64, to: u64) -> Option<Pair> {
-    let label_end = closing_bracket(text, at, to, '[', ']')
+    let label_end = closing_bracket(text, at, to)
     if label_end + 1 >= to || label_end == at + 1 || text.byte(label_end + 1) != '(' { return .None }
-    let end = closing_bracket(text, label_end + 1, to, '(', ')')
+    let end = closing_bracket(text, label_end + 1, to)
     if end >= to { return .None }
     .Some(Pair { open: at, inner: at + 1, inner_end: label_end, end: end + 1, kind: .Link })
 }
@@ -135,9 +135,11 @@ priv fn hugs_right(text: str, at: u64, to: u64) -> bool { at < to && !is_blank(t
 /// One byte, or two when a backslash escapes the next.
 priv fn step_over(text: str, at: u64) -> u64 { if text.byte(at) == '\\' { 2 } else { 1 } }
 
-/// Where the bracket opened at `at` closes, minding nesting and escapes, or
-/// `to` when it does not.
-priv fn closing_bracket(text: str, at: u64, to: u64, open: u8, close: u8) -> u64 {
+/// Where the `[` or `(` at `at` closes, minding nesting and escapes, or `to`
+/// when it does not.
+pub fn closing_bracket(text: str, at: u64, to: u64) -> u64 {
+    let open = text.byte(at)
+    let close: u8 = if open == '[' { ']' } else { ')' }
     let depth: u64 = 0
     let i = at
     while i < to {
@@ -152,6 +154,14 @@ priv fn closing_bracket(text: str, at: u64, to: u64, open: u8, close: u8) -> u64
     to
 }
 
+/// Where the entity (`&amp;`) at `at` ends, or `at` without one.
+pub fn entity_end(text: str, at: u64, to: u64) -> u64 {
+    if text.byte(at) != '&' { return at }
+    let k = at + 1
+    while k < to && (std.text.is_ascii_alnum(text.byte(k)) || text.byte(k) == '#') { k += 1 }
+    if k > at + 1 && k < to && text.byte(k) == ';' { k + 1 } else { at }
+}
+
 /// Where the tag (`<b>`, `<https://…>`), entity (`&amp;`), reference label (the
 /// second half of `[text][label]`) or bare address at `at` ends, or `at`.
 priv fn unit_end(text: str, from: u64, at: u64, to: u64) -> u64 {
@@ -161,13 +171,9 @@ priv fn unit_end(text: str, from: u64, at: u64, to: u64) -> u64 {
             let end = text.find_from(">", at) ?? to
             if end < to { end + 1 } else { at }
         }
-        '&' => {
-            let k = at + 1
-            while k < to && (std.text.is_ascii_alnum(text.byte(k)) || text.byte(k) == '#') { k += 1 }
-            if k > at + 1 && k < to && text.byte(k) == ';' { k + 1 } else { at }
-        }
+        '&' => entity_end(text, at, to)
         '[' if at > from && text.byte(at - 1) == ']' => {
-            let end = closing_bracket(text, at, to, '[', ']')
+            let end = closing_bracket(text, at, to)
             if end < to { end + 1 } else { at }
         }
         'h' | 'w' if at == from || !std.text.is_ascii_alnum(text.byte(at - 1)) => {

@@ -121,14 +121,8 @@ priv fn edit_range(d: Document, ix: u64) -> (u64, u64) {
     (inner, if close > inner { close - 1 } else { inner })
 }
 
-/// Where in the text `block_source` begins.
-pub fn Document.source_start(d: Document, ix: u64) -> u64 { edit_range(d, ix).0 }
-
-/// The source of block `ix` that clicks and links resolve against.
-pub fn Document.block_source(d: Document, ix: u64) -> view str from { d } {
-    let (a, b) = edit_range(d, ix)
-    d.text[a..b]
-}
+/// Where the editable text of block `ix` starts.
+pub fn Document.source_start(d: Document, ix: u64) -> u64 { if ix < d.blocks.len() { edit_range(d, ix).0 } else { d.text.len() } }
 
 priv fn editor_on(d: Document, ix: u64, caret: u64) -> barkdown.editor.Editor {
     let (a, b) = edit_range(d, ix)

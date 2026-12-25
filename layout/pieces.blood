@@ -4,6 +4,8 @@ namespace barkdown.layout
 
 pub struct Piece {
     pub text: str
+    /// What it was written as, for rendered text.
+    pub src: md.Span = md.Span { start: 0, end: 0 }
     pub style: barkdown.blocks.RunStyle = barkdown.blocks.RunStyle {}
     /// The target of the link it belongs to.
     pub link: Option<str> = .None
@@ -37,13 +39,18 @@ pub enum Ink {
 pub fn run_pieces(runs: Vec<barkdown.blocks.Run>) -> Vec<Piece> {
     let out: Vec<Piece> = []
     for run in runs {
-        let base = Piece { text: "", style: run.style, link: run.dest.clone(), image: run.image.clone() }
-        if run.hard {
-            out.push(Piece { text: "\n", hard: true, ..base })
-        } else if run.image is .Some(_) {
+        let base = Piece { text: "", src: run.src, style: run.style, link: run.dest.clone(), image: run.image.clone(), hard: run.hard }
+        if run.hard || run.image is .Some(_) {
             out.push(Piece { text: run.text.clone(), ..base })
-        } else {
-            push_words(mut out, run.text, base)
+            continue
+        }
+        let first = out.len()
+        push_words(mut out, run.text, base)
+        if !run.is_plain() { continue }
+        let at = run.src.start
+        for i in first..out.len() {
+            out[i].src = md.Span { start: at, end: at + out[i].text.len() }
+            at = out[i].src.end
         }
     }
     out
@@ -79,6 +86,15 @@ priv fn push_emoji_word(mut out: Vec<Piece>, word: str, base: Piece) {
     if from < word.len() { out.push(Piece { text: word[from..].clone(), ..base.clone() }) }
 }
 
+/// Written in the source just as it reads.
+fn Piece.is_plain(p: Piece) -> bool { p.image is .None && p.src.len() == p.text.len() }
+
+/// The part `from..to` of `p`, `w` wide.
+priv fn Piece.part(p: Piece, from: u64, to: u64, w: f32) -> Piece {
+    let src = if p.is_plain() { md.Span { start: p.src.start + from, end: p.src.start + to } } else { p.src }
+    Piece { text: p.text[from..to].clone(), src, w, ..p.clone() }
+}
+
 priv fn is_gap(b: u8) -> bool { b == ' ' || b == '\t' }
 
 /// Cuts words wider than `max_w` (URLs, unspaced scripts) into parts that fit,
@@ -99,14 +115,14 @@ pub fn split_wide(move pieces: Vec<Piece>, max_w: f32, measure: (str, barkdown.b
             let next = std.text.next_grapheme(p.text, at)
             let cw = measure(p.text[at..next].clone(), p.style)
             if at > from && w + cw > max_w {
-                out.push(Piece { text: p.text[from..at].clone(), w, ..p.clone() })
+                out.push(p.part(from, at, w))
                 from = at
                 w = 0.0
             }
             w += cw
             at = next
         }
-        out.push(Piece { text: p.text[from..].clone(), w, ..p.clone() })
+        out.push(p.part(from, p.text.len(), w))
     }
     out
 }

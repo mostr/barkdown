@@ -48,7 +48,7 @@ fn wrap(src: str, width: f32) -> str {
     let .Para { runs, .. } = barkdown.blocks.parse_blocks(src)[0].node else { return "" }
     let pieces = barkdown.layout.run_pieces(runs)
     for p in mut pieces { p.w = p.text.len().to_f32() }
-    std.text.join([barkdown.layout.text_of(l) for l in barkdown.layout.wrap(move pieces, width, .Trim)], "|")
+    std.text.join([barkdown.layout.text_of(l) for l in barkdown.layout.wrap(move pieces, width, .Trim)], "|").replace("\n", "")
 }
 test "rendered text trims spaces at wraps and keeps glued pieces together" {
     assert wrap("aa bb cc", 5.0) == "aa bb|cc"

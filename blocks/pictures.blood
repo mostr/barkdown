@@ -13,7 +13,7 @@ priv fn from_node(node: Node, mut out: Vec<str>) {
         .Heading { runs, .. } | .Para { runs, .. } => from_runs(runs, mut out)
         .Quote { children } => { for c in children { from_node(c, mut out) } }
         .List { items, .. } => { for item in items { for c in item.children { from_node(c, mut out) } } }
-        .Table { rows, .. } => { for row in rows { for cell in row { from_runs(cell, mut out) } } }
+        .Table { rows, .. } => { for row in rows { for cell in row { from_runs(cell.runs, mut out) } } }
         .Code { .. } | .Raw { .. } | .Rule => ()
     }
 }

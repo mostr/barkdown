@@ -1,123 +1,222 @@
-/// Inline events to runs, and tables to rows of them.
+/// Inline events to runs that know where they were written. The parser gives the
+/// text in order but not its place, so it is followed through the source.
 namespace barkdown.blocks
 
-priv fn push_run(mut runs: Vec<Run>, text: str, style: RunStyle, dest: Option<str>, hard: bool) {
-    if text.len() == 0 { return }
-    if !hard && runs.len() > 0 {
-        let n = runs.len() - 1
-        if runs[n].style == style && runs[n].dest == dest && !runs[n].hard && runs[n].image is .None {
-            runs[n].text.push(text)
-            return
-        }
-    }
-    runs.push(Run { text: text.clone(), style, dest: dest.clone(), hard })
+/// What the parser reads, and how far on in the document that starts.
+struct Source { batch: view md.Batch, shift: u64 }
+
+/// Where the parsed text `span` is in the document.
+fn Source.place(s: Source, span: md.Span) -> md.Span {
+    let at = s.batch.source_span(span)
+    md.Span { start: s.shift + at.start, end: s.shift + at.end }
 }
 
-priv fn inline_runs(mut inlines: md.Inlines, text: [u8], span: md.Span, mut runs: Vec<Run>) {
+/// Where each line of the parsed text `span` starts in the document.
+fn Source.lines(s: Source, span: md.Span) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let at = span.start
+    while at < span.end {
+        let next = std.num.min(std.bytes.find_byte(s.batch.text, at, span.end, '\n') + 1, span.end)
+        out.push(s.place(md.Span { start: at, end: next }).start)
+        at = next
+    }
+    out
+}
+
+/// Goes through the source of one paragraph, heading or cell along with the
+/// parser's events.
+priv struct Follower {
+    text: str
+    /// Where `text` starts in the parsed text.
+    base: u64
+    /// Everything before this has been told.
+    at: u64 = 0
+    runs: Vec<Run> = []
+}
+
+priv fn inline_runs(mut inlines: md.Inlines, source: Source, span: md.Span) -> Vec<Run> {
+    let f = Follower { text: std.text.from_utf8_slice(span.slice(source.batch.text)) ?? "", base: span.start }
     let bold: u64 = 0
     let italic: u64 = 0
     let strike: u64 = 0
     let link: Option<str> = .None
-    // Inside a picture all text is alt text and collects here.
-    let picture: Option<str> = .None
-    let alt: str = ""
-    inlines.parse(md.Span.slice(span, text)) { ev =>
+    // Inside a picture all text is alt text. It stays the picture's own: where
+    // `f.runs` and the source were when it began.
+    let picture: Option<(str, u64, u64)> = .None
+    inlines.parse(span.slice(source.batch.text)) { ev =>
+        let style = RunStyle { bold: bold > 0, italic: italic > 0, strike: strike > 0, link: link is .Some(_) }
         match ev {
-            .Text { text: body } | .Code { text: body } if picture is .Some(_) => alt.push(std.text.from_utf8_slice(body) ?? "")
-            .Text { text: body } => {
-                let st = RunStyle {
-                    bold: bold > 0, italic: italic > 0, strike: strike > 0,
-                    code: false, link: link is .Some(_),
-                }
-                push_run(mut runs, std.text.from_utf8_slice(body) ?? "", st, link, false)
+            .Text { text } => f.push(source, text, style, link)
+            .Code { text } => {
+                let ticks = barkdown.source.run_len(f.text, f.at, f.text.len(), '`')
+                f.at += ticks
+                f.push(source, text, RunStyle { code: true }, .None)
+                f.at = (f.text.find_from("`", f.at) ?? f.at) + ticks
             }
-            .Code { text: body } => {
-                push_run(mut runs, std.text.from_utf8_slice(body) ?? "", RunStyle { code: true }, .None, false)
-            }
-            .Html { text: body } => {
-                push_run(mut runs, std.text.from_utf8_slice(body) ?? "", RunStyle { code: true }, .None, false)
-            }
-            .Autolink { kind, text: body, safe } => {
-                if safe {
-                    let label = std.text.from_utf8_slice(body) ?? ""
-                    let dest = match kind {
-                        .Email => "mailto:${label}"
-                        .Www => "http://${label}"
-                        _ => label.clone()
-                    }
-                    push_run(mut runs, label, RunStyle { link: true }, .Some(dest), false)
-                } else {
-                    push_run(mut runs, std.text.from_utf8_slice(body) ?? "", RunStyle {}, .None, false)
-                }
+            .Html { text } => f.push(source, text, RunStyle { code: true }, .None)
+            .Autolink { kind, text, safe } => {
+                let label = std.text.from_utf8_slice(text) ?? ""
+                let dest = match kind { .Email => "mailto:${label}", .Www => "http://${label}", _ => label }
+                if safe { f.push(source, text, RunStyle { link: true }, .Some(dest)) } else { f.push(source, text, RunStyle {}, .None) }
+                f.skip(">", 1)
             }
             .Open { tag } => {
                 match tag { .Em => italic += 1, .Strong => bold += 1, .Del => strike += 1 }
+                f.skip("*_~", if tag is .Em { 1 } else { 2 })
             }
             .Close { tag } => {
-                match tag {
-                    .Em => { if italic > 0 { italic -= 1 } }
-                    .Strong => { if bold > 0 { bold -= 1 } }
-                    .Del => { if strike > 0 { strike -= 1 } }
-                }
+                match tag { .Em => italic -= 1, .Strong => bold -= 1, .Del => strike -= 1 }
+                f.skip("*_~", if tag is .Em { 1 } else { 2 })
             }
-            .Link { dest, safe: _ } => { link = .Some(std.text.from_utf8_slice(dest) ?? "") }
-            .EndLink => { link = .None }
+            .Link { dest, .. } => {
+                link = .Some(std.text.from_utf8_slice(dest) ?? "")
+                f.skip("[", 1)
+            }
+            .EndLink => {
+                link = .None
+                f.skip_target()
+            }
             .Image { dest, .. } => {
-                picture = .Some(std.text.from_utf8_slice(dest) ?? "")
-                alt = ""
+                picture = .Some((std.text.from_utf8_slice(dest) ?? "", f.runs.len(), f.at))
+                f.skip("![", 2)
             }
             .EndImage => {
-                let target = std.mem.replace(mut picture, .None) ?? ""
-                // Without its picture this is ordinary text, so it needs some.
-                let shown = if alt.trim().len() > 0 { alt.clone() } else { "image" }
-                let dest = if link is .Some(_) { link.clone() } else { Option<str>.Some(target.clone()) }
-                runs.push(Run { text: shown, style: RunStyle { bold: bold > 0, italic: italic > 0, strike: strike > 0, link: link is .Some(_) }, dest, image: .Some(target) })
+                f.skip_target()
+                if std.mem.replace(mut picture, .None) is .Some((target, first, from)) { f.close_picture(source, target, first, from, style, link) }
             }
-            .Break { .. } if picture is .Some(_) => alt.push(" ")
             .Break { kind } => {
-                push_run(mut runs, if kind is .Hard { "\n" } else { " " }, RunStyle {}, .None, kind is .Hard)
+                let at = f.text.find_from("\n", f.at) ?? f.at
+                f.at = at + 1
+                f.runs.push(if kind is .Hard { Run { text: "\n", src: f.place(source, at, at + 1), hard: true } } else { Run { text: " ", src: f.place(source, at, at + 1) } })
             }
         }
+    }
+    f.runs
+}
+
+priv fn Follower.place(f: Follower, source: Source, from: u64, to: u64) -> md.Span { source.place(md.Span { start: f.base + from, end: f.base + to }) }
+
+/// Past up to `most` bytes of Markdown out of `marks`.
+priv fn Follower.skip(mut f: Follower, marks: str, most: u64) {
+    for _ in 0..most { if f.at < f.text.len() && barkdown.source.is_one_of(f.text.byte(f.at), marks) { f.at += 1 } }
+}
+
+/// Past the `](target)` or `][label]` behind the text of a link or picture.
+priv fn Follower.skip_target(mut f: Follower) {
+    f.skip("]", 1)
+    if f.at < f.text.len() && barkdown.source.is_one_of(f.text.byte(f.at), "([") { f.at = std.num.min(barkdown.source.closing_bracket(f.text, f.at, f.text.len()) + 1, f.text.len()) }
+}
+
+/// Adds `body`, the next text the parser found. Characters that the source
+/// spells differently become runs of their own.
+priv fn Follower.push(mut f: Follower, source: Source, body: [u8], style: RunStyle, dest: Option<str>) {
+    let text = std.text.from_utf8_slice(body) ?? ""
+    let steps: Vec<Step> = []
+    let start = f.at
+    while start < f.text.len() && !follow(f.text, start, text, mut steps) { start += 1 }
+    // Never so, but a word without a place is better than none.
+    if start == f.text.len() { steps = [Step { len: text.len(), from: f.at, to: f.at }] }
+    let at: u64 = 0
+    for s in steps {
+        f.add(Run { text: text[at..at + s.len].clone(), src: f.place(source, s.from, s.to), style, dest: dest.clone() })
+        at += s.len
+        f.at = s.to
     }
 }
 
-priv fn table_node(mut inlines: md.Inlines, batch: md.Batch, text: md.Span, layout: md.TableLayout) -> Node {
-    let sb = md.Span.slice(text, batch.text)
-    let cols = batch.columns[layout.start..layout.end]
-    let rows: Vec<Vec<Vec<Run>>> = []
-    let aligns: Vec<md.Align> = []
-    let header: Vec<Vec<Run>> = []
-    for c in cols {
-        aligns.push(c.align)
-        let cell: Vec<Run> = []
-        inline_runs(mut inlines, sb, c.cell, mut cell)
-        header.push(move cell)
-    }
-    rows.push(move header)
-    // Body rows: whole lines after the delimiter row, split on unescaped pipes.
-    let at = layout.body
-    let spans: Vec<md.Span> = []
-    while at < sb.len() {
-        let line_end = std.bytes.find_byte(sb, at, sb.len(), '\n')
-        let next = if line_end < sb.len() { line_end + 1 } else { sb.len() }
-        let blank = line_end == at
-        spans.clear()
-        if !blank { md.split_table_row(sb[at..line_end], mut spans) }
-        if !blank && spans.len() > 0 {
-            let cells: Vec<Vec<Run>> = []
-            let row_len = line_end - at
-            for sp in spans {
-                // An empty cell still holds its column.
-                let cell: Vec<Run> = []
-                if sp.start < sp.end && sp.end <= row_len {
-                    let cell_span = md.Span { start: sp.start + at, end: sp.end + at }
-                    inline_runs(mut inlines, sb, cell_span, mut cell)
-                }
-                cells.push(move cell)
-            }
-            rows.push(cells)
+/// Adds `run`, to the last one when it just goes on.
+priv fn Follower.add(mut f: Follower, move run: Run) {
+    if !f.runs.is_empty() {
+        let last = f.runs.len() - 1
+        if f.runs[last].style == run.style && f.runs[last].dest == run.dest && f.runs[last].src.end == run.src.start && f.runs[last].is_plain() && run.is_plain() {
+            f.runs[last].text.push(run.text)
+            f.runs[last].src.end = run.src.end
+            return
         }
-        at = next
     }
-    Node.Table { rows, aligns }
+    f.runs.push(move run)
+}
+
+/// Makes one run of the alt text that came in since `first`.
+priv fn Follower.close_picture(mut f: Follower, source: Source, target: str, first: u64, from: u64, style: RunStyle, link: Option<str>) {
+    let alt = ""
+    let src = f.place(source, from, f.at)
+    for i in first..f.runs.len() {
+        alt.push(if f.runs[i].hard { " " } else { f.runs[i].text })
+        if i == first { src.start = f.runs[i].src.start }
+        src.end = f.runs[i].src.end
+    }
+    f.runs.truncate(first)
+    // Without its picture this is ordinary text, so it needs some.
+    if alt.trim().is_empty() {
+        alt = "image"
+        src = f.place(source, from, f.at)
+    }
+    f.runs.push(Run { text: alt, src, style, dest: if link is .Some(_) { link.clone() } else { .Some(target.clone()) }, image: .Some(target.clone()) })
+}
+
+/// `len` bytes of parsed text, written as `from..to`.
+@derive(Copy)
+priv struct Step { len: u64, from: u64, to: u64 }
+
+/// Whether `body` is written at `at` of `text`, and in which steps: as it is, a
+/// line at a time, or one escaped character or entity.
+priv fn follow(text: str, at: u64, body: str, mut steps: Vec<Step>) -> bool {
+    steps.clear()
+    let i = at
+    let k: u64 = 0
+    // The last step goes on with the next byte.
+    let open = false
+    while k < body.len() {
+        if i >= text.len() { return false }
+        let b = text.byte(i)
+        let entity = barkdown.source.entity_end(text, i, text.len())
+        let (len, size) = if b == '\\' && i + 1 < text.len() && text.byte(i + 1) == body.byte(k) {
+            (1u64, 2u64)
+        } else if entity > i && !body[k..].starts_with(text[i..entity]) {
+            (std.text.decode_char(body, k).len, entity - i)
+        } else if b == body.byte(k) || b == '\n' && body.byte(k) == ' ' {
+            (1u64, 1u64)
+        } else {
+            return false
+        }
+        if open && size == 1 {
+            let last = steps.len() - 1
+            steps[last].len += 1
+            steps[last].to += 1
+        } else {
+            steps.push(Step { len, from: i, to: i + size })
+        }
+        // Quotes and lists have more markers on the next line.
+        open = size == 1 && b != '\n'
+        k += len
+        i += size
+    }
+    true
+}
+
+/// The cells of a table row by row, as spans of the parsed text.
+priv fn table_cells(batch: md.Batch, text: md.Span, layout: md.TableLayout) -> Vec<Vec<md.Span>> {
+    let out: Vec<Vec<md.Span>> = [[md.Span { start: text.start + c.cell.start, end: text.start + c.cell.end } for c in batch.columns[layout.start..layout.end]]]
+    // Below the line of dashes: whole lines, split on the pipes.
+    let at = text.start + layout.body
+    let cells: Vec<md.Span> = []
+    while at < text.end {
+        let end = std.bytes.find_byte(batch.text, at, text.end, '\n')
+        md.split_table_row(batch.text[at..end], mut cells)
+        if end > at && !cells.is_empty() { out.push([md.Span { start: at + c.start, end: at + c.end } for c in cells]) }
+        at = end + 1
+    }
+    out
+}
+
+priv fn table_node(mut inlines: md.Inlines, source: Source, text: md.Span, layout: md.TableLayout) -> Node {
+    let rows: Vec<Vec<Cell>> = []
+    for spans in table_cells(source.batch, text, layout) {
+        let row: Vec<Cell> = []
+        // An empty cell still holds its column.
+        for cell in spans { row.push(Cell { start: source.place(cell).start, runs: inline_runs(mut inlines, source, cell) }) }
+        rows.push(move row)
+    }
+    Node.Table { rows, aligns: [c.align for c in source.batch.columns[layout.start..layout.end]] }
 }

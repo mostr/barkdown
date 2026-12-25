@@ -17,10 +17,15 @@ fn kind(node: barkdown.blocks.Node) -> str {
         .Raw { .. } => "raw"
     }
 }
-/// The runs of a paragraph with their styles.
+/// The text of a paragraph, cut where its style changes.
 fn runs_of(src: str) -> str {
     let .Para { runs, .. } = barkdown.blocks.parse_blocks(src)[0].node else { return "no paragraph" }
-    std.text.join([styled(r.text, r.style) for r in runs], "|")
+    let out: Vec<str> = []
+    for i in 0..runs.len() {
+        let goes_on = i > 0 && runs[i].style == runs[i - 1].style && !runs[i].hard && !runs[i - 1].hard && runs[i].image is .None && runs[i - 1].image is .None
+        out.push(if goes_on { "${out.pop() ?? ""}${runs[i].text}" } else { styled(runs[i].text, runs[i].style) })
+    }
+    std.text.join(out, "|")
 }
 /// `text` followed by a letter per style.
 fn styled(text: str, s: barkdown.blocks.RunStyle) -> str {
@@ -48,5 +53,5 @@ test "inline styles, breaks and pictures become runs" {
 test "a table cell keeps its styles and its column" {
     let .Table { rows, aligns } = barkdown.blocks.parse_blocks("| a | b | c |\n|:--|:-:|--:|\n| `x`, y |  | 3 |")[0].node else { assert false; return }
     assert aligns == [md.Align.Left, md.Align.Center, md.Align.Right]
-    assert rows[1].len() == 3 && rows[1][0].len() == 2 && rows[1][0][0].style.code && rows[1][1].is_empty()
+    assert rows[1].len() == 3 && rows[1][0].runs.len() == 2 && rows[1][0].runs[0].style.code && rows[1][1].runs.is_empty()
 }

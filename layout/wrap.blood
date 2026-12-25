@@ -10,13 +10,15 @@ pub enum Spaces {
     Trim
 }
 
-/// Breaks `pieces` into lines at most `max_w` wide where they can break.
+/// Breaks `pieces` into lines at most `max_w` wide where they can break. A line
+/// with a forced break keeps that as its last piece.
 pub fn wrap(move pieces: Vec<Piece>, max_w: f32, spaces: Spaces) -> Vec<Vec<Piece>> {
     let lines: Vec<Vec<Piece>> = []
     let line: Vec<Piece> = []
     let w: f32 = 0.0
     for p in move pieces {
         if p.hard {
+            line.push(move p)
             lines.push(std.mem.take(mut line))
             w = 0.0
             continue
@@ -53,3 +55,6 @@ priv fn take_last_word(mut line: Vec<Piece>, room: f32) -> Vec<Piece> {
     line.truncate(from)
     word
 }
+
+/// Whether a forced break ends `line`.
+pub fn is_broken(line: Vec<Piece>) -> bool { !line.is_empty() && line[line.len() - 1].hard }

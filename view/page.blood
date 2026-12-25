@@ -150,7 +150,7 @@ priv fn draw_rendered(app: barkdown.state.App, ix: u64, width: f32, mut v: ui.Vi
         }
     }
     if app.reading { return (std.mem.take(mut ink.rows), h + space) }
-    v.on_input(|move ev| rendered_reply(ix, app.file().doc.block_source(ix), ink.rows, app.hover, move ev))
+    v.on_input(|move ev| rendered_reply(ix, ink.rows, app.hover, move ev))
     ([], h + space)
 }
 
