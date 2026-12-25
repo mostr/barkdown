@@ -22,7 +22,7 @@ cat > "$app/Info.plist" <<'PLIST'
   <key>CFBundleIdentifier</key><string>local.barkdown.editor</string>
   <key>CFBundleName</key><string>Barkdown</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>0.1</string>
+  <key>CFBundleShortVersionString</key><string>0.0.1</string>
   <key>LSMinimumSystemVersion</key><string>15.0</string>
   <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
