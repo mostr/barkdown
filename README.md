@@ -71,15 +71,22 @@ Each folder is one namespace (`barkdown.<folder>`). A module only uses the ones 
 | Module | What it knows |
 |---|---|
 | `source` | Raw Markdown text: lines, line markers, inline pairs, links |
-| `blocks` | The parsed document, through the `md` package |
-| `paths` | File paths and what link targets mean |
-| `config` | The config file and what a shortcut is |
-| `editor` | Editing one block: selection, keys, lists, bold and italic |
-| `document` | The whole document: typing across blocks, undo, find, its file |
+| `blocks` | The parsed document, through the `md` package. Every run of text knows its place in the source |
+| `paths` | File paths, files on disk, and what link targets mean |
+| `config` | The settings, the commands and their shortcuts, and the config file |
+| `document` | The document: its text, the editor on one block, typing, moving, undo, find, its file |
 | `layout` | Styled words, wrapping, and mapping points back to source |
 | `pictures` | Which picture files are needed, and reading them |
 | `state` | The open files, everything else the window shows, and the work queued for the loop |
 | `view` | Drawing the state, and turning input into messages |
-| `app` | What messages do, scrolling, files and dialogs, closing and quitting, the window loop |
+| `app` | What messages and commands do, scrolling, files and dialogs, closing and quitting, the window loop |
 
 `blood map --deps` shows the dependencies and must list no cycle between them. Tests sit beside the module they cover and share the helpers in `document/notation_tests.blood` and `app/desk_tests.blood`.
+
+## Where new things go
+
+- **A command**: a line in `Command`, one in the table under it for its shortcut (`config/shortcuts.blood`), and what it does in `app/commands.blood`.
+- **A setting**: a field in `Config`, a line in `SETTINGS`, and one each in `set` and `value` (`config/config.blood`). When the window changes the field, it is written to the file by itself.
+- **Something that needs the disk or a dialog**: a case of `Work` (`state/app.blood`), done in `app/work.blood`.
+- **Colours in code**: `layout.source_rows` cuts code into pieces for the rendered block and for the editor alike; a piece's colour is picked in `Pen.render_rows` and `paint_row` (`view`).
+- **A new kind of block**, such as a diagram: a case of `Node` (`blocks/tree.blood`), made in `blocks/parse.blood` and drawn by `Pen.render` (`view/rendered.blood`).
