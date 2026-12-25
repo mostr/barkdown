@@ -28,6 +28,16 @@ fn run_turns(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: bark
         barkdown.app.finish_turn(mut r, mut app, mut t)
     }
 }
+/// What has the keyboard.
+fn focused_in(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>) -> ui.Id {
+    let out = ui.key("nothing")
+    let .Some(slot) = r.find_slot(ui.app.MAIN) else { return out }
+    if move r.take_slot(slot) is .Some(lease) {
+        defer r.restore_slot(slot, move lease)
+        out = lease.session.scene.focused()
+    }
+    out
+}
 /// Where `id` is in the window, and how far the page is scrolled.
 fn seen_at(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, id: ui.Id) -> (ui.Rect, f32) {
     let out = (ui.Rect.new(-1.0, -1.0, 0.0, 0.0), 0.0f32)
@@ -50,6 +60,16 @@ test "a click and keys reach the document through the window runner" {
         post(mut r, mut app, ui.engine.EV_KEY, 63275, 0)
         post(mut r, mut app, ui.engine.EV_KEY, 13, 0)
         assert app.files[0].doc.text == "- first\n- "
+    }
+}
+test "the start page has the keyboard as soon as the window is there" {
+    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let app = barkdown.app.start_page()
+        let r = windowed(mut app)
+        defer r.close()
+        run_turns(mut r, mut app)
+        assert app.file().doc.focus() is .Some(_)
+        assert focused_in(mut r) == barkdown.view.focus_target(app)
     }
 }
 test "the window's close button asks about unsaved text and the window stays" {

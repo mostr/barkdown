@@ -83,7 +83,7 @@ priv fn selected_text(doc: barkdown.document.Document, pages: Vec<PageBlock>) ->
 
 /// Whether block `ix` has something to mark.
 priv fn is_marked(app: barkdown.state.App, ix: u64) -> bool {
-    if !app.reading || selected_in(app.file().doc, ix) is .None { return false }
+    if !app.is_reading() || selected_in(app.file().doc, ix) is .None { return false }
     // Not the match of an earlier search, while this one finds nothing.
     if app.file().find is .Some(find) { find.has_match() || !find.is_showing(app.file().doc) } else { true }
 }
