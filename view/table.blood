@@ -69,6 +69,9 @@ priv fn Pen.column_widths(p: Pen, rows: Vec<Vec<barkdown.blocks.Cell>>, avail: f
 
 priv fn in_bold(runs: Vec<barkdown.blocks.Run>) -> Vec<barkdown.blocks.Run> {
     let out = runs.clone()
-    for r in mut out { r.style.bold = true }
+    for r in mut out {
+        r.style.bold = true
+        for a in mut r.alt { a.style.bold = true }
+    }
     out
 }

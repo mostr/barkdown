@@ -301,3 +301,36 @@ test "a drag may start and end in the margins, a link is only clicked on its wor
     release_at(mut d, a.x - 30.0, a.y + 5.0)
     assert !d.app.work.any({ job => job.work is .FollowLink(_) })
 }
+test "a click and a copy find the text behind anything Markdown spells differently" {
+    let long = "word ".repeat(60).trim_end()
+    for (text, plain) in [
+        ("a &fjlig; needle", "a fj needle")
+        ("a &NotEqualTilde; needle", "a \u{2242}\u{0338} needle")
+        ("a &nope; &amp;amp; needle", "a &nope; &amp; needle")
+        ("a [hi](url \"(\") needle", "a hi needle")
+        ("a [hi](<u)x> 'it)') needle\nmore", "a hi needle more")
+        ("a [hi][r] [r] needle\n\n[r]: http://e.com", "a hi r needle")
+        ("a `\\\\foo &amp; needle` end", "a \\\\foo &amp; needle end")
+        ("a ![**big** fox](no.png) needle", "a big fox needle")
+        ("a ![red &amp; needle](no.png)", "a red & needle")
+        ("> a **b\n> c** `d\n> e` needle", "a b c d e needle")
+        ("${long} &fjlig; needle", "${long} fj needle")
+    ] {
+        let d = reading(text)
+        let r = word_rect(d, "needle")
+        press_at(mut d, r.x + 1.0, r.y + 5.0)
+        release_at(mut d, r.x + 1.0, r.y + 5.0)
+        assert d.app.file().doc.text[(d.app.file().doc.selection() ?? (0, 0)).1..].starts_with("needle")
+        d.app.files[0].doc.select(0, d.app.file().doc.blocks[0].end)
+        redraw(mut d)
+        assert copied(mut d) == plain
+    }
+}
+test "a replacement cannot be undone while reading" {
+    let d = open("cat cat")
+    replace_it(mut d, "cat", "dog")
+    hit(mut d, .Enter, PLAIN)
+    hit(mut d, .Char { ch: 'e' }, CMD)
+    hit(mut d, .Char { ch: 'z' }, CMD)
+    assert d.app.file().doc.text == "dog cat" && mode(d) == "read"
+}

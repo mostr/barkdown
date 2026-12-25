@@ -21,8 +21,10 @@ pub struct Run {
     pub src: md.Span = md.Span { start: 0, end: 0 }
     pub style: RunStyle = RunStyle {}
     pub dest: Option<str> = .None
-    /// A picture's target; `text` is its alt text.
+    /// A picture's target; `text` is its alt text, and `alt` the same in runs, to
+    /// show without the picture.
     pub image: Option<str> = .None
+    pub alt: Vec<Run> = []
     /// A forced line break (`text == "\n"`).
     pub hard: bool = false
 }

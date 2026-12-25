@@ -15,7 +15,8 @@ fn in_folder(text: str) -> barkdown.state.App {
     app.files[0].doc.file.path = .Some("/d/a.md")
     app
 }
-fn missing(app: barkdown.state.App) -> Vec<str> { barkdown.pictures.missing(app.files[0].pictures, app.files[0].doc.blocks, app.files[0].doc.file.path) }
+fn shown_in(app: barkdown.state.App) -> Vec<str> { barkdown.pictures.shown(app.files[0].doc.blocks, app.files[0].doc.file.path) }
+fn missing(app: barkdown.state.App) -> Vec<str> { barkdown.pictures.missing(app.files[0].pictures, shown_in(app)) }
 
 /// Loads what is missing the way the window loop does, with made-up ids.
 fn load(mut app: barkdown.state.App) needs { std.sys.Fs } {
@@ -72,11 +73,11 @@ test "pictures the text no longer shows make room, changed files load again" {
         let app = in_folder("![a](a.png) ![b](late.png)")
         load(mut app)
         png("/d/late.png", 5, 5)?
-        app.drop_stale_pictures(0)
+        app.drop_stale_pictures(0, shown_in(app))
         assert app.free_pictures.is_empty()
         assert missing(app) == ["/d/late.png"]
         app.files[0].doc = barkdown.document.Document.new("no pictures")
-        app.drop_stale_pictures(0)
+        app.drop_stale_pictures(0, shown_in(app))
         assert app.free_pictures.len() == 1
         assert app.files[0].pictures.is_empty()
     }

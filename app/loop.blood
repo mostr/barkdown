@@ -174,9 +174,10 @@ priv fn load_pictures(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut 
     let ix = app.active
     let now = (app.files[ix].id, app.files[ix].doc.version, app.files[ix].doc.file.path.clone() ?? "")
     if look || t.pictured != now {
-        app.drop_stale_pictures(ix)
+        let shown = barkdown.pictures.shown(app.files[ix].doc.blocks, app.files[ix].doc.file.path)
+        app.drop_stale_pictures(ix, shown)
         t.pictured = move now
-        t.wanted = barkdown.pictures.missing(app.files[ix].pictures, app.files[ix].doc.blocks, app.files[ix].doc.file.path)
+        t.wanted = barkdown.pictures.missing(app.files[ix].pictures, shown)
         app.make_room_for_pictures(t.wanted.len())
         // Taken from the end: the top of the document comes first.
         t.wanted.reverse()

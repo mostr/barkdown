@@ -247,6 +247,14 @@ test "moving to another file saves the one that is left, and only that" {
         write("/d/b.md", "theirs")?
         save_behind(mut d, b)
         assert read("/d/b.md") == "theirs" && title(d) == "a.md"
+        // One that was saved on the way closes without a question.
+        let e = with_files(["a.md", "b.md"])?
+        click_block(mut e, 0)
+        say(mut e, "A!")
+        press_and_work(mut e, .Tab, CTRL)
+        click(mut e, barkdown.view.row_id(e.app.files[0].id).child("close"))
+        work(mut e)
+        assert question(e) == "" && title(e) == "b.md" && e.app.files.len() == 1
     }
 }
 test "an untitled file is left without a question, and nothing is saved when auto-save is off" {
@@ -338,7 +346,7 @@ test "a picture is looked for beside the file that shows it" {
         let d = with_files(["x/a.md", "y/a.md"])?
         for i in 0..2u64 {
             let shown = barkdown.blocks.parse_blocks("![p](pic.png)")
-            let wanted = barkdown.pictures.missing(d.app.files[i].pictures, shown, d.app.files[i].doc.file.path)
+            let wanted = barkdown.pictures.missing(d.app.files[i].pictures, barkdown.pictures.shown(shown, d.app.files[i].doc.file.path))
             assert wanted == [if i == 0 { "/d/x/pic.png" } else { "/d/y/pic.png" }]
         }
     }

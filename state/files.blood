@@ -136,10 +136,9 @@ pub fn App.folder_hint(app: App, ix: u64) -> str {
     if others.is_empty() { "" } else { barkdown.paths.unlike(barkdown.paths.short_folder(path, app.home), others) }
 }
 
-/// Forgets the pictures that the file at `ix` no longer shows or that changed on
-/// disk.
-pub fn App.drop_stale_pictures(mut app: App, ix: u64) needs { std.sys.Fs } {
-    let shown = barkdown.pictures.shown(app.files[ix].doc.blocks, app.files[ix].doc.file.path)
+/// Forgets the pictures of the file at `ix` that are not among those `shown` any
+/// more or that changed on disk.
+pub fn App.drop_stale_pictures(mut app: App, ix: u64, shown: Vec<str>) needs { std.sys.Fs } {
     for p in move std.mem.take(mut app.files[ix].pictures) {
         if shown.contains(p.path) && barkdown.paths.stamp(p.path) == p.stamp { app.files[ix].pictures.push(move p) } else { app.free_picture(p) }
     }

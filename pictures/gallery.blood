@@ -29,9 +29,9 @@ pub fn find_loaded(loaded: Vec<Picture>, doc_path: Option<str>, target: str) -> 
     if loaded[i].id.is_none() { .None } else { .Some(loaded[i]) }
 }
 
-/// Picture files the document shows that have not been tried yet.
-pub fn missing(loaded: Vec<Picture>, blocks: Vec<barkdown.blocks.Block>, doc_path: Option<str>) -> Vec<str> {
-    let out = shown(blocks, doc_path).filter { path => !loaded.any({ p => p.path == path }) }
+/// Those of the files `shown` that have not been tried yet.
+pub fn missing(loaded: Vec<Picture>, shown: Vec<str>) -> Vec<str> {
+    let out = shown.filter { path => !loaded.any({ p => p.path == path }) }
     out.truncate(MAX_PICTURES - std.num.min(loaded.len(), MAX_PICTURES))
     out
 }

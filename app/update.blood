@@ -15,7 +15,8 @@ pub fn on(mut app: barkdown.state.App, move msg: barkdown.view.Msg, mut cmds: ui
             if edit is .Typed { .. } { app.status = reading_hint(app) }
         } else if on_edit(mut app.files[app.active], move edit, mut cmds) is .Some(work) { app.queue(move work) }
         .Read(read) => on_read(mut app.files[app.active], read)
-        .Find(find) => on_find(mut app.files[app.active], move find, mut cmds)
+        // Replacing, and taking that back, changes the text.
+        .Find(find) => if !app.reading || find is .Query { .. } | .Step { .. } | .Close { on_find(mut app.files[app.active], move find, mut cmds) }
         .Travel(way) => app.files[app.active].scroll.travel = .Some(way)
         .ToggleTask { block, task } => {
             app.files[app.active].doc.toggle_task(block, task)

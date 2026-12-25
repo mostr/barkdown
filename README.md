@@ -89,4 +89,5 @@ Each folder is one namespace (`barkdown.<folder>`). A module only uses the ones 
 - **A setting**: a field in `Config`, a line in `SETTINGS`, and one each in `set` and `value` (`config/config.blood`). When the window changes the field, it is written to the file by itself.
 - **Something that needs the disk or a dialog**: a case of `Work` (`state/app.blood`), done in `app/work.blood`.
 - **Colours in code**: `layout.source_rows` cuts code into pieces for the rendered block and for the editor alike; a piece's colour is picked in `Pen.render_rows` and `paint_row` (`view`).
+  The parser also knows the language on the fence (`info`); keep it on `Node.Code` then.
 - **A new kind of block**, such as a diagram: a case of `Node` (`blocks/tree.blood`), made in `blocks/parse.blood` and drawn by `Pen.render` (`view/rendered.blood`).

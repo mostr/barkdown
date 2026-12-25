@@ -46,6 +46,10 @@ test "a # link goes to its heading and hands the keyboard over" {
 test "a link to another Markdown file opens it at the heading, beside this one" {
     provide { std.sys.MemFs, ui.desktop.Host.Memory } {
         write("/d/other file.md", "# Hi\n\ntext\n\n# There")?
+        // A draft that has no file yet stays as well.
+        let draft = unsaved("draft", .None)
+        follow(mut draft, "/d/other%20file.md#there")
+        assert draft.file().doc.focus() == .Some(2) && draft.files[0].doc.text == "draft"
         let app = opened("/d/a.md", "one")?
         edit(mut app, "my ")
         follow(mut app, "other%20file.md#there")

@@ -274,12 +274,12 @@ fn Pen.picture(p: Pen, target: str) -> Option<view barkdown.pictures.Picture> fr
     barkdown.pictures.find_loaded(p.app.file().pictures, p.app.file().doc.file.path, target)
 }
 
-/// `runs` with pictures that are not loaded turned into plain words, so their
-/// alt text wraps like any other.
+/// `runs` with the alt text of pictures that are not loaded in their place, to
+/// wrap like any other.
 priv fn Pen.without_missing_pictures(p: Pen, runs: Vec<barkdown.blocks.Run>) -> Vec<barkdown.blocks.Run> {
-    let out = runs.clone()
-    for r in mut out {
-        if r.image is .Some(target) && p.picture(target) is .None { r.image = .None }
+    let out: Vec<barkdown.blocks.Run> = []
+    for r in runs {
+        if r.image is .Some(target) && p.picture(target) is .None { out.append_cloned(r.alt) } else { out.push(r.clone()) }
     }
     out
 }
