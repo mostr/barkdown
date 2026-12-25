@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds Barkdown.app next to this file. It holds all it needs, so it can be
-# moved to /Applications.
+# moved to /Applications. With "zip" it also packs it for others to download.
 set -eu
 cd "$(dirname "$0")"
 blood=$(command -v blood || echo "$HOME/.blood/bin/blood")
@@ -12,7 +12,8 @@ app="$new/Barkdown.app/Contents"
 mkdir -p "$app/MacOS" "$app/Resources/assets"
 "$blood" build --release -o "$app/MacOS/Barkdown"
 cp -R assets/fonts "$app/Resources/assets/"
-cp assets/Barkdown.icns "$app/Resources/"
+cp assets/Barkdown.icns LICENSE "$app/Resources/"
+cp -R assets/licenses "$app/Resources/"
 cat > "$app/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -31,3 +32,10 @@ codesign --force --sign - "$new/Barkdown.app"
 rm -rf Barkdown.app
 mv "$new/Barkdown.app" .
 echo "Built $(pwd)/Barkdown.app"
+[ "${1:-}" = zip ] || exit 0
+
+version=$(plutil -extract CFBundleShortVersionString raw Barkdown.app/Contents/Info.plist)
+# `ditto` keeps the signature whole, which plain `zip` can break.
+ditto -c -k --keepParent Barkdown.app "Barkdown-$version.zip"
+echo "Packed $(pwd)/Barkdown-$version.zip"
+shasum -a 256 "Barkdown-$version.zip"

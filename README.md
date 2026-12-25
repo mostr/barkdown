@@ -28,19 +28,20 @@ This is an early version. It is tested, but young, so keep a backup of texts you
 
 ## Install
 
-There is no download yet, so you build it yourself. That needs macOS 15 or newer on Apple Silicon, the Xcode Command Line Tools and [Blood](https://github.com/anomalyco/blood#get-started) 0.0.20.
+You need macOS 15 or newer on a Mac with Apple Silicon.
+
+1. Download the zip from the [latest release](../../releases/latest) and open it.
+2. Move `Barkdown.app` to Applications and open it.
+3. The first time, macOS says that it cannot check the app, because it is not registered with Apple. Click **Done**, go to **System Settings → Privacy & Security**, scroll down and click **Open Anyway**. It asks only once.
+
+If you would rather not trust a download, [build it yourself](CONTRIBUTING.md#build-and-test).
+
+To open files from the terminal, give the program inside the app a short name:
 
 ```sh
-./bundle.sh
-```
-
-This makes `Barkdown.app` in the same folder. Move it to Applications.
-
-For the terminal, build the bare program. It needs the `assets` folder beside it:
-
-```sh
-blood build --release -o Barkdown
-./Barkdown notes.md ideas.md
+mkdir -p ~/.local/bin
+ln -s /Applications/Barkdown.app/Contents/MacOS/Barkdown ~/.local/bin/barkdown
+barkdown notes.md ideas.md      # when ~/.local/bin is in your PATH
 ```
 
 The prompt comes back at once. When Barkdown is running already, its window takes the files.
@@ -124,6 +125,6 @@ Nothing in the file can keep Barkdown from starting: a wrong line is named at th
 
 ## Licence
 
-[MIT](LICENSE). The bundled fonts, [IBM Plex Mono](assets/fonts/OFL.txt) and [Literata](assets/fonts/OFL-Literata.txt), have the SIL Open Font License.
+[MIT](LICENSE). The bundled fonts, [IBM Plex Mono](assets/fonts/OFL.txt) and [Literata](assets/fonts/OFL-Literata.txt), have the SIL Open Font License. The app contains parts of Blood, which is [MIT](assets/licenses/Blood.txt) as well.
 
 Created in [T3 Code](https://t3.codes).

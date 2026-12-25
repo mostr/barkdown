@@ -66,4 +66,11 @@ Each folder is one namespace (`barkdown.<folder>`). A module only uses the ones 
 - Names of test helpers are shared by all test files, so a second one of the same name is refused.
 - Keep it simple. An `enum` and a `match` do more here than an abstraction for later.
 
+## Making a release
+
+1. Set the version in `package.blood` and `bundle.sh`.
+2. `blood lint`, `blood test`, then `./bundle.sh zip`.
+3. Try the zip as a stranger would: download it in a browser, so that macOS checks it.
+4. Tag it, and attach the zip to the GitHub release.
+
 By contributing you agree that your work is under the [MIT licence](LICENSE).
