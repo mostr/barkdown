@@ -26,8 +26,8 @@ pub fn Measure.name(m: Measure) -> str {
 /// Every setting. What the user changes in the window is changed here.
 pub struct Config {
     pub light: bool = false
-    /// Starts in reading mode.
-    pub reading: bool = false
+    /// A file that is opened starts in reading mode. A blank page never does.
+    pub reading: bool = true
     pub width: Measure = .Auto
     /// Text size in percent.
     pub zoom: u64 = 100

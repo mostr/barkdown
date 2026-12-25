@@ -18,6 +18,8 @@ pub struct OpenFile {
     /// How much of that is room for the find box above the text.
     pub inset: f32 = 0.0
     pub pictures: Vec<barkdown.pictures.Picture> = []
+    /// Reading mode: every block is rendered and nothing edits.
+    pub reading: bool = false
     /// A press is held: moves extend the selection, plain hover does not.
     pub dragging: bool = false
     /// Where in the column a press while reading was, until the pointer moves away
@@ -41,7 +43,8 @@ pub fn App.find_file(app: App, id: u64) -> Option<u64> { app.files.find_index({ 
 /// Lists `doc` as another file and shows it. An untouched untitled page, such as
 /// the start page, makes room for it.
 pub fn App.add(mut app: App, move doc: barkdown.document.Document) {
-    let fresh = OpenFile { id: app.next_id, doc }
+    let reading = app.config.reading && doc.file.path is .Some(_)
+    let fresh = OpenFile { id: app.next_id, doc, reading }
     app.next_id += 1
     if app.file().is_untouched() {
         fresh.number = app.file().number
@@ -91,7 +94,7 @@ pub fn App.remove(mut app: App, ix: u64) {
     let .Some(gone) = app.files.try_remove(ix) else { return }
     for p in gone.pictures { app.free_picture(p) }
     if app.files.is_empty() {
-        app.files.push(OpenFile { id: app.next_id, doc: barkdown.document.Document.new("") })
+        app.files.push(OpenFile { id: app.next_id, doc: barkdown.document.Document.blank() })
         app.next_id += 1
     }
     let was_shown = ix == app.active

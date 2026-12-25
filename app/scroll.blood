@@ -113,12 +113,12 @@ priv fn block_in_sight(w: ui.Scene<barkdown.view.Msg>, view: ui.Rect, blocks: u6
 /// fits the window.
 priv fn show_caret(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.App, view: ui.Rect) {
     let .Some(e) = app.file().doc.editor else { return }
-    let id = if app.reading { barkdown.view.block_id(e.block) } else { barkdown.view.editor_id(e) }
+    let id = if app.is_reading() { barkdown.view.block_id(e.block) } else { barkdown.view.editor_id(e) }
     let .Some(target) = w.rect_of(id) else { return }
     // While reading, what was found is marked instead.
     if w.rect_of(barkdown.view.mark_id(app.file().doc.focus() ?? 0, 0)) is .Some(mark) { target = mark }
     // Of a block too tall to show whole, its start.
-    if app.reading { target.h = std.num.min(target.h, view.h / 2.0) }
+    if app.is_reading() { target.h = std.num.min(target.h, view.h / 2.0) }
     if target.h + 2.0 * MARGIN > view.h && w.rect_of(barkdown.view.caret_id(id)) is .Some(line) { target = line }
     let dy = distance_into(view, target, MARGIN)
     scroll_by(mut w, mut app, view, dy)

@@ -11,9 +11,6 @@ pub struct App {
     /// Every setting as it is now.
     pub config: barkdown.config.Config = barkdown.config.Config {}
     pub settings_file: barkdown.config.SettingsFile = barkdown.config.SettingsFile {}
-    /// Reading mode: every block is rendered and nothing edits. A new file leaves
-    /// it, which is not the user's choice of mode for the next start.
-    pub reading: bool = false
     /// Which of the bundled fonts are registered; others stand in for them.
     pub has_plex: bool = false
     pub has_literata: bool = false
@@ -84,7 +81,6 @@ pub fn App.has_tabs(app: App) -> bool { app.config.tabs && app.files.len() > 1 }
 /// Takes over `config`, which was read from the file at `path`.
 pub fn App.configure(mut app: App, move config: barkdown.config.Config, path: str = "") {
     app.settings_file = barkdown.config.SettingsFile.new(path, config)
-    app.reading = config.reading
     app.config = move config
 }
 
@@ -103,20 +99,26 @@ pub fn App.check_font(mut app: App) {
     if app.config.font == .Serif && !app.has_literata { app.status = "The serif font is missing from assets/fonts" }
 }
 
-/// Reading mode on or off. The caret keeps its place meanwhile, out of sight.
+/// Whether the file being shown is only read.
+pub fn App.is_reading(app: App) -> bool { app.file().reading }
+
+/// Reading mode on or off for the file being shown.
 pub fn App.set_reading(mut app: App, reading: bool) {
-    if app.reading == reading { return }
-    app.reading = reading
+    if app.is_reading() == reading { return }
     app.hover = ""
     app.status = ""
-    for f in mut app.files {
-        f.dragging = false
-        f.doc.compose("", 0)
-        if !reading { f.doc.make_typable() }
-        // There is nothing to replace while reading.
-        if reading && std.mem.replace(mut f.find, .None) is .Some(find) { f.find = .Some(barkdown.document.Find { replacing: false, in_with: false, ..find }) }
-    }
-    app.files[app.active].scroll.wait_for_focus()
+    app.files[app.active].set_reading(reading)
+}
+
+/// The caret keeps its place while reading, out of sight.
+priv fn OpenFile.set_reading(mut f: OpenFile, reading: bool) {
+    f.reading = reading
+    f.dragging = false
+    f.doc.compose("", 0)
+    if !reading { f.doc.make_typable() }
+    // There is nothing to replace while reading.
+    if reading && std.mem.replace(mut f.find, .None) is .Some(find) { f.find = .Some(barkdown.document.Find { replacing: false, in_with: false, ..find }) }
+    f.scroll.wait_for_focus()
 }
 
 /// Queues `work` for the file being shown.

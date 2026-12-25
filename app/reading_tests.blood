@@ -94,20 +94,6 @@ test "Space, arrows, Home and End move the page while reading" {
     hit(mut d, .Home, PLAIN)
     assert d.w.scroll_of(page) < 1.0
 }
-test "replacing and a new file go back to editing, switching files keeps reading" {
-    let d = reading(PAGE)
-    hit(mut d, .Char { ch: 'r' }, CMD)
-    assert mode(d) == "edit"
-    hit(mut d, .Escape, PLAIN)
-    hit(mut d, .Char { ch: 'e' }, CMD)
-    hit(mut d, .Char { ch: 'n' }, CMD)
-    assert mode(d) == "edit"
-    say(mut d, "new")
-    assert d.app.file().doc.text == "new"
-    hit(mut d, .Char { ch: 'e' }, CMD)
-    hit(mut d, .Tab, ui.Mods { ctrl: true })
-    assert mode(d) == "read" && !is_editing(d)
-}
 test "the search fields keep Space, Home and the arrows while reading; after a click the page has them" {
     let d = reading("${"word one\n\n".repeat(80)}")
     let page = barkdown.view.scroll_id()

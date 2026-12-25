@@ -3,8 +3,13 @@ namespace barkdown.tests
 
 struct Desk { app: barkdown.state.App, w: ui.Scene<barkdown.view.Msg>, sh: ui.FakeShell }
 
-/// An app showing an untitled document.
-fn showing(text: str) -> barkdown.state.App { barkdown.state.App.new(barkdown.document.Document.new(text)) }
+/// An app showing an untitled document. The files it opens are written on, as
+/// most tests want; `configure` with a config brings back the default, reading.
+fn showing(text: str) -> barkdown.state.App {
+    let app = barkdown.state.App.new(barkdown.document.Document.new(text))
+    app.config.reading = false
+    app
+}
 
 fn open(text: str) -> Desk { open_in(showing(text), 800.0, 600.0) }
 

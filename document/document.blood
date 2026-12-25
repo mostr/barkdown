@@ -48,6 +48,13 @@ pub fn Document.enter(mut d: Document, block: u64, caret: u64) -> bool {
     true
 }
 
+/// An empty page with the caret on it.
+pub fn Document.blank() -> Document {
+    let d = Document.new("")
+    let _ = d.enter(0, 0)
+    d
+}
+
 /// Back to just reading.
 pub fn Document.leave(mut d: Document) { d.editor = .None }
 

@@ -12,7 +12,7 @@ fn problems(text: str) -> str { std.text.join(barkdown.config.parse(text).proble
 test "without a config, or with an empty one, everything has its default" {
     provide { std.sys.MemFs } {
         for c in [barkdown.config.load("/none/config"), barkdown.config.parse(""), barkdown.config.parse("# only a comment\n\n")] {
-            assert !c.tabs && c.autosave && c.sidebar is .None && c.sidebar_width is .None && c.problems.is_empty()
+            assert c.reading && !c.tabs && c.autosave && c.sidebar is .None && c.sidebar_width is .None && c.problems.is_empty()
             assert keys_of(c, "toggle_sidebar") == "cmd+1" && keys_of(c, "search_files") == "cmd+p" && keys_of(c, "replace") == "cmd+r"
             assert keys_of(c, "next_file") == "ctrl+tab" && keys_of(c, "previous_file") == "ctrl+shift+tab"
             assert keys_of(c, "close_file") == "cmd+w"
@@ -37,6 +37,7 @@ test "auto-save and the sidebar's width are settings too" {
 test "each setting takes its own words, and says so about others" {
     let c = barkdown.config.parse("font = Serif\ntheme = light\nmode = read\nwidth = wide\nzoom = 85")
     assert c.problems.is_empty() && c.font == .Serif && c.light && c.reading && c.width == .Wide && c.zoom == 85
+    assert !barkdown.config.parse("mode = edit").reading
     assert problems("font = Papyrus") == "Config line 1: font is mono or serif, not \"Papyrus\""
     assert problems("zoom = 900") == "Config line 1: zoom is a number from 70 to 200, not \"900\""
 }
