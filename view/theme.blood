@@ -1,4 +1,4 @@
-/// Minimal palette and typography, after OmaWrite: IBM Plex Mono, or Literata
+/// Minimal palette and typography, after Omawrite: IBM Plex Mono, or Literata
 /// for the text if the user likes a serif, one ink, one faint, one hairline per mode, nothing else.
 namespace barkdown.view
 

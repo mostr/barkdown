@@ -142,8 +142,15 @@ Code has no colours, and Mermaid diagrams show as code.
 
 [CONTRIBUTING.md](CONTRIBUTING.md) explains how to build and test it, how the code is laid out and where new things go.
 
+## Thanks
+
+Barkdown stands on ideas from others:
+
+- [Typora](https://typora.io), for editing in the finished page, and for what Enter and three backticks do.
+- [Omawrite](https://github.com/omacom/omawrite), for the calm look: one typeface, little colour, nothing around the text.
+
+It is written in [Blood](https://blood-lang.org), whose packages draw the window and read the Markdown, and was created in [T3 Code](https://t3.codes).
+
 ## Licence
 
 [MIT](LICENSE). The bundled fonts, [IBM Plex Mono](assets/fonts/OFL.txt) and [Literata](assets/fonts/OFL-Literata.txt), have the SIL Open Font License. The app contains parts of Blood, which is [MIT](assets/licenses/Blood.txt) as well.
-
-Created in [T3 Code](https://t3.codes).
