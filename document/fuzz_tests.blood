@@ -125,7 +125,7 @@ fn mark_run(from: u64, to: u64) -> str {
         let r = seed * 7919 + 31
         let t: str = ""
         for _ in 0..(3 + roll(mut r) % 14) { t.push(BITS[roll(mut r) % 22]) }
-        let e = barkdown.editor.Editor.new(0, 0, t, 0)
+        let e = barkdown.document.Editor.new(0, 0, t, 0)
         e.set_caret(roll(mut r) % (t.len() + 1), false)
         e.set_caret(roll(mut r) % (t.len() + 1), true)
         for k in 0..3 {

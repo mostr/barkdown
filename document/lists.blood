@@ -1,9 +1,9 @@
 /// Enter and Tab: lists, quotes and code go on the way one would type them.
-namespace barkdown.editor
+namespace barkdown.document
 
 priv const INDENT: str = "    "
 
-priv fn enter(mut e: Editor) -> bool {
+priv fn break_line(mut e: Editor) -> bool {
     let caret = e.sel.caret
     let start = barkdown.source.line_start(e.text, caret)
     let end = barkdown.source.line_end(e.text, caret)

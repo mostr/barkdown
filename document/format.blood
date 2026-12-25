@@ -1,6 +1,6 @@
 /// Bold and italic (Cmd+B, Cmd+I) on the raw source: marks go on or come off so
 /// that the selected text ends up formatted, whatever marks it touches.
-namespace barkdown.editor
+namespace barkdown.document
 
 /// One change to the source: `del` bytes go at `at`, then `ins` comes in.
 priv struct MarkEdit {

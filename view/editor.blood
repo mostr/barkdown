@@ -31,7 +31,7 @@ priv fn offset_beside(doc: barkdown.document.Document, down: bool, x: f32, look:
     .Some(start + barkdown.layout.offset_on_row(rows, if down { 0 } else { rows.len() - 1 }, x, look.serif))
 }
 
-priv fn lay_out(e: barkdown.editor.Editor, look: barkdown.state.Look, width: f32, plain: bool, mut v: ui.View<Msg>) -> EditorLayout {
+priv fn lay_out(e: barkdown.document.Editor, look: barkdown.state.Look, width: f32, plain: bool, mut v: ui.View<Msg>) -> EditorLayout {
     // Code sits inset in the same box the rendered block draws, so entering
     // and leaving it does not move its text.
     let inset = if e.is_code() { ui.Size { w: CODE_PAD_X, h: CODE_PAD_Y } } else { ui.Size { w: 0.0, h: 0.0 } }
@@ -67,7 +67,7 @@ priv fn x_of(r: barkdown.layout.SourceRow, at: u64, look: barkdown.state.Look, m
     x
 }
 
-priv fn paint_editor(e: barkdown.editor.Editor, layout: EditorLayout, look: barkdown.state.Look, width: f32, mut v: ui.View<Msg>) {
+priv fn paint_editor(e: barkdown.document.Editor, layout: EditorLayout, look: barkdown.state.Look, width: f32, mut v: ui.View<Msg>) {
     let last = layout.rows[layout.rows.len() - 1]
     let height = last.y + last.h + if e.is_code() { CODE_PAD_Y } else { 0.0 }
     if e.is_code() { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, width, height), fill: code_bg(look.light), radius: CODE_CORNER }) }
@@ -86,7 +86,7 @@ priv fn paint_editor(e: barkdown.editor.Editor, layout: EditorLayout, look: bark
     }
 }
 
-priv fn paint_selection(e: barkdown.editor.Editor, rows: Vec<barkdown.layout.SourceRow>, look: barkdown.state.Look, mut v: ui.View<Msg>) {
+priv fn paint_selection(e: barkdown.document.Editor, rows: Vec<barkdown.layout.SourceRow>, look: barkdown.state.Look, mut v: ui.View<Msg>) {
     let (lo, hi) = e.span()
     for r in rows {
         let a = std.num.max(lo, r.start)

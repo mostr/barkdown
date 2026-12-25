@@ -20,7 +20,7 @@ priv fn page_number(f: barkdown.state.OpenFile) -> u64 { f.id * 3 + if f.find is
 pub fn block_id(ix: u64) -> ui.Id { column_id().index(ix) }
 
 /// The node around the focused editor.
-pub fn editor_id(e: barkdown.editor.Editor) -> ui.Id { if e.is_gap() { column_id().child("gap") } else { block_id(e.block) } }
+pub fn editor_id(e: barkdown.document.Editor) -> ui.Id { if e.is_gap() { column_id().child("gap") } else { block_id(e.block) } }
 
 /// The caret's line inside the node `around` the editor.
 pub fn caret_id(around: ui.Id) -> ui.Id { around.child("ed").child("caret").child("at") }
@@ -154,7 +154,7 @@ priv fn draw_rendered(app: barkdown.state.App, ix: u64, width: f32, mut v: ui.Vi
     ([], h + space)
 }
 
-priv fn draw_edited(app: barkdown.state.App, e: barkdown.editor.Editor, width: f32, mut v: ui.View<Msg>) {
+priv fn draw_edited(app: barkdown.state.App, e: barkdown.document.Editor, width: f32, mut v: ui.View<Msg>) {
     let last = e.last_block()
     let area = ui.Box { w: .Fill, pad: bottom_pad(space_after(app, last)) }
     // HTML, and code that is only indented, whose area is not a code editor.

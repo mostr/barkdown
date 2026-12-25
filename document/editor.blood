@@ -1,6 +1,6 @@
 /// The editor of the focused block: its source, selection and basic edits.
 /// It knows one stretch of text; the document splices it back after each edit.
-namespace barkdown.editor
+namespace barkdown.document
 
 /// IME text being composed at the caret.
 pub struct Preedit {
@@ -42,9 +42,9 @@ pub enum Outcome {
     Paste
 }
 
-pub fn Editor.new(block: u64, start: u64, text: str, caret: u64) -> Editor {
+pub fn Editor.new(block: u64, start: u64, text: str, caret: u64, area: Area = .Blocks { more: 0 }) -> Editor {
     let at = text.floor_char_boundary(caret)
-    Editor { block, start, end: start + text.len(), text: text.clone(), sel: ui.doc.Selection { anchor: at, caret: at } }
+    Editor { block, start, end: start + text.len(), text: text.clone(), sel: ui.doc.Selection { anchor: at, caret: at }, area }
 }
 
 pub fn Editor.is_code(e: Editor) -> bool { e.area is .Code }

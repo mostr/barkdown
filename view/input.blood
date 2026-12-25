@@ -35,7 +35,7 @@ priv fn key_reply(key: ui.KeyIn, mods: ui.Mods) -> ui.Reply<Msg> {
 /// Events on the focused editor. Moves that depend on what is on screen
 /// (clicks, wrapped lines, Home and End) are resolved here; the document does
 /// the rest.
-priv fn editor_reply(app: barkdown.state.App, e: barkdown.editor.Editor, layout: EditorLayout, move ev: ui.InputEvent) -> ui.Reply<Msg> {
+priv fn editor_reply(app: barkdown.state.App, e: barkdown.document.Editor, layout: EditorLayout, move ev: ui.InputEvent) -> ui.Reply<Msg> {
     let rows = layout.rows
     let at = barkdown.layout.offset_at(rows, ev.x, ev.y, layout.serif)
     let link: Option<str> = if e.is_code() { .None } else { barkdown.source.link_at(e.text, at) }
@@ -65,7 +65,7 @@ priv fn editor_reply(app: barkdown.state.App, e: barkdown.editor.Editor, layout:
 
 /// Where in the document the selection goes from the caret to the row drawn
 /// below or above, also in the next block. `.None` when there is no such row.
-priv fn row_target(doc: barkdown.document.Document, e: barkdown.editor.Editor, layout: EditorLayout, down: bool) -> Option<u64> {
+priv fn row_target(doc: barkdown.document.Document, e: barkdown.document.Editor, layout: EditorLayout, down: bool) -> Option<u64> {
     let rows = layout.rows
     let k = layout.caret_row
     while !e.is_gap() && (if down { k + 1 < rows.len() } else { k > 0 }) {

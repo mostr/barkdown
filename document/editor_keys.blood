@@ -1,6 +1,6 @@
 /// The key table of the editor. Chords decode through `ui.edit_key`, so they
 /// match every other Blood editor.
-namespace barkdown.editor
+namespace barkdown.document
 
 pub fn Editor.apply_key(mut e: Editor, key: ui.KeyIn, mods: ui.Mods) -> Outcome {
     let before = e.sel
@@ -34,7 +34,7 @@ pub fn Editor.apply_key(mut e: Editor, key: ui.KeyIn, mods: ui.Mods) -> Outcome 
 priv fn plain_key(mut e: Editor, key: ui.KeyIn, mods: ui.Mods) -> bool {
     if mods.cmd || mods.ctrl || mods.opt { return false }
     match key {
-        .Enter => return enter(mut e)
+        .Enter => return break_line(mut e)
         .Tab => return if mods.shift { shift_lines(mut e, false) } else { tab(mut e) }
         .Up | .Down => move_line(mut e, key is .Down, mods.shift)
         .Home => e.set_caret(barkdown.source.line_start(e.text, e.sel.caret), mods.shift)

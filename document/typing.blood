@@ -21,7 +21,7 @@ pub fn Document.paste(mut d: Document, text: str) -> bool {
 }
 
 /// Runs `change` on the editor as one undo step.
-priv fn edit(mut d: Document, streak: Streak, change: |Document, mut barkdown.editor.Editor| -> bool) -> bool {
+priv fn edit(mut d: Document, streak: Streak, change: |Document, mut Editor| -> bool) -> bool {
     let before = snapshot(d)
     let .Some(e) = std.mem.replace(mut d.editor, .None) else { return false }
     let changed = change(d, mut e)
@@ -32,7 +32,7 @@ priv fn edit(mut d: Document, streak: Streak, change: |Document, mut barkdown.ed
 }
 
 /// Applies one key press.
-pub fn Document.key(mut d: Document, key: ui.KeyIn, mods: ui.Mods) -> barkdown.editor.Outcome {
+pub fn Document.key(mut d: Document, key: ui.KeyIn, mods: ui.Mods) -> Outcome {
     match ui.edit_key(key, mods) {
         .Undo => return step_history(mut d, true)
         .Redo => return step_history(mut d, false)
@@ -45,7 +45,7 @@ pub fn Document.key(mut d: Document, key: ui.KeyIn, mods: ui.Mods) -> barkdown.e
     outcome
 }
 
-priv fn apply_key(mut d: Document, key: ui.KeyIn, mods: ui.Mods) -> barkdown.editor.Outcome {
+priv fn apply_key(mut d: Document, key: ui.KeyIn, mods: ui.Mods) -> Outcome {
     if d.editor is .None { return .None }
     if (key is .Up || key is .Down) && mods.cmd && !mods.opt && !mods.ctrl {
         go_edge(mut d, key is .Down, mods.shift)
@@ -75,7 +75,7 @@ priv fn apply_key(mut d: Document, key: ui.KeyIn, mods: ui.Mods) -> barkdown.edi
                 .Backspace => backspace_at_start(mut d)
                 .Delete => delete_at_end(mut d)
                 .Enter => enter(mut d)
-                _ => Option<barkdown.editor.Outcome>.None
+                _ => Option<Outcome>.None
             }
             if done is .Some(outcome) { return outcome }
         }
@@ -88,7 +88,7 @@ priv fn apply_key(mut d: Document, key: ui.KeyIn, mods: ui.Mods) -> barkdown.edi
 }
 
 /// Cmd+B / Cmd+I, keeping what was selected selected.
-priv fn format(mut d: Document, bold: bool) -> barkdown.editor.Outcome {
+priv fn format(mut d: Document, bold: bool) -> Outcome {
     let .Some(e) = std.mem.replace(mut d.editor, .None) else { return .None }
     let changed = e.toggle_mark(bold)
     let sel = (e.start + e.sel.anchor, e.start + e.sel.caret)
@@ -103,7 +103,7 @@ priv fn format(mut d: Document, bold: bool) -> barkdown.editor.Outcome {
 
 /// Backspace at a block's start joins it onto the block above, or steps into
 /// the end of a code block, table or rule there.
-priv fn backspace_at_start(mut d: Document) -> Option<barkdown.editor.Outcome> {
+priv fn backspace_at_start(mut d: Document) -> Option<Outcome> {
     let .Some(e) = d.editor else { return .None }
     if e.has_selection() || e.sel.caret > 0 || e.is_gap() { return .None }
     if e.is_code() {
@@ -125,7 +125,7 @@ priv fn backspace_at_start(mut d: Document) -> Option<barkdown.editor.Outcome> {
 }
 
 /// Delete at a block's end pulls the next block up onto it.
-priv fn delete_at_end(mut d: Document) -> Option<barkdown.editor.Outcome> {
+priv fn delete_at_end(mut d: Document) -> Option<Outcome> {
     let .Some(e) = d.editor else { return .None }
     if e.has_selection() || e.sel.caret < e.text.len() || e.is_gap() { return .None }
     if e.is_code() { return .Some(.None) }
@@ -143,7 +143,7 @@ priv fn join(mut d: Document, ix: u64) {
 }
 
 /// Enter: Typora rules for blocks. Lists, quotes and code keep it inside.
-priv fn enter(mut d: Document) -> Option<barkdown.editor.Outcome> {
+priv fn enter(mut d: Document) -> Option<Outcome> {
     let .Some(e) = d.editor else { return .None }
     // Blank lines after a blank line collapse anyway.
     if e.is_gap() { return .Some(.None) }
@@ -165,7 +165,7 @@ priv fn enter(mut d: Document) -> Option<barkdown.editor.Outcome> {
 
 /// Whether a just-typed backtick made the caret's line a bare ``` outside any
 /// code block.
-priv fn starts_fence(d: Document, e: barkdown.editor.Editor) -> bool {
+priv fn starts_fence(d: Document, e: Editor) -> bool {
     if e.is_code() || !e.is_gap() && !e.is_one_block() { return false }
     if !e.is_gap() && e.block < d.blocks.len() && d.blocks[e.block].node is .Code { .. } { return false }
     let caret = e.sel.caret
@@ -173,7 +173,7 @@ priv fn starts_fence(d: Document, e: barkdown.editor.Editor) -> bool {
 }
 
 /// Whether the caret ends a fence line that opens a code block nothing closes.
-priv fn opens_fence(e: barkdown.editor.Editor) -> bool {
+priv fn opens_fence(e: Editor) -> bool {
     let caret = e.sel.caret
     let start = barkdown.source.line_start(e.text, caret)
     if caret != barkdown.source.line_end(e.text, caret) || !e.text[start..caret].trim().starts_with("```") { return false }
@@ -192,7 +192,7 @@ priv fn opens_fence(e: barkdown.editor.Editor) -> bool {
 
 /// Whether a plain Enter ends the block. Lists and quotes go on with their
 /// markers, code and tables take plain newlines.
-priv fn ends_block(d: Document, e: barkdown.editor.Editor) -> bool {
+priv fn ends_block(d: Document, e: Editor) -> bool {
     if e.block >= d.blocks.len() { return false }
     // A line starting with a pipe is a table row in progress.
     let line = e.text[barkdown.source.line_start(e.text, e.sel.caret)..barkdown.source.line_end(e.text, e.sel.caret)]

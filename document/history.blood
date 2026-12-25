@@ -49,7 +49,7 @@ priv fn record(mut d: Document, move before: Snapshot, streak: Streak) {
 }
 
 /// Takes one step back, or forward again, with the caret where it was.
-priv fn step_history(mut d: Document, back: bool) -> barkdown.editor.Outcome {
+priv fn step_history(mut d: Document, back: bool) -> Outcome {
     let now = snapshot(d)
     let target = try { if back { d.history.undo.pop()? } else { d.history.redo.pop()? } } catch { NotFound { .. } => return .None }
     if back { d.history.redo.push(move now) } else { d.history.undo.push(move now) }
