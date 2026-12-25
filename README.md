@@ -28,12 +28,29 @@ This is an early version. It is tested, but young, so keep a backup of texts you
 You need macOS 15 or newer on a Mac with Apple Silicon.
 
 1. Download the zip from the [latest release](../../releases/latest) and open it.
-2. Move `Barkdown.app` to Applications and open it.
-3. The first time, macOS says that it cannot check the app, because it is not registered with Apple. Click **Done**, go to **System Settings → Privacy & Security**, scroll down and click **Open Anyway**. It asks only once.
+2. Move `Barkdown.app` to Applications.
+3. Open it. **macOS blocks it the first time**, see below.
 
-If you would rather not trust a download, [build it yourself](CONTRIBUTING.md#build-and-test).
+### macOS blocks the first start
 
-To open files from the terminal, give the program inside the app a short name:
+Barkdown is not registered with Apple, which costs a yearly fee. So macOS says that it could not verify the app, and offers only **Done** and **Move to Trash**. To allow it:
+
+1. Click **Done**.
+2. Open **System Settings → Privacy & Security** and scroll down to **Security**.
+3. Next to the line about Barkdown click **Open Anyway**. It is there for about an hour after you tried to open the app; if it is missing, open Barkdown once more.
+4. Confirm with **Open Anyway** and your password or Touch ID.
+
+You do this once for each version you download. Or do the same in the terminal, which takes away the mark that macOS puts on downloads:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/Barkdown.app
+```
+
+Only do this for an app you trust. If you would rather not, [build it yourself](CONTRIBUTING.md#build-and-test): what you build is not blocked.
+
+### From the terminal
+
+To open files from there, give the program inside the app a short name:
 
 ```sh
 mkdir -p ~/.local/bin
