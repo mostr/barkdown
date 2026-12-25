@@ -11,7 +11,7 @@ pub fn on(mut app: barkdown.state.App, move msg: barkdown.view.Msg, mut cmds: ui
             if work is .Quit && app.switcher is .Some(_) { app.close_switcher() }
             app.queue(move work)
         }
-        .Edit(edit) => if app.look.reading {
+        .Edit(edit) => if app.reading {
             if edit is .Typed { .. } { app.status = reading_hint(app) }
         } else if on_edit(mut app.files[app.active], move edit, mut cmds) is .Some(work) { app.queue(move work) }
         .Read(read) => on_read(mut app.files[app.active], read)
@@ -20,7 +20,7 @@ pub fn on(mut app: barkdown.state.App, move msg: barkdown.view.Msg, mut cmds: ui
         .ToggleTask { block, task } => {
             app.files[app.active].doc.toggle_task(block, task)
             // The task has the keyboard now; copying needs it on the page.
-            if app.look.reading { app.files[app.active].scroll.wait_for_focus() }
+            if app.reading { app.files[app.active].scroll.wait_for_focus() }
         }
         .DragEnd => {
             app.files[app.active].dragging = false
@@ -29,7 +29,7 @@ pub fn on(mut app: barkdown.state.App, move msg: barkdown.view.Msg, mut cmds: ui
         .Hover { target } => app.hover = move target
         .SwitchTo { file } => if app.find_file(file) is .Some(ix) { app.switch_to(ix) }
         .CloseFile { file } => app.work.push(barkdown.state.Job { file, work: .Close })
-        .ResizeSidebar { width } => app.sidebar_w = .Some(width)
+        .ResizeSidebar { width } => app.config.widen_sidebar(width)
         .SwitcherQuery { text } => app.search_files(text)
         .SwitcherStep { down } => app.step_switcher(down)
         .SwitcherGo { at } => app.go_to_hit(at)

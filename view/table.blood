@@ -9,7 +9,7 @@ priv const CELL_PAD_Y: f32 = 7.0
 priv fn cell_left(column: u64) -> f32 { if column == 0 { 0.0 } else { CELL_PAD_X } }
 
 fn Pen.render_table(mut p: Pen, rows: Vec<Vec<Vec<barkdown.blocks.Run>>>, aligns: Vec<md.Align>, at: Spot, mut v: ui.View<Msg>) -> f32 {
-    let look = p.app.look
+    let look = p.app.look()
     let line_h = barkdown.layout.line_height(barkdown.layout.BODY_PT * look.scale, look.scale)
     let widths = p.column_widths(rows, at.width, mut v)
     let y = at.y
@@ -49,7 +49,7 @@ fn Pen.render_table(mut p: Pen, rows: Vec<Vec<Vec<barkdown.blocks.Run>>>, aligns
 /// One width per column for every row, so the columns line up. Measured in
 /// bold, the widest a cell can be.
 priv fn Pen.column_widths(p: Pen, rows: Vec<Vec<Vec<barkdown.blocks.Run>>>, avail: f32, mut v: ui.View<Msg>) -> Vec<f32> {
-    let look = p.app.look
+    let look = p.app.look()
     let widths: Vec<f32> = []
     for row in rows {
         for ci in 0..row.len() {

@@ -56,9 +56,8 @@ priv fn start() -> u8 needs { Mac, ui.WindowHost, std.sys.Fs, std.sys.Env, ui.de
     Mac.find_assets()
     let app = barkdown.state.App.new(barkdown.document.Document.new(WELCOME))
     app.home = home
-    app.configure(barkdown.config.load(config))
-    // Without a home folder there is no place for it.
-    if config.starts_with("/") { app.config_path = config.clone() }
+    // Without a home folder there is no place for the settings.
+    app.configure(barkdown.config.load(config), if config.starts_with("/") { config } else { "" })
     if !paths.is_empty() { open_all(mut app, paths) }
     run(move app, name)
 }
@@ -142,7 +141,7 @@ fn show_window(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, app: barkdo
     r.sh.window_with(ui.app.MAIN, "${if app.files[app.active].doc.file.dirty { "● " } else { "" }}${app.file().name()} — Barkdown", ui.app.WindowSpec {
         // `tabbed` leaves Cmd+W to the app; Close Window is Cmd+Shift+W then.
         kind: .Standard { initial_size: ui.app.Size { w: 820.0, h: 640.0 }, tabbed: true }
-        theme: if app.look.light { .Light } else { .Dark }
+        theme: if app.config.light { .Light } else { .Dark }
     })
     // The close button and Quit both come as this message: the window stays
     // until the app says so.
@@ -153,8 +152,8 @@ fn show_window(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, app: barkdo
 /// Registers the bundled faces. False while there is no window yet.
 priv fn load_fonts(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.state.App) -> bool needs { ui.WindowHost } {
     r.with_window(ui.app.MAIN) { mut sh =>
-        app.look.literata = barkdown.view.register_serif(mut sh)
-        app.look.plex = barkdown.view.register_faces(mut sh)
+        app.has_literata = barkdown.view.register_serif(mut sh)
+        app.has_plex = barkdown.view.register_faces(mut sh)
         app.check_font()
     }
 }

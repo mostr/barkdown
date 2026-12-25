@@ -51,7 +51,7 @@ pub fn after_input(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.A
     }
     if asked.drag is .Some((x, y)) && app.file().dragging { follow_drag(mut w, mut app, x, y, view, column) }
     if asked.travel is .Some(way) {
-        let line = barkdown.layout.LINE_H * app.look.scale
+        let line = barkdown.layout.LINE_H * app.look().scale
         let step = match way.by {
             .Line => 2.0 * line
             // Two lines stay in sight to read on from.
@@ -87,7 +87,7 @@ priv fn retry_focus(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.
     if app.file().scroll.focus_turns == 0 { return }
     app.files[app.active].scroll.focus_turns -= 1
     let f = app.file()
-    let id = if app.look.reading && app.switcher is .None && !(f.in_find && f.find is .Some(_)) { barkdown.view.column_id() } else if app.switcher is .Some(_) { barkdown.view.switcher_field() } else if f.in_find && f.find is .Some(find) { barkdown.view.find_field(find) } else if f.doc.focus() is .Some(block) { barkdown.view.block_id(block) } else { ui.Id.none() }
+    let id = if app.reading && app.switcher is .None && !(f.in_find && f.find is .Some(_)) { barkdown.view.column_id() } else if app.switcher is .Some(_) { barkdown.view.switcher_field() } else if f.in_find && f.find is .Some(find) { barkdown.view.find_field(find) } else if f.doc.focus() is .Some(block) { barkdown.view.block_id(block) } else { ui.Id.none() }
     let settled = w.focused() == id
     if settled || !id.is_none() && w.control(id) is .Some(_) {
         app.files[app.active].scroll.focus_turns = 0
@@ -113,12 +113,12 @@ priv fn block_in_sight(w: ui.Scene<barkdown.view.Msg>, view: ui.Rect, blocks: u6
 /// Scrolls just enough to show the caret's line, and its whole block if that
 /// fits the window.
 priv fn show_caret(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.App, view: ui.Rect) {
-    let .Some(id) = (match app.file().doc.editor { .Some(e) => Option.Some(if app.look.reading { barkdown.view.block_id(e.block) } else { barkdown.view.editor_id(e) }), .None => Option<ui.Id>.None }) else { return }
+    let .Some(id) = (match app.file().doc.editor { .Some(e) => Option.Some(if app.reading { barkdown.view.block_id(e.block) } else { barkdown.view.editor_id(e) }), .None => Option<ui.Id>.None }) else { return }
     let .Some(target) = w.rect_of(id) else { return }
     // While reading, what was found is marked instead.
     if w.rect_of(barkdown.view.mark_id(app.file().doc.focus() ?? 0, 0)) is .Some(mark) { target = mark }
     // Of a block too tall to show whole, its start.
-    if app.look.reading { target.h = std.num.min(target.h, view.h / 2.0) }
+    if app.reading { target.h = std.num.min(target.h, view.h / 2.0) }
     if target.h + 2.0 * MARGIN > view.h && w.rect_of(barkdown.view.caret_id(id)) is .Some(line) { target = line }
     let dy = distance_into(view, target, MARGIN)
     scroll_by(mut w, mut app, view, dy)

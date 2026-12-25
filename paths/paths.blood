@@ -1,4 +1,4 @@
-/// File paths, and what link targets in a document mean.
+/// File paths, files on disk, and what link targets in a document mean.
 namespace barkdown.paths
 
 /// The last component of `path`.
@@ -46,6 +46,15 @@ pub fn same_file(a: str, b: str) -> bool needs { std.sys.Fs } {
     let .Some(x) = stamp(a) else { return false }
     let .Some(y) = stamp(b) else { return false }
     if x.inode != 0 && y.inode != 0 { x.inode == y.inode && x.device == y.device } else { (std.sys.Fs.resolve(a) ?? a.clone()) == (std.sys.Fs.resolve(b) ?? b.clone()) }
+}
+
+/// Puts `text` into the file at `path`. Writing puts a new file in the old one's
+/// place, so a link is followed first, and a file that must not be written is
+/// left alone.
+pub fn write_text(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let real = std.sys.Fs.resolve(path) ?? path.clone()
+    if std.sys.Fs.exists(real)? { std.sys.Fs.close(std.sys.Fs.open(real, .WriteOnly)?)? }
+    std.sys.write_text(real, text)?
 }
 
 @derive(Eq, Show)

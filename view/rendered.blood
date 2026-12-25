@@ -34,7 +34,7 @@ struct Spot {
 
 /// Draws `node` and returns its height.
 fn Pen.render(mut p: Pen, node: barkdown.blocks.Node, at: Spot, mut v: ui.View<Msg>) -> f32 {
-    let scale = p.app.look.scale
+    let scale = p.app.look().scale
     match node {
         .Heading { level, runs } => p.render_runs(in_bold(runs), barkdown.layout.text_size(level, scale), at, mut v)
         .Para { runs, .. } => p.render_runs(runs, barkdown.layout.text_size(0, scale), at, mut v)
@@ -44,7 +44,7 @@ fn Pen.render(mut p: Pen, node: barkdown.blocks.Node, at: Spot, mut v: ui.View<M
             // As tall as the line it is written on.
             let h = barkdown.layout.LINE_H * scale
             v.row("rule", ui.Box { w: .Fill, h: .Fixed(h), align: .Center }) { mut v =>
-                v.rect("line", ui.Box { w: .Fill, h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(quote_bar(p.app.look.light)) }) })
+                v.rect("line", ui.Box { w: .Fill, h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(quote_bar(p.app.look().light)) }) })
             }
             h
         }
@@ -55,7 +55,7 @@ fn Pen.render(mut p: Pen, node: barkdown.blocks.Node, at: Spot, mut v: ui.View<M
                 v.col("in", ui.Box { w: .Fill, pad: top_left(barkdown.layout.QUOTE_INDENT, 0.0) }) { mut v => h = p.render_all(children, .None, inner, mut v) }
                 // One with nothing in it is a line tall.
                 h = std.num.max(h, barkdown.layout.LINE_H * scale)
-                draw_bar(h, p.app.look.light, mut v)
+                draw_bar(h, p.app.look().light, mut v)
             }
             h
         }
@@ -77,7 +77,7 @@ priv fn Pen.render_all(mut p: Pen, nodes: Vec<barkdown.blocks.Node>, gap: Option
         v.col_ix(i, ui.Box { w: .Fill }) { mut v =>
             y += p.render(nodes[i], Spot { y, ..at }, mut v)
             if i + 1 < nodes.len() {
-                let space = gap ?? barkdown.layout.space_between(nodes[i], nodes[i + 1], p.app.look.scale)
+                let space = gap ?? barkdown.layout.space_between(nodes[i], nodes[i + 1], p.app.look().scale)
                 v.spacer("after", .Fill, .Fixed(space))
                 y += space
             }
@@ -101,7 +101,7 @@ priv fn draw_dot(x: f32, y: f32, look: barkdown.state.Look, mut v: ui.View<Msg>)
 
 /// `marks` are the items' numbers or bullets, `gap` the space between items.
 priv fn Pen.render_list(mut p: Pen, items: Vec<barkdown.blocks.Item>, marks: Vec<str>, gap: f32, at: Spot, mut v: ui.View<Msg>) -> f32 {
-    let look = p.app.look
+    let look = p.app.look()
     let line_h = barkdown.layout.LINE_H * look.scale
     let font = bar_font(look, barkdown.layout.BODY_PT * look.scale)
     // The widest marker sets the indent, so item texts line up, and a space
@@ -134,7 +134,7 @@ priv fn Pen.render_list(mut p: Pen, items: Vec<barkdown.blocks.Item>, marks: Vec
 }
 
 priv fn Pen.render_task_box(mut p: Pen, checked: bool, mut v: ui.View<Msg>) {
-    let color = if checked { paper(p.app.look.light) } else { faint(p.app.look.light) }
+    let color = if checked { paper(p.app.look().light) } else { faint(p.app.look().light) }
     v.system_symbol("t${p.tasks}", if checked { "checkmark.circle.fill" } else { "circle" }, TASK_W, 15.0, 2, .Color { color })
     v.on_click(Msg.ToggleTask { block: p.block, task: p.tasks })
     p.tasks += 1
@@ -142,7 +142,7 @@ priv fn Pen.render_task_box(mut p: Pen, checked: bool, mut v: ui.View<Msg>) {
 
 /// Wrapped text, `size` points tall.
 fn Pen.render_runs(mut p: Pen, runs: Vec<barkdown.blocks.Run>, size: f32, at: Spot, mut v: ui.View<Msg>) -> f32 {
-    let look = p.app.look
+    let look = p.app.look()
     let text_h = barkdown.layout.line_height(size, look.scale, tight(look))
     let pieces = barkdown.layout.run_pieces(p.without_missing_pictures(runs))
     for piece in mut pieces {
@@ -165,7 +165,7 @@ fn Pen.render_runs(mut p: Pen, runs: Vec<barkdown.blocks.Run>, size: f32, at: Sp
         v.row_ix(i, ui.Box { h: .Fixed(h), align: if h > text_h { .End } else { .Start } }) { mut v =>
             render_line(lines[i], ui.Rect.new(inset, h - text_h, at.width, text_h), size, at.quiet, look, mut v)
         }
-        p.rows.push(barkdown.layout.RenderedRow { x: at.x, y, w: at.width, h, inset, pieces: lines[i].clone(), serif: is_serif(look), follows: if i == 0 { .Line } else { .Space } })
+        p.rows.push(barkdown.layout.RenderedRow { x: at.x, y, w: at.width, h, inset, pieces: lines[i].clone(), serif: look.serif, follows: if i == 0 { .Line } else { .Space } })
         y += h
     }
     y - at.y
@@ -213,7 +213,7 @@ priv fn render_piece(piece: barkdown.layout.Piece, line_h: f32, style: ui.StyleI
 /// A code block: the same rows the code editor lays out, so entering and
 /// leaving it moves nothing.
 priv fn Pen.render_code(mut p: Pen, text: str, at: Spot, mut v: ui.View<Msg>) -> f32 {
-    let look = p.app.look
+    let look = p.app.look()
     let width = at.width - 2.0 * CODE_PAD_X
     let body = if text.ends_with("\n") { text[0..text.len() - 1] } else { text }
     let rows = barkdown.layout.source_rows(body, width, look.scale, tight(look), true) { t, style, size => v.measure_text(t, font_for(style, look, size)) }
@@ -227,7 +227,7 @@ priv fn Pen.render_code(mut p: Pen, text: str, at: Spot, mut v: ui.View<Msg>) ->
 /// HTML, which is not carried out: its source, as the editor lays it out too,
 /// and out of the way.
 priv fn Pen.render_raw(mut p: Pen, text: str, at: Spot, mut v: ui.View<Msg>) -> f32 {
-    let look = p.app.look
+    let look = p.app.look()
     let rows = barkdown.layout.source_rows(text.trim_end(), at.width, look.scale, barkdown.layout.TIGHT, true) { t, style, size => v.measure_text(t, font_for(style, look, size)) }
     let h: f32 = 0.0
     v.col("raw", ui.Box { w: .Fixed(at.width) }) { mut v => h = p.render_rows(rows, muted(look.light), at, mut v) }
@@ -239,7 +239,7 @@ priv fn Pen.render_rows(mut p: Pen, rows: Vec<barkdown.layout.SourceRow>, ink: u
     let end: f32 = 0.0
     for i in 0..rows.len() {
         let r = rows[i]
-        let style = v.style(ui.Style { color: .Some(ink), font: bar_font(p.app.look, r.size) })
+        let style = v.style(ui.Style { color: .Some(ink), font: bar_font(p.app.look(), r.size) })
         v.row_ix(i, ui.Box { h: .Fixed(r.h), align: .Center }) { mut v =>
             if r.pieces.any({ piece => piece.ink is .Emoji }) {
                 for k in 0..r.pieces.len() {

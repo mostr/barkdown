@@ -31,8 +31,8 @@ pub fn draw(app: barkdown.state.App, mut v: ui.View<Msg>) {
     let side = sidebar_width(app, window_w)
     // The column is centered: equal side margins around the chosen measure.
     let page_w = window_w - side
-    let width = column_width(app.look, page_w)
-    v.col("root", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(bg(app.look.light)) }) }) { mut v =>
+    let width = column_width(app.look(), page_w)
+    v.col("root", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(bg(app.look().light)) }) }) { mut v =>
         draw_title(app, mut v)
         if app.has_tabs() { draw_tabs(app, mut v) }
         v.row("body", ui.Box { w: .Fill, h: .Fill }) { mut v =>
@@ -42,20 +42,20 @@ pub fn draw(app: barkdown.state.App, mut v: ui.View<Msg>) {
                 let margin = (page_w - width) / 2.0
                 // While reading, the margins belong to the column: a drag often
                 // starts a little beside the text.
-                let (w, side) = if app.look.reading { (page_w, margin) } else { (width, 0.0f32) }
-                v.scroll("scroll", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(if app.look.reading { 0.0 } else { margin }, 0.0) }) { mut v =>
+                let (w, side) = if app.reading { (page_w, margin) } else { (width, 0.0f32) }
+                v.scroll("scroll", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(if app.reading { 0.0 } else { margin }, 0.0) }) { mut v =>
                     v.col("blocks", ui.Box { w: .Fixed(w), h: .Hug, pad: ui.Insets { left: side, top: TOP_PAD + find_room(app.file()), right: side, bottom: TOP_PAD, specified: true } }) { mut v => pages = draw_blocks(app, width, TOP_PAD + find_room(app.file()), mut v) }
                     // A drag may go on into any block.
-                    if app.look.reading { v.on_input(|move ev| reading_reply(app, pages, margin, move ev)) }
+                    if app.reading { v.on_input(|move ev| reading_reply(app, pages, margin, move ev)) }
                     // The empty space under the text: clicking it starts a new line.
                     v.col("tail", ui.Box { w: .Fill, h: .Fixed(v.vp().h * 0.6) }) { mut v => v.col_ix(page_number(app.file()), ui.Box { w: .Fill, h: .Fill }) { mut v => v.spacer("pad", .Fill, .Fill) } }
-                    v.on_input(|move ev| if ev.kind is .Down { .. } { .Send(if app.look.reading { Msg.Read(.Nothing) } else { Msg.Edit(.FocusEnd) }) } else { .Pass })
+                    v.on_input(|move ev| if ev.kind is .Down { .. } { .Send(if app.reading { Msg.Read(.Nothing) } else { Msg.Edit(.FocusEnd) }) } else { .Pass })
                 }
                 if app.switcher is .Some(found) { draw_switcher(app, found, page_w, mut v) } else if app.file().find is .Some(f) { draw_find(app, f, page_w, mut v) }
             }
         }
         if !app.config.problems.is_empty() { draw_problem(app, mut v) }
-        if app.file().doc.file.conflict { draw_conflict(app.look, mut v) }
+        if app.file().doc.file.conflict { draw_conflict(app.look(), mut v) }
         if app.leaving is .Some(leaving) { draw_leaving(app, leaving, mut v) }
         draw_footer(app, mut v)
     }
@@ -72,7 +72,7 @@ priv fn bind_keys(app: barkdown.state.App, mut v: ui.View<Msg>) {
     v.key(.PageUp, ui.Mods {}, Msg.Travel(barkdown.state.Travel { by: .Page, down: false }))
     v.key(.PageDown, ui.Mods {}, Msg.Travel(barkdown.state.Travel { by: .Page, down: true }))
     let in_field = app.switcher is .Some(_) || app.file().in_find && app.file().find is .Some(_)
-    if app.look.reading && !in_field {
+    if app.reading && !in_field {
         // Without a caret these are free, as in a browser. Here they would win
         // over a field with the keyboard.
         for (key, by, down) in [(ui.KeyIn.Up, barkdown.state.Stretch.Line, false), (.Down, .Line, true), (.Space, .Page, true), (.Home, .All, false), (.End, .All, true)] {
@@ -82,7 +82,7 @@ priv fn bind_keys(app: barkdown.state.App, mut v: ui.View<Msg>) {
         v.key(.Up, cmd, Msg.Travel(barkdown.state.Travel { by: .All, down: false }))
         v.key(.Down, cmd, Msg.Travel(barkdown.state.Travel { by: .All, down: true }))
     }
-    v.key(.Escape, ui.Mods {}, if app.leaving is .Some(_) { Msg.StayOpen } else if app.file().find is .Some(_) { Msg.Find(.Close) } else if app.look.reading { Msg.Read(.Nothing) } else { Msg.Edit(.Blur) })
+    v.key(.Escape, ui.Mods {}, if app.leaving is .Some(_) { Msg.StayOpen } else if app.file().find is .Some(_) { Msg.Find(.Close) } else if app.reading { Msg.Read(.Nothing) } else { Msg.Edit(.Blur) })
     if app.file().find is .Some(_) {
         v.key(.Char { ch: 'g' }, cmd, Msg.Find(.Step { forward: true }))
         v.key(.Char { ch: 'g' }, cmd_shift, Msg.Find(.Step { forward: false }))
@@ -97,7 +97,7 @@ priv fn draw_blocks(app: barkdown.state.App, width: f32, top: f32, mut v: ui.Vie
     let y = top
     let i: u64 = 0
     while i < app.file().doc.blocks.len() {
-        if !app.look.reading && app.file().doc.editor is .Some(e) && e.block == i {
+        if !app.reading && app.file().doc.editor is .Some(e) && e.block == i {
             // The gap is the space after its block, which itself renders.
             if e.is_gap() { let _ = draw_rendered(app, i, width, mut v) }
             draw_edited(app, e, width, mut v)
@@ -105,18 +105,18 @@ priv fn draw_blocks(app: barkdown.state.App, width: f32, top: f32, mut v: ui.Vie
             i = e.last_block() + 1
         } else {
             let (rows, h) = draw_rendered(app, i, width, mut v)
-            if app.look.reading { pages.push(PageBlock { ix: i, top: y, rows: move rows }) }
+            if app.reading { pages.push(PageBlock { ix: i, top: y, rows: move rows }) }
             y += h
             i += 1
         }
     }
     if !app.file().doc.blocks.is_empty() { return pages }
-    if !app.look.reading && app.file().doc.editor is .Some(e) {
+    if !app.reading && app.file().doc.editor is .Some(e) {
         draw_edited(app, e, width, mut v)
         return pages
     }
     v.col_ix(0, ui.Box { w: .Fill, h: .Fixed(64.0) }) { mut v =>
-        v.text("hint", if app.look.reading { "Nothing to read yet" } else { "Start writing…" }, v.style(ui.Style { color: .Some(faint(app.look.light)) }))
+        v.text("hint", if app.reading { "Nothing to read yet" } else { "Start writing…" }, v.style(ui.Style { color: .Some(faint(app.look().light)) }))
     }
     v.on_input(|move ev| if ev.kind is .Down { .. } { .Send(Msg.Edit(.Focus { block: 0, at: 0 })) } else { .Pass })
     pages
@@ -124,11 +124,11 @@ priv fn draw_blocks(app: barkdown.state.App, width: f32, top: f32, mut v: ui.Vie
 
 /// The space under block `ix`, the same whether it is rendered or edited.
 priv fn space_after(app: barkdown.state.App, ix: u64) -> f32 {
-    let usual = barkdown.layout.SPACE * app.look.scale
+    let usual = barkdown.layout.SPACE * app.look().scale
     if ix + 1 >= app.file().doc.blocks.len() { return usual }
     // The caret stands on an empty line there.
-    if !app.look.reading && app.file().doc.editor is .Some(e) && e.is_gap() && e.block == ix { return usual }
-    barkdown.layout.space_between(app.file().doc.blocks[ix].node, app.file().doc.blocks[ix + 1].node, app.look.scale)
+    if !app.reading && app.file().doc.editor is .Some(e) && e.is_gap() && e.block == ix { return usual }
+    barkdown.layout.space_between(app.file().doc.blocks[ix].node, app.file().doc.blocks[ix + 1].node, app.look().scale)
 }
 
 /// Block `ix` rendered; a click focuses it at the character under the pointer.
@@ -149,7 +149,7 @@ priv fn draw_rendered(app: barkdown.state.App, ix: u64, width: f32, mut v: ui.Vi
             }
         }
     }
-    if app.look.reading { return (std.mem.take(mut ink.rows), h + space) }
+    if app.reading { return (std.mem.take(mut ink.rows), h + space) }
     v.on_input(|move ev| rendered_reply(ix, app.file().doc.block_source(ix), ink.rows, app.hover, move ev))
     ([], h + space)
 }
@@ -159,15 +159,15 @@ priv fn draw_edited(app: barkdown.state.App, e: barkdown.editor.Editor, width: f
     let area = ui.Box { w: .Fill, pad: bottom_pad(space_after(app, last)) }
     // HTML, and code that is only indented, whose area is not a code editor.
     let plain = e.is_code() || !e.is_gap() && e.block == last && last < app.file().doc.blocks.len() && app.file().doc.blocks[last].node is .Code { .. } | .Raw { .. }
-    let layout = lay_out(e, app.look, width, plain, mut v)
+    let layout = lay_out(e, app.look(), width, plain, mut v)
     layout.goal_x = app.file().goal_x ?? layout.caret_x
-    if layout.caret_row + 1 == layout.rows.len() { layout.below = offset_beside(app.file().doc, true, layout.goal_x, app.look, width, mut v) }
-    if layout.caret_row == 0 { layout.above = offset_beside(app.file().doc, false, layout.goal_x, app.look, width, mut v) }
+    if layout.caret_row + 1 == layout.rows.len() { layout.below = offset_beside(app.file().doc, true, layout.goal_x, app.look(), width, mut v) }
+    if layout.caret_row == 0 { layout.above = offset_beside(app.file().doc, false, layout.goal_x, app.look(), width, mut v) }
     if e.is_gap() {
-        v.col("gap", area) { mut v => paint_editor(e, layout, app.look, width, mut v) }
+        v.col("gap", area) { mut v => paint_editor(e, layout, app.look(), width, mut v) }
     } else {
         v.col_ix(e.block, area) { mut v =>
-            paint_editor(e, layout, app.look, width, mut v)
+            paint_editor(e, layout, app.look(), width, mut v)
             if last == e.block && last < app.file().doc.blocks.len() { draw_own_pictures(app, last, width, mut v) }
         }
     }
@@ -180,7 +180,7 @@ priv fn draw_own_pictures(app: barkdown.state.App, ix: u64, width: f32, mut v: u
     let .Para { runs, .. } = app.file().doc.blocks[ix].node else { return }
     for i in 0..runs.len() {
         if runs[i].image is .Some(target) && barkdown.pictures.find_loaded(app.file().pictures, app.file().doc.file.path, target) is .Some(p) {
-            v.image("pic${i}", p.fit(width, app.look.scale), p.id)
+            v.image("pic${i}", p.fit(width, app.look().scale), p.id)
         }
     }
 }

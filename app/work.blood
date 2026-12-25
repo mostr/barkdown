@@ -108,6 +108,14 @@ priv fn has_moved(mut f: barkdown.state.OpenFile) -> bool needs { std.sys.Fs } {
 
 priv const NOT_SAVED: str = "Could not save the file"
 
+/// Writes changed settings into the config file. True when it has something to
+/// tell in the footer.
+pub fn save_settings(mut app: barkdown.state.App, leaving: bool = false) -> bool needs { std.sys.Fs } {
+    if app.settings_file.keep(app.config, leaving) { return false }
+    app.status = "Settings not saved: ${barkdown.paths.short_folder(app.settings_file.path, app.home)} cannot be written"
+    true
+}
+
 /// Says something in the footer, with the file's name when it is not the one on
 /// the page.
 priv fn tell(mut app: barkdown.state.App, ix: u64, text: str) {

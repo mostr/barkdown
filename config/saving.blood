@@ -1,13 +1,52 @@
-/// Changing one setting in the text of the config file. Everything else in it is
-/// the user's own and stays as it is.
+/// Keeping what the user changes in the window for the next start. Only values
+/// change in the config file; everything else in it is the user's own and stays
+/// as it is.
 namespace barkdown.config
+
+/// The config file as far as it is known here.
+pub struct SettingsFile {
+    /// "" keeps the settings nowhere.
+    pub path: str = ""
+    /// The settings as the file has them, and as they were last tried to write.
+    saved: Vec<str> = []
+    tried: Vec<str> = []
+}
+
+/// The file at `path`, which `c` was just read from.
+pub fn SettingsFile.new(path: str, c: Config) -> SettingsFile { SettingsFile { path: path.clone(), saved: values(c), tried: values(c) } }
+
+/// Writes the settings of `c` that changed into the file, which is read again
+/// for that: the user may have edited it meanwhile. False when it cannot be
+/// written; then it waits for the next change, or for the app to be `leaving`.
+pub fn SettingsFile.keep(mut f: SettingsFile, c: Config, leaving: bool) -> bool needs { std.sys.Fs } {
+    let now = values(c)
+    if f.path.is_empty() || now == f.saved || now == f.tried && !leaving { return true }
+    f.tried = now.clone()
+    try { f.write(now)? } catch { _ => return false }
+    f.saved = move now
+    true
+}
+
+priv fn SettingsFile.write(f: SettingsFile, now: Vec<str>) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let old = if std.sys.Fs.exists(f.path)? { std.sys.Fs.read_text(f.path)? } else { "" }
+    let new = old.clone()
+    let standard = values(Config {})
+    for i in 0..now.len() {
+        if now[i] != f.saved[i] { new = with_setting(new, SETTINGS[i].0, now[i], standard[i]) }
+    }
+    if new == old { return }
+    std.sys.Fs.make_dir_all(std.path.parent(f.path) ?? "/")?
+    barkdown.paths.write_text(f.path, new)?
+}
+
+/// Every setting as the file says it, in the order of `SETTINGS`.
+priv fn values(c: Config) -> Vec<str> { [c.value(SETTINGS[i].0) for i in 0..SETTINGS.len()] }
 
 priv const HEADER: str = "# Barkdown keeps the settings here that you change in its window. Lines and\n# comments of your own stay as they are.\n\n"
 
-/// `text` with `setting`, its name and value, in it. One that is not in there and has its
-/// `standard` value is not worth a line.
-pub fn with_setting(text: str, setting: (str, str), standard: str) -> str {
-    let (name, value) = setting
+/// `text` with setting `name` being `value`. One that is not in there and has
+/// its `standard` value is not worth a line.
+pub fn with_setting(text: str, name: str, value: str, standard: str) -> str {
     let found: Option<(u64, u64)> = .None
     let at: u64 = 0
     // The last one counts when there are several.

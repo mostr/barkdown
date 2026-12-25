@@ -16,22 +16,22 @@ priv fn draw_title(app: barkdown.state.App, mut v: ui.View<Msg>) {
     let open = app.file()
     let file = open.name()
     let folder = if open.doc.file.path is .Some(p) { barkdown.paths.short_folder(p, app.home) } else { "not saved to a file" }
-    let strong = mono_font(barkdown.blocks.RunStyle { bold: true }, app.look, TITLE_PT)
+    let strong = mono_font(barkdown.blocks.RunStyle { bold: true }, app.look(), TITLE_PT)
     // One mono face: what fits is a number of characters.
     let cells = cells_in(v.vp().w - 2.0 * TITLE_SIDE - 12.0, strong, mut v)
     let name = ui.tokens.fit(if open.doc.file.dirty { "● ${file}" } else { file }, cells, .Middle)
     let left = cells - std.num.min(cells, name.str_width())
     v.row("titlebar", ui.Box { w: .Fill, h: .Fixed(TITLE_H), gap: 12.0, align: .Center, justify: .Center, pad: ui.Insets.xy(TITLE_SIDE, 0.0) }) { mut v =>
-        v.text("name", name, v.style(ui.Style { color: .Some(paper(app.look.light)), font: strong }))
+        v.text("name", name, v.style(ui.Style { color: .Some(paper(app.look().light)), font: strong }))
         if left >= MIN_CELLS {
-            v.text("place", ui.tokens.fit(folder, left, .Middle), v.style(ui.Style { color: .Some(muted(app.look.light)), font: bar_font(app.look, TITLE_PT) }))
+            v.text("place", ui.tokens.fit(folder, left, .Middle), v.style(ui.Style { color: .Some(muted(app.look().light)), font: bar_font(app.look(), TITLE_PT) }))
         }
     }
 }
 
 priv fn draw_footer(app: barkdown.state.App, mut v: ui.View<Msg>) {
-    let light = app.look.light
-    let font = bar_font(app.look, STATUS_PT)
+    let light = app.look().light
+    let font = bar_font(app.look(), STATUS_PT)
     v.row("footer", ui.Box { w: .Fill, h: .Hug, gap: 2.0, align: .Center, pad: ui.Insets.xy(SIDE_PAD - 7.0, 6.0) }) { mut v =>
         let look = ui.Style {
             color: .Some(muted(light))
@@ -45,17 +45,17 @@ priv fn draw_footer(app: barkdown.state.App, mut v: ui.View<Msg>) {
         // A single sign is hard to hit without more around it.
         let sign = v.style(ui.Style { pad: ui.Insets.xy(10.0, 6.0), ..look })
         button("files", "${app.files.len()} file${if app.files.len() == 1 { "" } else { "s" }}", Msg.Do(.ToggleSidebar), control, mut v)
-        button("mode", if app.look.reading { "read" } else { "edit" }, Msg.Do(.ToggleReading), control, mut v)
+        button("mode", if app.reading { "read" } else { "edit" }, Msg.Do(.ToggleReading), control, mut v)
         button("theme", if light { "light" } else { "dark" }, Msg.Do(.ToggleTheme), control, mut v)
-        button("font", app.look.face.name(), Msg.Do(.ToggleFont), control, mut v)
-        button("measure", app.look.measure.name(), Msg.Do(.CycleWidth), control, mut v)
+        button("font", app.config.font.name(), Msg.Do(.ToggleFont), control, mut v)
+        button("measure", app.config.width.name(), Msg.Do(.CycleWidth), control, mut v)
         // Zoom: smaller, the level (click resets), larger.
         button("zoom_out", "−", Msg.Do(.ZoomOut), sign, mut v)
-        button("zoom", "${app.look.percent()}%", Msg.Do(.ZoomReset), control, mut v)
+        button("zoom", "${app.config.zoom}%", Msg.Do(.ZoomReset), control, mut v)
         button("zoom_in", "+", Msg.Do(.ZoomIn), sign, mut v)
         v.space()
         let words = "${app.file().doc.words()} words"
-        let message = if app.hover.is_empty() { app.status.clone() } else if app.look.reading { app.hover.clone() } else { "Cmd+click: ${app.hover}" }
+        let message = if app.hover.is_empty() { app.status.clone() } else if app.reading { app.hover.clone() } else { "Cmd+click: ${app.hover}" }
         let meta = v.style(ui.Style { color: .Some(muted(light)), font, pad: ui.Insets.xy(10.0, 0.0) })
         // The message gets what the controls and the word count leave.
         let cells = cells_in(v.vp().w - FOOTER_FIXED, font, mut v)

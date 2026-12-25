@@ -231,6 +231,6 @@ test "a bullet keeps its size and place when its list is edited, and grows with 
     assert shown.len() == 2 && edited.len() == 2
     assert edited[0].w == shown[0].w && (edited[0].x - shown[0].x).abs() < 1.0 && (edited[0].y - shown[0].y).abs() < 1.5
     let app = showing("- one")
-    app.look.scale = 1.5
+    app.config.zoom = 150
     assert (dots(open_in(move app, 900.0, 600.0))[0].w - 1.5 * shown[0].w).abs() < 0.1
 }

@@ -27,7 +27,7 @@ test "lines and paragraphs have air, and the space grows with the text" {
     // A whole empty line between paragraphs.
     assert (step - 2.0 * barkdown.layout.line_height(size, 1.0)).abs() < 0.6
     let app = showing("one\n\ntwo")
-    app.look.scale = 2.0
+    app.config.zoom = 200
     let big = open_in(move app, 800.0, 600.0)
     assert (word_rect(big, "two").y - word_rect(big, "one").y - 2.0 * step).abs() < 1.5
 }
@@ -110,7 +110,7 @@ test "a table starts at the margin and has a line under each row but the last" {
 test "a line of text is easy to follow: some 60 to 80 characters on a laptop, at any text size" {
     for scale in [1.0f32, 1.3] {
         let app = showing("x")
-        app.look.scale = scale
+        app.config.zoom = (scale * 100.0 + 0.5).to_u64()
         let d = open_in(move app, 1440.0, 900.0)
         let chars = rect(d, barkdown.view.column_id()).w / (0.6 * barkdown.layout.text_size(0, scale))
         assert chars >= 60.0 && chars <= 80.0

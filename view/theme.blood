@@ -114,22 +114,20 @@ pub fn register_serif(mut sh: ui.Window) -> bool needs { ui.WindowHost } {
     true
 }
 
-priv fn is_serif(look: barkdown.state.Look) -> bool { look.face == .Serif && look.literata }
-
 /// The font of text in one inline style, code and markers always being mono. `size` is what
 /// mono would have: Literata's letters are smaller, so it gets more.
 priv fn font_for(style: barkdown.blocks.RunStyle, look: barkdown.state.Look, size: f32) -> ui.Font {
-    if !is_serif(look) || style.is_mono() { return mono_font(style, look, size) }
+    if !look.serif || style.is_mono() { return mono_font(style, look, size) }
     let cut: u8 = if style.bold && style.italic { 3 } else if style.bold { 2 } else if style.italic { 1 } else { 0 }
     ui.Font.sized(size * SERIF_SIZE, FACE_SERIF + cut)
 }
 
 /// What a line of the text's font needs of the size: Literata has long tails.
-priv fn tight(look: barkdown.state.Look) -> f32 { if is_serif(look) { 1.485 * SERIF_SIZE } else { barkdown.layout.TIGHT } }
+priv fn tight(look: barkdown.state.Look) -> f32 { if look.serif { 1.485 * SERIF_SIZE } else { barkdown.layout.TIGHT } }
 
 /// How much lower than mono the serif's baseline is in a line, both being
 /// centred. Mono parts, bullets and lines go down by it to stand level.
-priv fn sink(look: barkdown.state.Look, size: f32) -> f32 { if is_serif(look) { size * 0.1175 } else { 0.0 } }
+priv fn sink(look: barkdown.state.Look, size: f32) -> f32 { if look.serif { size * 0.1175 } else { 0.0 } }
 
 priv fn mono_font(style: barkdown.blocks.RunStyle, look: barkdown.state.Look, size: f32) -> ui.Font {
     let face = if !look.plex { ui.FACE_MONO }
@@ -153,7 +151,7 @@ priv fn ink_for(style: barkdown.blocks.RunStyle, quiet: bool, look: barkdown.sta
 priv fn column_width(look: barkdown.state.Look, window_w: f32) -> f32 {
     let avail = window_w - 2.0 * SIDE_PAD
     // Counted in characters, so that larger text keeps its line breaks.
-    let char_w = (if is_serif(look) { 0.5225 } else { 0.6 }) * barkdown.layout.BODY_PT * look.scale
+    let char_w = (if look.serif { 0.5225 } else { 0.6 }) * barkdown.layout.BODY_PT * look.scale
     let want = match look.measure {
         // A reading line on a laptop, a broader column on a big or panoramic
         // screen, never edge to edge.

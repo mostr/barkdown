@@ -7,8 +7,7 @@ const CONFIG: str = "/h/.config/barkdown/config"
 /// The app as it starts with the config file as it is now.
 fn next_session() -> Desk needs { std.sys.Fs } {
     let app = showing("text")
-    app.configure(barkdown.config.load(CONFIG))
-    app.config_path = CONFIG.clone()
+    app.configure(barkdown.config.load(CONFIG), CONFIG)
     open_in(move app, 1000.0, 700.0)
 }
 fn config_text() -> str needs { std.sys.Fs } { std.sys.Fs.read_text(CONFIG) ?? "none" }
@@ -41,11 +40,11 @@ test "every setting changed in the window is there in the next session" {
     provide { std.sys.MemFs } {
         let d = next_session()
         for key in ["mode", "theme", "font", "measure", "zoom_in", "zoom_in", "files"] { foot(mut d, key) }
-        d.app.sidebar_w = .Some(312.4)
+        d.app.config.widen_sidebar(312.4)
         let _ = barkdown.app.save_settings(mut d.app)
         let e = next_session()
         assert footer_says(e) == "read light serif narrow 130%" && footer_says(e) == footer_says(d)
-        assert e.app.has_sidebar() && e.app.sidebar_w == .Some(312.0) && e.app.config.problems.is_empty()
+        assert e.app.has_sidebar() && e.app.config.sidebar_width == .Some(312) && e.app.config.problems.is_empty()
         // Back to how it was, one by one.
         for key in ["mode", "theme", "font", "zoom", "files"] { foot(mut e, key) }
         let _ = barkdown.app.save_settings(mut e.app)
@@ -114,7 +113,7 @@ test "hiding the sidebar and showing it again leaves it automatic" {
         let e = next_session()
         foot(mut e, "files")
         foot(mut e, "files")
-        assert e.app.sidebar == .Some(true)
+        assert e.app.config.sidebar == .Some(true)
     }
 }
 test "a change that could not be written is written later" {
@@ -137,7 +136,7 @@ test "leaving reading mode for a new file is not the user's choice of mode" {
         write_config("mode = read\n")?
         let d = next_session()
         hit(mut d, .Char { ch: 'n' }, CMD)
-        assert !d.app.look.reading
+        assert !d.app.reading
         let _ = barkdown.app.save_settings(mut d.app)
         assert config_text() == "mode = read\n"
         foot(mut d, "mode")
@@ -163,11 +162,11 @@ test "a sidebar hidden or shown by hand stays so when files come and go" {
         redraw(mut e)
         foot(mut e, "files")
         foot(mut e, "files")
-        assert e.app.sidebar == .Some(true)
+        assert e.app.config.sidebar == .Some(true)
     }
 }
 test "a line added to a file with Windows line ends has one too" {
-    assert barkdown.config.with_setting("tabs = on\r\n", ("zoom", "85"), "100") == "tabs = on\r\nzoom = 85\r\n"
-    assert barkdown.config.with_setting("a = 1\r\ntabs = on", ("zoom", "85"), "100") == "a = 1\r\ntabs = on\r\nzoom = 85\r\n"
-    assert barkdown.config.with_setting("# theme = dark\nfontx = 1\nfont=", ("font", "serif"), "mono") == "# theme = dark\nfontx = 1\nfont= serif"
+    assert barkdown.config.with_setting("tabs = on\r\n", "zoom", "85", "100") == "tabs = on\r\nzoom = 85\r\n"
+    assert barkdown.config.with_setting("a = 1\r\ntabs = on", "zoom", "85", "100") == "a = 1\r\ntabs = on\r\nzoom = 85\r\n"
+    assert barkdown.config.with_setting("# theme = dark\nfontx = 1\nfont=", "font", "serif", "mono") == "# theme = dark\nfontx = 1\nfont= serif"
 }

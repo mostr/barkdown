@@ -26,7 +26,7 @@ test "a click lands on the word in every kind of block" {
 }
 test "a click at any zoom lands on the word" {
     let app = showing("- aa\n- bb\n- cc\n- dd\n- ee\n- ff")
-    app.look.scale = 2.0
+    app.config.zoom = 200
     let d = open_in(move app, 800.0, 2400.0)
     assert click_word(mut d, "ff") == "ff"
 }

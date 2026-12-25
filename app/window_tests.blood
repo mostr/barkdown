@@ -221,7 +221,7 @@ test "the footer counts words and flips the light" {
     let foot = ui.key("root").child("footer")
     assert text_of(d, foot.child("words")) == "4 words"
     hit(mut d, .Char { ch: 'l' }, CMD_SHIFT)
-    assert d.app.look.light && text_of(d, foot.child("theme")) == "light"
+    assert d.app.config.light && text_of(d, foot.child("theme")) == "light"
 }
 test "another document starts at its top, without the old one's undo" {
     provide { std.sys.MemFs } {
