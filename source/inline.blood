@@ -136,8 +136,7 @@ priv fn hugs_right(text: str, at: u64, to: u64) -> bool { at < to && !is_blank(t
 priv fn step_over(text: str, at: u64) -> u64 { if text.byte(at) == '\\' { 2 } else { 1 } }
 
 /// Where the `[` or `(` at `at` closes, minding nesting and escapes, or `to`
-/// when it does not. Brackets in the title of a link do not count, nor those in
-/// a target between `<` and `>`.
+/// when it does not.
 pub fn closing_bracket(text: str, at: u64, to: u64) -> u64 {
     let open = text.byte(at)
     let close: u8 = if open == '[' { ']' } else { ')' }
@@ -149,12 +148,6 @@ pub fn closing_bracket(text: str, at: u64, to: u64) -> u64 {
         if b == close {
             depth -= 1
             if depth == 0 { return i }
-        }
-        let is_title = (b == '"' || b == '\'') && i > at && is_blank(text.byte(i - 1))
-        if open == '(' && (is_title || b == '<' && i == at + 1) {
-            let end = i + 1
-            while end < to && text.byte(end) != (if b == '<' { '>' } else { b }) { end += step_over(text, end) }
-            if end < to { i = end }
         }
         i += step_over(text, i)
     }

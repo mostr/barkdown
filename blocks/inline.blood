@@ -105,7 +105,12 @@ priv fn Follower.skip(mut f: Follower, marks: str, most: u64) {
 /// Past the `](target)` or `][label]` behind the text of a link or picture.
 priv fn Follower.skip_target(mut f: Follower) {
     f.skip("]", 1)
-    if f.at < f.text.len() && barkdown.source.is_one_of(f.text.byte(f.at), "([") { f.at = std.num.min(barkdown.source.closing_bracket(f.text, f.at, f.text.len()) + 1, f.text.len()) }
+    if f.at >= f.text.len() { return }
+    if f.text.byte(f.at) == '(' {
+        f.at = barkdown.source.target_end(f.text, f.at)
+    } else if f.text.byte(f.at) == '[' {
+        f.at = std.num.min(barkdown.source.closing_bracket(f.text, f.at, f.text.len()) + 1, f.text.len())
+    }
 }
 
 /// How far on the next text is looked for, at the most. It is right there, or
@@ -176,11 +181,11 @@ priv fn follow(text: str, at: u64, body: str, is_prose: bool, mut steps: Vec<Ste
         if i >= text.len() { return false }
         let b = text.byte(i)
         let entity = if is_prose { barkdown.source.entity_end(text, i, text.len()) } else { i }
-        // One that has no meaning reads as it is written.
+        let spelled = if entity > i { meaning(text[i..entity].clone()) } else { "" }
         let (len, size) = if is_prose && b == '\\' && i + 1 < text.len() && text.byte(i + 1) == body.byte(k) {
             (1u64, 2u64)
-        } else if entity > i && (text[i..entity] == "&amp;" || !body[k..].starts_with(text[i..entity])) {
-            (entity_len(text, entity, body, k), entity - i)
+        } else if entity > i && body[k..].starts_with(spelled) {
+            (spelled.len(), entity - i)
         } else if b == body.byte(k) || b == '\n' && body.byte(k) == ' ' {
             (1u64, 1u64)
         } else {
@@ -201,14 +206,16 @@ priv fn follow(text: str, at: u64, body: str, is_prose: bool, mut steps: Vec<Ste
     true
 }
 
-/// How many bytes of `body` at `k` the entity that ends at `end` stands for: one
-/// character, or for a few of them two, when `text` goes on with another one
-/// than `body` does after the first.
-priv fn entity_len(text: str, end: u64, body: str, k: u64) -> u64 {
-    let one = std.text.decode_char(body, k).len
-    if k + one >= body.len() { return one }
-    let goes_on = end < text.len() && (barkdown.source.is_one_of(text.byte(end), "\\&") || text.byte(end) == body.byte(k + one))
-    if goes_on { one } else { one + std.text.decode_char(body, k + one).len }
+/// What `entity` stands for; itself when that is nothing. It is between letters
+/// as a space on its own would be dropped.
+priv fn meaning(entity: str) -> str {
+    let out = ""
+    md.parse_events("x${entity}x", .Gfm, |batch, mut inlines| {
+        for ev in batch.events {
+            if ev is .Para { text, .. } { inlines.parse(text.slice(batch.text)) { part => if part is .Text { text: body } { out.push(std.text.from_utf8_slice(body) ?? "") } } }
+        }
+    })
+    out[1..out.len() - 1].clone()
 }
 
 /// The cells of a table row by row, as spans of the parsed text.
