@@ -110,7 +110,7 @@ pub fn rendered_reply(block: u64, rows: Vec<barkdown.layout.RenderedRow>, hover:
             if ev.mods.cmd && barkdown.layout.link_at_point(rows, ev.x, ev.y) is .Some(target) { return .Send(Msg.Queue(.FollowLink(target))) }
             let at = barkdown.layout.source_at_point(rows, ev.x, ev.y) ?? 0
             if !barkdown.layout.is_drawing_at(rows, ev.x, ev.y) { return .Send(Msg.Edit(.Focus { block, at })) }
-            if clicks == 2 { .Send(Msg.Edit(.Open { block, at })) } else { .Take }
+            .Send(Msg.Edit(if clicks == 2 { .Open { block, at } } else { .Stay }))
         }
         .Move => hover_reply(hover, barkdown.layout.link_at_point(rows, ev.x, ev.y))
         .Leave => hover_reply(hover, .None)

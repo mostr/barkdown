@@ -66,6 +66,17 @@ test "a single click on a diagram changes nothing, also in a list" {
         assert is_editing_source(d)
     }
 }
+test "a single click on a diagram leaves the keyboard in the find box" {
+    let text = "word above\n\n${FLOW}\n\nbelow"
+    let d = open(text)
+    click_word(mut d, "below")
+    hit(mut d, .Char { ch: 'f' }, CMD)
+    say(mut d, "word")
+    click_label(mut d, "Finish")
+    say(mut d, " a")
+    assert d.app.file().doc.text == text
+    assert d.app.file().find is .Some(f) && f.query == "word a"
+}
 test "what cannot be drawn is code, which one click edits" {
     let d = open("```mermaid\nflowchart LR\n  A[Start --> B\n```")
     click_word(mut d, "flowchart LR")

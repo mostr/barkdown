@@ -110,6 +110,7 @@ priv fn on_edit(mut f: barkdown.state.OpenFile, move msg: barkdown.view.EditMsg,
             f.scroll.to_caret = true
             focus_doc(mut f, mut cmds)
         }
+        .Stay => f.scroll.wait_for_focus()
         .FocusEnd => {
             f.doc.enter_end()
             f.dragging = false
