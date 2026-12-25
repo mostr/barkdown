@@ -1,6 +1,6 @@
 Package {
     name: "barkdown"
-    version: "0.0.1"
+    version: "0.1.0"
     src: "."
     entry: "barkdown.app.main"
     caps: [.Env, .Fs]

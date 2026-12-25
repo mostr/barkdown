@@ -3,6 +3,7 @@
 # moved to /Applications. With "zip" it also packs it for others to download.
 set -eu
 cd "$(dirname "$0")"
+version=$(sed -n 's/^ *version: "\(.*\)".*/\1/p' package.blood)
 blood=$(command -v blood || echo "$HOME/.blood/bin/blood")
 
 # Put together aside, so that a failed build leaves the old app alone.
@@ -14,7 +15,7 @@ mkdir -p "$app/MacOS" "$app/Resources/assets"
 cp -R assets/fonts "$app/Resources/assets/"
 cp assets/Barkdown.icns LICENSE "$app/Resources/"
 cp -R assets/licenses "$app/Resources/"
-cat > "$app/Info.plist" <<'PLIST'
+cat > "$app/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
@@ -23,7 +24,7 @@ cat > "$app/Info.plist" <<'PLIST'
   <key>CFBundleIdentifier</key><string>local.barkdown.editor</string>
   <key>CFBundleName</key><string>Barkdown</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>0.0.1</string>
+  <key>CFBundleShortVersionString</key><string>$version</string>
   <key>LSMinimumSystemVersion</key><string>15.0</string>
   <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
@@ -34,7 +35,6 @@ mv "$new/Barkdown.app" .
 echo "Built $(pwd)/Barkdown.app"
 [ "${1:-}" = zip ] || exit 0
 
-version=$(plutil -extract CFBundleShortVersionString raw Barkdown.app/Contents/Info.plist)
 # `ditto` keeps the signature whole, which plain `zip` can break.
 ditto -c -k --keepParent Barkdown.app "Barkdown-$version.zip"
 echo "Packed $(pwd)/Barkdown-$version.zip"

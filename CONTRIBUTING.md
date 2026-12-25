@@ -68,9 +68,11 @@ Each folder is one namespace (`barkdown.<folder>`). A module only uses the ones 
 
 ## Making a release
 
-1. Set the version in `package.blood` and `bundle.sh`.
+Versions follow [SemVer](https://semver.org), as Blood's own packages do. Before 1.0 a new minor version (0.2.0) may change the config file or how something works, a patch (0.1.1) only fixes.
+
+1. Set the version in `package.blood`. It is written nowhere else.
 2. `blood lint`, `blood test`, then `./bundle.sh zip`.
 3. Try the zip as a stranger would: download it in a browser, so that macOS checks it.
-4. Tag it, and attach the zip to the GitHub release.
+4. Tag it `v` and the version, like `v0.1.0`, and attach the zip to the GitHub release.
 
 By contributing you agree that your work is under the [MIT licence](LICENSE).
