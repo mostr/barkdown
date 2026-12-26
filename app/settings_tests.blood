@@ -39,14 +39,14 @@ test "nothing is written as long as nothing is changed" {
 test "every setting changed in the window is there in the next session" {
     provide { std.sys.MemFs } {
         let d = next_session()
-        for key in ["mode", "theme", "font", "measure", "zoom_in", "zoom_in", "files"] { foot(mut d, key) }
+        for key in ["theme", "font", "measure", "zoom_in", "zoom_in", "files"] { foot(mut d, key) }
         d.app.config.widen_sidebar(312.4)
         let _ = barkdown.app.save_settings(mut d.app)
         let e = next_session()
-        assert footer_says(e) == "read light serif narrow 130%" && footer_says(e) == footer_says(d)
+        assert footer_says(e) == "edit light serif narrow 130%" && footer_says(e) == footer_says(d)
         assert e.app.has_sidebar() && e.app.config.sidebar_width == .Some(312) && e.app.config.problems.is_empty()
         // Back to how it was, one by one.
-        for key in ["mode", "theme", "font", "zoom", "files"] { foot(mut e, key) }
+        for key in ["theme", "font", "zoom", "files"] { foot(mut e, key) }
         let _ = barkdown.app.save_settings(mut e.app)
         assert footer_says(next_session()) == "edit dark mono narrow 100%" && !next_session().app.has_sidebar()
     }
@@ -129,20 +129,6 @@ test "a change that could not be written is written later" {
         write_config("")?
         let _ = barkdown.app.save_settings(mut d.app, true)
         assert config_text().ends_with("theme = light\n")
-    }
-}
-test "leaving reading mode for a new file is not the user's choice of mode" {
-    provide { std.sys.MemFs } {
-        write_config("mode = read\n")?
-        let d = next_session()
-        hit(mut d, .Char { ch: 'n' }, CMD)
-        assert !d.app.reading
-        let _ = barkdown.app.save_settings(mut d.app)
-        assert config_text() == "mode = read\n"
-        foot(mut d, "mode")
-        foot(mut d, "mode")
-        let _ = barkdown.app.save_settings(mut d.app)
-        assert config_text() == "mode = edit\n"
     }
 }
 test "a sidebar hidden or shown by hand stays so when files come and go" {

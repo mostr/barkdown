@@ -6,12 +6,7 @@ priv const ZOOM_STEP: i64 = 15
 
 priv fn run_command(mut app: barkdown.state.App, command: barkdown.config.Command, mut cmds: ui.Cmds<barkdown.view.Msg>) {
     match command {
-        .NewFile => {
-            app.set_reading(false)
-            let page = barkdown.document.Document.new("")
-            let _ = page.enter(0, 0)
-            app.add(move page)
-        }
+        .NewFile => app.add(barkdown.document.Document.blank())
         .OpenFile => app.queue(.Open)
         .Save => app.queue(.Save)
         .SaveAs => app.queue(.SaveAs)
@@ -30,8 +25,10 @@ priv fn run_command(mut app: barkdown.state.App, command: barkdown.config.Comman
             open_find(mut app.files[app.active], command is .Replace, mut cmds)
         }
         .ToggleReading => {
-            app.set_reading(!app.reading)
-            app.config.reading = app.reading
+            app.set_reading(!app.is_reading())
+            // The next file opens the same way; a page not on disk says nothing
+            // about that.
+            if app.file().doc.file.path is .Some(_) { app.config.reading = app.is_reading() }
         }
         .ToggleTheme => app.config.light = !app.config.light
         .ToggleFont => {
@@ -43,5 +40,5 @@ priv fn run_command(mut app: barkdown.state.App, command: barkdown.config.Comman
         .ZoomOut => app.config.zoom_by(-ZOOM_STEP)
         .ZoomReset => app.config.zoom = 100
     }
-    if app.reading { app.files[app.active].scroll.wait_for_focus() }
+    if app.is_reading() { app.files[app.active].scroll.wait_for_focus() }
 }

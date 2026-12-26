@@ -46,7 +46,7 @@ priv fn draw_footer(app: barkdown.state.App, mut v: ui.View<Msg>) {
         // A single sign is hard to hit without more around it.
         let sign = v.style(ui.Style { pad: ui.Insets.xy(10.0, 6.0), ..look })
         button("files", "${app.files.len()} file${if app.files.len() == 1 { "" } else { "s" }}", Msg.Do(.ToggleSidebar), control, mut v)
-        button("mode", if app.reading { "read" } else { "edit" }, Msg.Do(.ToggleReading), control, mut v)
+        button("mode", if app.is_reading() { "read" } else { "edit" }, Msg.Do(.ToggleReading), control, mut v)
         button("theme", if light { "light" } else { "dark" }, Msg.Do(.ToggleTheme), control, mut v)
         button("font", app.config.font.name(), Msg.Do(.ToggleFont), control, mut v)
         button("measure", app.config.width.name(), Msg.Do(.CycleWidth), control, mut v)
@@ -56,7 +56,7 @@ priv fn draw_footer(app: barkdown.state.App, mut v: ui.View<Msg>) {
         button("zoom_in", "+", Msg.Do(.ZoomIn), sign, mut v)
         v.space()
         let words = "${app.file().doc.words()} words"
-        let message = if app.hover.is_empty() { app.status.clone() } else if app.reading { app.hover.clone() } else { "Cmd+click: ${app.hover}" }
+        let message = if app.hover.is_empty() { app.status.clone() } else if app.is_reading() { app.hover.clone() } else { "Cmd+click: ${app.hover}" }
         let meta = v.style(ui.Style { color: .Some(muted(light)), font, pad: ui.Insets.xy(10.0, 0.0) })
         // The message gets what the controls and the word count leave.
         let cells = cells_in(v.vp().w - FOOTER_FIXED, font, mut v)

@@ -20,7 +20,7 @@ This is an early version. It is tested, but young, so keep a backup of texts you
 - **Draws Mermaid diagrams:** flowcharts, sequence and state diagrams, and pies. Double-click one to edit its source, press Esc to see it again.
 - **Several files in one window,** with a sidebar. Each keeps its place, selection and undo.
 - **Search** in all open files, find and replace in one.
-- **Reading mode:** only the finished page. Links open with a click, tasks can still be ticked.
+- **Reading mode:** only the finished page. Links open with a click, tasks can still be ticked. Files you open start in it; Cmd+E switches to editing and back. A new page starts in editing.
 - **Light and dark, mono and serif,** text size and column width.
 - **Careful with your text:** when another program changes the file, you decide whose version stays. Closing and quitting ask before unsaved text goes.
 
@@ -115,7 +115,7 @@ zoom_reset = none          # no shortcut
 | `font` | `mono` | `serif` sets the text in Literata; code stays mono |
 | `width` | `auto` | of the text: `auto`, `narrow`, `wide` or `full` |
 | `zoom` | `100` | 70 to 200 percent |
-| `mode` | `edit` | `read` starts in reading mode |
+| `mode` | `read` | how a file you open starts: `read` or `edit`. A blank page always starts in edit. Cmd+E on an opened file remembers it |
 | `autosave` | `on` | `off` saves only with Cmd+S |
 | `next_file`, `previous_file` | `ctrl+tab`, `ctrl+shift+tab` | |
 | `new_file`, `open_file`, `close_file` | `cmd+n`, `cmd+o`, `cmd+w` | |

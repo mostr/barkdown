@@ -1,0 +1,119 @@
+// Reading or writing belongs to each file: a blank page is for writing, a file
+// that was opened is for reading.
+namespace barkdown.tests
+
+/// The start page as it is with the config file as it is now, and `names` opened
+/// from /d on top of it.
+fn session_with(names: Vec<str>) -> Desk needs { std.sys.Fs } fails { std.sys.IoError } {
+    let d = next_session()
+    open_files(mut d, names)?
+    d
+}
+
+test "a blank page can be written on from the start, whatever mode the config has" {
+    provide { std.sys.MemFs } {
+        for saved in ["", "mode = edit\n", "mode = read\n"] {
+            write_config(saved)?
+            let d = next_session()
+            assert mode(d) == "edit"
+            click_word(mut d, "text")
+            say(mut d, "X")
+            assert shown_text(d) == "Xtext"
+        }
+    }
+}
+test "the start page takes typing without a click, below its text" {
+    let d = open_in(barkdown.app.start_page(), 800.0, 600.0)
+    settle(mut d)
+    let welcome = shown_text(d)
+    assert d.app.file().is_untouched()
+    say(mut d, "mine")
+    assert shown_text(d) == "${welcome}\nmine"
+}
+test "the blank page after the last file is closed takes typing, whatever that file's mode" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let d = session_with(["a.md"])?
+        press_and_work(mut d, .Char { ch: 'w' }, CMD)
+        assert mode(d) == "edit"
+        say(mut d, "new")
+        assert shown_text(d) == "new"
+    }
+}
+test "a file that is opened is read, unless the config says edit" {
+    provide { std.sys.MemFs } {
+        for (saved, expected) in [("", "read"), ("mode = read\n", "read"), ("mode = edit\n", "edit")] {
+            write_config(saved)?
+            assert mode(session_with(["a.md"])?) == expected
+        }
+    }
+}
+test "every file has its own mode: Cmd+E changes the one that is shown" {
+    provide { std.sys.MemFs } {
+        let d = session_with(["a.md", "b.md"])?
+        assert mode(d) == "read"
+        hit(mut d, .Char { ch: 'e' }, CMD)
+        assert mode(d) == "edit"
+        next(mut d)
+        assert mode(d) == "read" && !is_editing(d)
+        previous(mut d)
+        assert mode(d) == "edit"
+    }
+}
+test "a new page is written on while the files around it are read" {
+    provide { std.sys.MemFs } {
+        let d = session_with(["a.md"])?
+        hit(mut d, .Char { ch: 'n' }, CMD)
+        assert mode(d) == "edit"
+        say(mut d, "new")
+        assert shown_text(d) == "new"
+        next(mut d)
+        assert mode(d) == "read"
+        previous(mut d)
+        assert mode(d) == "edit" && shown_text(d) == "new"
+        // And a file opened later is read, however the one shown is.
+        open_files(mut d, ["b.md"])?
+        assert mode(d) == "read" && d.app.files.len() == 3
+    }
+}
+test "a file that is opened again keeps the mode it had" {
+    provide { std.sys.MemFs } {
+        let d = session_with(["a.md", "b.md"])?
+        hit(mut d, .Char { ch: 'e' }, CMD)
+        barkdown.app.open_all(mut d.app, ["/d/b.md"])
+        settle(mut d)
+        barkdown.app.open_all(mut d.app, ["/d/a.md"])
+        settle(mut d)
+        assert d.app.files.len() == 2 && mode(d) == "edit"
+    }
+}
+test "Replace takes the file that is shown to writing, and no other" {
+    provide { std.sys.MemFs } {
+        let d = session_with(["a.md", "b.md"])?
+        hit(mut d, .Char { ch: 'r' }, CMD)
+        assert mode(d) == "edit"
+        hit(mut d, .Escape, PLAIN)
+        next(mut d)
+        assert mode(d) == "read"
+    }
+}
+test "what is chosen for an opened file is kept for opened files, not for blank pages" {
+    provide { std.sys.MemFs } {
+        // A blank page flipped to reading says nothing about files.
+        let d = next_session()
+        hit(mut d, .Char { ch: 'e' }, CMD)
+        assert mode(d) == "read"
+        let _ = barkdown.app.save_settings(mut d.app)
+        assert config_text() == "none"
+        // An opened file flipped to writing does.
+        let e = session_with(["a.md"])?
+        hit(mut e, .Char { ch: 'e' }, CMD)
+        assert mode(e) == "edit"
+        let _ = barkdown.app.save_settings(mut e.app)
+        assert config_text().ends_with("\nmode = edit\n")
+        assert mode(session_with(["a.md"])?) == "edit"
+        // And back, with the footer's button.
+        foot(mut e, "mode")
+        let _ = barkdown.app.save_settings(mut e.app)
+        assert mode(session_with(["a.md"])?) == "read"
+    }
+}

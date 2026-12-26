@@ -5,9 +5,18 @@ namespace barkdown.app
 
 priv const WELCOME: str = "# Barkdown
 
-Write.
+*Just you and the page.*
 
-Click into this line to see its Markdown; leave it and it settles back. Save with **Cmd+S**, flip the light with **Cmd+Shift+L**, or just type.
+Welcome, and make yourself at home. Barkdown is **minimal** and **calm**, with nothing to pull you away from your words. It styles your Markdown *as you type*, so the page always looks finished and you can stay in the **flow**.
+
+Start typing whenever you like. The bar at the bottom is where you make it yours:
+
+- light or dark
+- mono or serif
+- text size and width
+- a switch between writing and reading
+
+Drop a Markdown file on the window to open it, or sketch a Mermaid diagram right in your notes.
 "
 
 /// What `ui` has no call for, see `mac.m`.
@@ -54,12 +63,21 @@ priv fn start() -> u8 needs { Mac, ui.WindowHost, std.sys.Fs, std.sys.Env, ui.de
     // Two started at once: the other one was faster.
     if !Mac.listen(name) && Mac.hand_over(name, packed.view_of()) { return 0 }
     Mac.find_assets()
-    let app = barkdown.state.App.new(barkdown.document.Document.new(WELCOME))
+    let app = start_page()
     app.home = home
     // Without a home folder there is no place for the settings.
     app.configure(barkdown.config.load(config), if config.starts_with("/") { config } else { "" })
     if !paths.is_empty() { open_all(mut app, paths) }
     run(move app, name)
+}
+
+/// An app showing the welcome text, with the caret on a fresh line below it.
+pub fn start_page() -> barkdown.state.App {
+    let page = barkdown.document.Document.new(WELCOME)
+    page.enter_end()
+    let app = barkdown.state.App.new(move page)
+    app.files[0].scroll.wait_for_focus()
+    app
 }
 
 /// Opens what later launches and Finder gave. True when there was something.
