@@ -1,0 +1,21 @@
+name: PR title
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions: {}
+
+jobs:
+  conventional:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Title is a conventional commit
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          types='feat|fix|perf|revert|docs|style|refactor|test|build|ci|chore'
+          if ! printf '%s\n' "$TITLE" | grep -qE "^($types)(\([^()]+\))?!?: [^ ]"; then
+            echo "::error::Write the title as 'type: what changed', with one of these types: $types"
+            exit 1
+          fi

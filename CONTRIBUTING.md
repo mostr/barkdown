@@ -69,13 +69,28 @@ Each folder is one namespace (`barkdown.<folder>`). A module only uses the ones 
 - Names of test helpers are shared by all test files, so a second one of the same name is refused.
 - Keep it simple. An `enum` and a `match` do more here than an abstraction for later.
 
+## Commit messages
+
+Commits on `main` follow [Conventional Commits](https://www.conventionalcommits.org): `type: what changed`, like `fix: keep the caret in place after undo`. The changelog and the next version are made from them.
+
+| Type | For | Next version before 1.0 |
+|---|---|---|
+| `feat` | Something new for the user | 0.2.0 |
+| `fix`, `perf`, `revert` | A bug fixed, something made faster, a change taken back | 0.1.1 |
+| `feat!`, `fix!`, or a `BREAKING CHANGE:` line at the end | The config file or how something works changes | 0.2.0 |
+| `docs`, `refactor`, `test`, `build`, `ci`, `style`, `chore` | Everything else | No release |
+
+Pull requests are squashed, so the title of a pull request becomes the commit. It is checked.
+
 ## Making a release
 
-Versions follow [SemVer](https://semver.org), as Blood's own packages do. Before 1.0 a new minor version (0.2.0) may change the config file or how something works, a patch (0.1.1) only fixes.
+Versions follow [SemVer](https://semver.org), as Blood's own packages do. [release-please](https://github.com/googleapis/release-please) keeps a pull request open with the next version in `package.blood` and the new part of `CHANGELOG.md`.
 
-1. Set the version in `package.blood`. It is written nowhere else.
-2. `blood lint`, `blood test`, then `./bundle.sh zip`.
-3. Try the zip as a stranger would: download it in a browser, so that macOS checks it.
-4. Tag it `v` and the version, like `v0.1.0`, and attach the zip to the GitHub release.
+1. Merge that pull request. This makes the tag, like `v0.2.0`, and a draft release that only maintainers see.
+2. Get the tag: `git fetch --tags && git checkout v0.2.0`.
+3. `blood lint`, `blood test`, then `./bundle.sh zip`.
+4. Attach the zip to the draft: `gh release upload v0.2.0 Barkdown-0.2.0.zip`.
+5. Try the zip as a stranger would: download it in a browser, so that macOS checks it.
+6. Publish the draft. Until then "latest release" stays the previous one, so nobody finds a release without an app.
 
 By contributing you agree that your work is under the [MIT licence](LICENSE).
