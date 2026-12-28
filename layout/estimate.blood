@@ -2,9 +2,8 @@
 /// its scroll bar says from the start, though only what is in sight is drawn.
 namespace barkdown.layout
 
-/// What a list marker takes, and a code box above and below its text.
+/// What a list marker takes.
 priv const MARKER: f32 = 27.0
-priv const CODE_PADS: f32 = 28.0
 
 /// About how tall `node` is in a column `width` wide. `char_w` is how wide a
 /// character of body text is.
@@ -18,7 +17,7 @@ pub fn estimate(node: barkdown.blocks.Node, width: f32, scale: f32, char_w: f32)
         }
         .Para { runs } => line * rows_for(length(runs), width, char_w)
         .Quote { children } => std.num.max(stacked(children, .None, width - QUOTE_INDENT, scale, char_w), line)
-        .Code { text, lines } | .Diagram { text, lines } => CODE_LINE_H * scale * source_rows_for(text, lines.len(), width, code_w) + CODE_PADS
+        .Code { text, lines } | .Diagram { text, lines } => CODE_LINE_H * scale * source_rows_for(text, lines.len(), width, code_w) + 2.0 * CODE_PAD_Y
         .Raw { text, lines } => CODE_LINE_H * scale * source_rows_for(text, lines.len(), width, code_w)
         .Rule => line
         .List { items, tight, .. } => {
@@ -31,7 +30,7 @@ pub fn estimate(node: barkdown.blocks.Node, width: f32, scale: f32, char_w: f32)
             let h: f32 = 0.0
             for row in rows {
                 let share = width / std.num.max(row.len(), 1).to_f32()
-                h += line * row.fold(1.0f32) { most, cell => std.num.max(most, rows_for(length(cell.runs), share, char_w)) } + ITEM_SPACE * 1.5
+                h += line * row.fold(1.0f32) { most, cell => std.num.max(most, rows_for(length(cell.runs), share, char_w)) } + 2.0 * CELL_PAD_Y
             }
             h
         }

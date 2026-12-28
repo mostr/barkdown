@@ -3,7 +3,6 @@ namespace barkdown.view
 
 /// Half the space between two columns.
 priv const CELL_PAD_X: f32 = 12.0
-priv const CELL_PAD_Y: f32 = 7.0
 
 /// The first column starts at the margin, with the rest of the text.
 priv fn cell_left(column: u64) -> f32 { if column == 0 { 0.0 } else { CELL_PAD_X } }
@@ -19,23 +18,23 @@ fn Pen.render_table(mut p: Pen, rows: Vec<Vec<barkdown.blocks.Cell>>, aligns: Ve
             v.row_ix(ri, ui.Box { w: .Fill, align: .Start }) { mut v =>
                 let x = at.x
                 for ci in 0..widths.len() {
-                    v.col_ix(ci, ui.Box { w: .Fixed(widths[ci]), pad: ui.Insets { left: cell_left(ci), top: CELL_PAD_Y, right: CELL_PAD_X, bottom: CELL_PAD_Y, specified: true } }) { mut v =>
+                    v.col_ix(ci, ui.Box { w: .Fixed(widths[ci]), pad: ui.Insets { left: cell_left(ci), top: barkdown.layout.CELL_PAD_Y, right: CELL_PAD_X, bottom: barkdown.layout.CELL_PAD_Y, specified: true } }) { mut v =>
                         let from = p.rows.len()
                         if ci < rows[ri].len() && !rows[ri][ci].runs.is_empty() {
-                            let spot = Spot { x: x + cell_left(ci), y: y + CELL_PAD_Y, width: widths[ci] - cell_left(ci) - CELL_PAD_X, align: aligns.get(ci) ?? .None, ..at }
+                            let spot = Spot { x: x + cell_left(ci), y: y + barkdown.layout.CELL_PAD_Y, width: widths[ci] - cell_left(ci) - CELL_PAD_X, align: aligns.get(ci) ?? .None, ..at }
                             // The header row is bold.
                             let runs = if ri == 0 { in_bold(rows[ri][ci].runs) } else { rows[ri][ci].runs.clone() }
                             tallest = std.num.max(tallest, p.render_runs(runs, barkdown.layout.BODY_PT * look.scale, spot, mut v))
                         } else {
                             v.spacer("e", .Fill, .Fixed(line_h))
-                            p.rows.push(barkdown.layout.RenderedRow { x: x + cell_left(ci), y: y + CELL_PAD_Y, w: widths[ci] - cell_left(ci) - CELL_PAD_X, h: line_h, at: rows[ri][std.num.min(ci, rows[ri].len() - 1)].start, is_void: true })
+                            p.rows.push(barkdown.layout.RenderedRow { x: x + cell_left(ci), y: y + barkdown.layout.CELL_PAD_Y, w: widths[ci] - cell_left(ci) - CELL_PAD_X, h: line_h, at: rows[ri][std.num.min(ci, rows[ri].len() - 1)].start, is_void: true })
                         }
                         if ci > 0 { p.rows[from].follows = .Cell }
                     }
                     x += widths[ci]
                 }
             }
-            y += tallest + 2.0 * CELL_PAD_Y
+            y += tallest + 2.0 * barkdown.layout.CELL_PAD_Y
             if ri + 1 < rows.len() {
                 let ink = if ri == 0 { quote_bar(look.light) } else { hairline(look.light) }
                 v.rect("ln${ri}", ui.Box { w: .Fill, h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(ink) }) })
