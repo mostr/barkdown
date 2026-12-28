@@ -140,6 +140,34 @@ test "code pasted right after three backticks is code, not a language" {
         assert text_now(d).ends_with("\nx\n```")
     }
 }
+test "one word of code pasted right after three backticks is all there" {
+    for code in ["~/bin/run", "`date`"] {
+        let d = new_block()
+        barkdown.app.paste(mut d.app, d.app.file().id, code)
+        settle(mut d)
+        assert text_now(d) == "one\n\n```\n${code}\n```"
+    }
+}
+test "words pasted into the open list filter it and leave the code alone" {
+    let d = open("```js\nkeep this\n```")
+    click_block(mut d, 0)
+    d.app.files[0].doc.select_block()
+    settle(mut d)
+    click_strip(mut d, 0)
+    barkdown.app.paste(mut d.app, d.app.file().id, "visual basic")
+    settle(mut d)
+    assert text_now(d) == "```js\nkeep this\n```" && list(d) == "[visualbasic]"
+}
+test "three backticks inside HTML are text, and so is what follows" {
+    for (before, after) in [("<details>\n``", "\n</details>"), ("<!--\n``", "\n-->")] {
+        let d = open("${before}${after}")
+        d.app.files[0].doc.point_at(before.len())
+        d.app.files[0].scroll.wait_for_focus()
+        settle(mut d)
+        for c in ["`", "h", "i"] { say(mut d, c) }
+        assert text_now(d).contains("hi")
+    }
+}
 test "the list goes when another box takes the keyboard" {
     let d = open("```js\nword\n```")
     click_strip(mut d, 0)

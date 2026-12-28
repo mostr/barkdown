@@ -87,8 +87,8 @@ priv fn on_edit(mut f: barkdown.state.OpenFile, move msg: barkdown.view.EditMsg,
         .Typed { text } => {
             let begins_code = f.doc.type_text(text)
             f.doc.compose("", 0)
-            // Its language comes next.
-            if begins_code { f.open_language(true) }
+            // Its language comes next. Inside HTML the backticks are only text.
+            if begins_code && is_in_code(f.doc) { f.open_language(true) }
             f.scroll.to_caret = true
         }
         .Key { key, mods } => {
