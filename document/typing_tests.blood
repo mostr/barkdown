@@ -90,6 +90,32 @@ test "Enter on an opening fence closes it, on a closing one it does not" {
     let _ = d.type_text("x")
     assert drawn(d) == "```js\nx‸\n```"
 }
+test "a code block closes once its closing fence is as long as the opening one" {
+    for (fence, mark) in [("```", "`"), ("````", "`"), ("`````", "`"), ("~~~", "~"), ("~~~~", "~"), ("  ````", "`")] {
+        let d = doc("${fence}js\nfoo\n${fence[0..fence.len() - 2]}‸")
+        let _ = d.type_text(mark)
+        assert !d.takes_language(0)
+        let _ = d.type_text(mark)
+        assert drawn(d) == "${fence}js\nfoo‸\n${fence}" && d.takes_language(0)
+        // What comes after it is text.
+        press(mut d, .Down)
+        let _ = d.type_text("bar")
+        assert drawn(d) == "${fence}js\nfoo\n${fence}\n\nbar‸" && d.blocks.len() == 2
+    }
+}
+test "a closing fence can be longer, but not shorter or of the other mark" {
+    for (text, closed) in [("```\nx\n`````", true), ("~~~\nx\n~~~~", true), ("````\nx\n```", false), ("~~~~\nx\n~~~", false), ("````\nx\n~~~~", false)] {
+        assert doc("${text}‸").takes_language(0) == closed
+    }
+    assert after_typing("````\nx\n```‸\n````", "y") == "````\nx\n```y‸\n````"
+}
+test "code that is only indented has no fences, whatever it starts with" {
+    assert after_typing("a\n\n    żx\n    y‸", "z") == "a\n\n    żx\n    yz‸"
+}
+test "fences in a list or quote stay part of its text" {
+    assert after_typing("- ````\n  foo\n  ```‸", "`") == "- ````\n  foo\n  ````‸"
+    assert after_typing("> ````\n> foo\n> ```‸", "`") == "> ````\n> foo\n> ````‸"
+}
 test "Enter in code keeps the indentation and adds no list marker" {
     assert after("```\n  a‸\n```", .Enter) == "```\n  a\n  ‸\n```"
     assert after("```\n- a‸\n```", .Enter) == "```\n- a\n‸\n```"
