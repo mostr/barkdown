@@ -67,7 +67,8 @@ priv fn x_of(r: barkdown.layout.SourceRow, at: u64, look: barkdown.state.Look, m
     x
 }
 
-priv fn paint_editor(e: barkdown.document.Editor, layout: EditorLayout, look: barkdown.state.Look, width: f32, mut v: ui.View<Msg>) {
+/// Answers how tall it is.
+priv fn paint_editor(e: barkdown.document.Editor, layout: EditorLayout, look: barkdown.state.Look, width: f32, mut v: ui.View<Msg>) -> f32 {
     let last = layout.rows[layout.rows.len() - 1]
     let height = last.y + last.h + if e.is_code() { CODE_PAD_Y } else { 0.0 }
     if e.is_code() { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, width, height), fill: code_bg(look.light), radius: CODE_CORNER }) }
@@ -84,6 +85,7 @@ priv fn paint_editor(e: barkdown.document.Editor, layout: EditorLayout, look: ba
         place_emoji(layout.rows, mut v)
         place_bars(layout.rows, look.light, mut v)
     }
+    height
 }
 
 priv fn paint_selection(e: barkdown.document.Editor, rows: Vec<barkdown.layout.SourceRow>, look: barkdown.state.Look, mut v: ui.View<Msg>) {

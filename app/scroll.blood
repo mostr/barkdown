@@ -5,17 +5,63 @@ namespace barkdown.app
 /// Free space kept around what is scrolled into view on the page.
 priv const MARGIN: f32 = 32.0
 
+/// Draws the window into the scene's draft.
+pub fn draw_page(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.App) {
+    turn_page(mut w, mut app)
+    let drawn = barkdown.view.draw_noting(app, mut w.draft)
+    learn_page(mut w, mut app, drawn)
+}
+
+/// Picks the blocks to draw at the place the page is scrolled to.
+priv fn plan_page(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.App) {
+    let id = barkdown.view.scroll_id()
+    let size = w.draft.vp()
+    let setting = barkdown.view.page_setting(app, size.w)
+    let top = barkdown.view.page_top(app.file())
+    let editor = barkdown.view.edited_blocks(app.file())
+    let offset = w.scroll_of(id)
+    let ix = app.active
+    // Every line may wrap elsewhere now: go on from the same block.
+    let moves = offset > 0.0 && app.files[ix].page.is_about(app.files[ix].doc) && !app.files[ix].page.is_set(setting)
+    let at = if moves { app.files[ix].page.first_visible(top, offset, editor) } else { (0u64, 0.0f32) }
+    app.files[ix].fit_page(setting)
+    if moves {
+        offset = app.files[ix].page.offset_of(top, at, editor)
+        scroll_to(mut w, id, offset)
+    }
+    app.files[ix].page.plan(top, offset, size.h, editor, app.files[ix].doc.focus())
+}
+
+/// Takes over how tall the blocks came out that were drawn. What is visible stays
+/// where it is, though blocks above it are taller or shorter than was guessed.
+pub fn learn_page(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.App, drawn: Vec<barkdown.state.Drawn>) {
+    let id = barkdown.view.scroll_id()
+    let offset = w.scroll_of(id)
+    let top = barkdown.view.page_top(app.file())
+    let caret = app.file().doc.focus()
+    let shift = app.files[app.active].page.learn(drawn, top, offset, w.vp().h, caret)
+    if shift.abs() > 0.01 { scroll_to(mut w, id, std.num.max(offset + shift, 0.0)) }
+}
+
+/// Whether the page is scrolled close to the end of what is drawn.
+pub fn has_run_out(w: ui.Scene<barkdown.view.Msg>, app: barkdown.state.App) -> bool {
+    let f = app.file()
+    app.on_page == f.id && !f.page.covers(barkdown.view.page_top(f), w.scroll_of(barkdown.view.scroll_id()), w.vp().h, barkdown.view.edited_blocks(f))
+}
+
 /// Puts the page of the file being shown where it was left, and remembers where
 /// the page before it was. Comes before every draw, so a switch never shows one
 /// file at the other's place.
 pub fn turn_page(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.App) {
     let page = barkdown.view.scroll_id()
     let shown = app.file().id
-    if app.on_page == shown { return make_room(mut w, mut app) }
-    if app.find_file(app.on_page) is .Some(ix) { app.files[ix].offset = w.scroll_of(page) }
-    app.on_page = shown
-    scroll_to(mut w, page, app.file().offset)
+    if app.on_page != shown {
+        if app.find_file(app.on_page) is .Some(ix) { app.files[ix].offset = w.scroll_of(page) }
+        app.on_page = shown
+        scroll_to(mut w, page, app.file().offset)
+    }
     make_room(mut w, mut app)
+    plan_page(mut w, mut app)
 }
 
 /// The find box needs room above the text. The page scrolls by as much, so what

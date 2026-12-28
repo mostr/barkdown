@@ -1,0 +1,294 @@
+// Only what is near the visible part of the page is drawn; nobody may notice.
+namespace barkdown.tests
+
+/// `n` sections with blocks of every kind. How tall some are is hard to guess.
+fn mixed(n: u64) -> str {
+    let parts: Vec<str> = []
+    for i in 0..n {
+        parts.push("# Section ${i}\n\nSome **bold** words and a [link](http://x.y), ")
+        parts.push("which go on and on, ".repeat(i % 7))
+        parts.push("and end.\n\n- one\n- two ")
+        parts.push("with more to it ".repeat(i % 11))
+        parts.push("\n  - three\n\n> quoted ")
+        parts.push("at length ".repeat(i % 13))
+        parts.push("\n\n```\ncode ${i}\nmore\n```\n\n| a | b |\n|---|---|\n| ")
+        parts.push("wide cell ".repeat(i % 9))
+        parts.push(" | 2 |\n\n---\n\n")
+    }
+    std.text.join(parts, "")
+}
+fn block_count(d: Desk) -> u64 { d.app.file().doc.blocks.len() }
+fn drawn_blocks(d: Desk) -> Vec<u64> { [i for i in 0..block_count(d) if is_drawn(d, barkdown.view.block_id(i))] }
+fn wheel(mut d: Desk, dy: f32) {
+    let page = rect(d, barkdown.view.scroll_id())
+    send(mut d, ui.Input.Wheel { x: page.x + page.w / 2.0, y: page.y + page.h / 2.0, dy })
+}
+/// Whether blocks fill the visible part without a hole.
+fn is_filled(d: Desk) -> bool {
+    let page = rect(d, barkdown.view.scroll_id())
+    let on = [i for i in drawn_blocks(d) if rect(d, barkdown.view.block_id(i)).y < page.y + page.h && rect(d, barkdown.view.block_id(i)).y + rect(d, barkdown.view.block_id(i)).h > page.y]
+    if on.is_empty() { return false }
+    for k in 1..on.len() {
+        let (a, b) = (rect(d, barkdown.view.block_id(on[k - 1])), rect(d, barkdown.view.block_id(on[k])))
+        if on[k] != on[k - 1] + 1 || (a.y + a.h - b.y).abs() > 0.6 { return false }
+    }
+    let (first, last) = (rect(d, barkdown.view.block_id(on[0])), rect(d, barkdown.view.block_id(on[on.len() - 1])))
+    (on[0] == 0 || first.y <= page.y + 0.6) && (on[on.len() - 1] + 1 == block_count(d) || last.y + last.h >= page.y + page.h - 0.6)
+}
+/// The block in the middle of the page and where it is.
+fn middle(d: Desk) -> (u64, f32) {
+    let page = rect(d, barkdown.view.scroll_id())
+    for i in drawn_blocks(d) {
+        let r = rect(d, barkdown.view.block_id(i))
+        if r.y + r.h > page.y + page.h / 2.0 { return (i, r.y) }
+    }
+    (block_count(d), 0.0)
+}
+
+test "a long page draws only the blocks near the visible part" {
+    for is_reading in [false, true] {
+        let d = if is_reading { reading(mixed(300)) } else { open(mixed(300)) }
+        assert block_count(d) == 2100 && drawn_blocks(d).len() < 40 && is_drawn(d, barkdown.view.block_id(0)) && is_filled(d)
+        for _ in 0..5 { wheel(mut d, 5000.0) }
+        assert drawn_blocks(d).len() < 60 && !is_drawn(d, barkdown.view.block_id(0)) && is_filled(d)
+    }
+}
+test "scrolling down and up never shows a hole and moves by just the step" {
+    for is_reading in [false, true] {
+        let d = if is_reading { reading(mixed(40)) } else { open(mixed(40)) }
+        scroll_up_and_down(mut d)
+    }
+}
+test "what was pasted scrolls as evenly" {
+    let d = open("")
+    click_block(mut d, 0)
+    let _ = d.app.files[0].doc.paste(mixed(40))
+    settle(mut d)
+    scroll_up_and_down(mut d)
+}
+/// From the end, so that the way up is over guesses only.
+fn scroll_up_and_down(mut d: Desk) {
+    for _ in 0..3 { wheel(mut d, 100000.0) }
+    assert is_visible(d, block_count(d) - 1)
+    for dy in [-330.0f32, 330.0] {
+        for _ in 0..60 {
+            let (ix, y) = middle(d)
+            let from = scrolled(d)
+            wheel(mut d, dy)
+            assert is_filled(d)
+            let is_edge = ix == block_count(d) || scrolled(d) < 400.0 || (scrolled(d) - from).abs() < 200.0 || dy > 0.0 && is_visible(d, block_count(d) - 1)
+            if !is_edge { assert (rect(d, barkdown.view.block_id(ix)).y - (y - dy)).abs() < 1.0 }
+        }
+    }
+}
+test "a block takes the room it was drawn with once it is out of sight" {
+    // A page so tall that all is drawn tells where everything belongs.
+    let all = open_in(showing(mixed(12)), 800.0, 40000.0)
+    let d = open(mixed(12))
+    let start = rect(d, barkdown.view.block_id(0)).y - rect(all, barkdown.view.block_id(0)).y
+    for _ in 0..40 { wheel(mut d, 330.0) }
+    for i in drawn_blocks(d) {
+        let (a, b) = (rect(all, barkdown.view.block_id(i)), rect(d, barkdown.view.block_id(i)))
+        assert (a.y - (b.y + scrolled(d) - start)).abs() < 1.0 && (a.h - b.h).abs() < 0.1
+    }
+    let (a, b) = (rect(all, barkdown.view.column_id()).h, rect(d, barkdown.view.column_id()).h)
+    assert (a - b).abs() < 1.0
+}
+test "a block being edited takes its room too, above and below it" {
+    let text = "${lines(30)}${"many words ".repeat(300)}\n\n${mixed(5)}"
+    let d = open(text)
+    d.app.files[0].doc.enter(30, 0)
+    for _ in 0..4 { wheel(mut d, 650.0) }
+    let at = rect(d, barkdown.view.block_id(33)).y + scrolled(d)
+    for _ in 0..3 { wheel(mut d, 600.0) }
+    wheel(mut d, -1700.0)
+    assert is_filled(d) && is_drawn(d, barkdown.view.block_id(33)) && (rect(d, barkdown.view.block_id(33)).y + scrolled(d) - at).abs() < 1.0
+}
+test "Cmd+Down ends at the very end of a long page, Cmd+Up at its start" {
+    let d = reading(mixed(200))
+    hit(mut d, .Down, CMD)
+    for _ in 0..2 { redraw(mut d) }
+    assert is_visible(d, block_count(d) - 1) && is_filled(d)
+    let end = scrolled(d)
+    wheel(mut d, 100000.0)
+    assert (scrolled(d) - end).abs() < 1.0
+    hit(mut d, .Up, CMD)
+    assert scrolled(d) == 0.0 && is_visible(d, 0) && is_filled(d)
+}
+test "the caret keeps the keyboard far out of sight, and typing goes back to it" {
+    let d = open(mixed(200))
+    click_block(mut d, 1)
+    let id = barkdown.view.block_id(1)
+    for _ in 0..4 { wheel(mut d, 9000.0) }
+    assert d.w.focused() == id && !is_visible(d, 1) && drawn_blocks(d).len() < 60
+    say(mut d, "x")
+    assert d.app.file().doc.text != mixed(200) && scrolled(d) < 600.0 && is_filled(d)
+}
+test "find goes to a match that was never drawn" {
+    for is_reading in [false, true] {
+        let text = "${mixed(200)}needle\n\n${mixed(200)}"
+        let d = if is_reading { reading(text) } else { open(text) }
+        hit(mut d, .Char { ch: 'f' }, CMD)
+        say(mut d, "needle")
+        let (page, at) = (rect(d, barkdown.view.scroll_id()), rect(d, barkdown.view.block_id(1400)))
+        assert is_filled(d) && at.y > page.y && at.y + 24.0 < page.y + page.h
+    }
+}
+test "zooming and resizing go on from the block that was at the top" {
+    let d = open(mixed(100))
+    for _ in 0..4 { wheel(mut d, 3000.0) }
+    let page = rect(d, barkdown.view.scroll_id())
+    let top = drawn_blocks(d).find({ i => rect(d, barkdown.view.block_id(i)).y + rect(d, barkdown.view.block_id(i)).h > page.y }) ?? 0
+    for _ in 0..3 { hit(mut d, .Char { ch: '=' }, CMD) }
+    let r = rect(d, barkdown.view.block_id(top))
+    assert top > 100 && is_filled(d) && r.y <= page.y + 1.0 && r.y + r.h >= page.y - 1.0
+}
+test "all is copied, though most of it is not drawn" {
+    let d = reading(lines(500))
+    hit(mut d, .Char { ch: 'a' }, CMD)
+    assert copied(mut d) == std.text.join(["line ${i}" for i in 0..500], "\n\n")
+}
+test "a long line is copied as one, and a table cell by cell" {
+    let words = "word ".repeat(80).trim()
+    let d = reading("${words}\n\n| a | b |\n|---|---|\n| ${words} | d |")
+    hit(mut d, .Char { ch: 'a' }, CMD)
+    assert copied(mut d) == "${words}\n\na\tb\n${words}\td"
+}
+test "a page scrolled with the wheel is filled by the window loop" {
+    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let app = showing(lines(400))
+        let r = windowed(mut app)
+        defer r.close()
+        run_turns(mut r, mut app)
+        post(mut r, mut app, ui.engine.EV_MOVE, 400 * 16, 300 * 16)
+        let t = barkdown.app.Turn {}
+        barkdown.app.finish_turn(mut r, mut app, mut t)
+        // Steps that need no new draw by themselves.
+        for _ in 0..24 {
+            post(mut r, mut app, ui.engine.EV_SCROLL, 0, -100 * 16)
+            barkdown.app.finish_turn(mut r, mut app, mut t)
+            let _ = barkdown.app.pump(mut r, mut app, mut t)
+        }
+        let (page, offset) = seen_at(mut r, barkdown.view.scroll_id())
+        let seen = [i for i in 0..400u64 if seen_at(mut r, barkdown.view.block_id(i)).0.h > 0.0]
+        let last = seen_at(mut r, barkdown.view.block_id(seen[seen.len() - 1])).0
+        assert offset > 2000.0 && seen.len() < 100 && last.y >= page.y + page.h
+        assert seen_at(mut r, barkdown.view.block_id(seen[0])).0.y <= page.y
+    }
+}
+/// A page where all is drawn, to compare with.
+fn whole(d: Desk) -> Desk { open_in(showing(d.app.file().doc.text), 800.0, 40000.0) }
+fn column_height(d: Desk) -> f32 { rect(d, barkdown.view.column_id()).h }
+
+test "after an edit the blocks above and below keep their room" {
+    let d = open("first\n\n${mixed(12)}")
+    for _ in 0..40 { wheel(mut d, 330.0) }
+    let last = block_count(d) - 1
+    d.app.files[0].doc.enter(last, 0)
+    let _ = d.app.files[0].doc.paste("end\n\n")
+    settle(mut d)
+    d.app.files[0].doc.leave()
+    settle(mut d)
+    assert (column_height(d) - column_height(whole(d))).abs() < 1.0
+    for _ in 0..3 { wheel(mut d, -100000.0) }
+    click_block(mut d, 0)
+    say(mut d, "x")
+    hit(mut d, .Escape, PLAIN)
+    assert d.app.file().doc.text.starts_with("xfirst") && (column_height(d) - column_height(whole(d))).abs() < 1.0
+}
+test "splitting a block leaves the text above it where it is" {
+    let link = "[word](http://x.y/${"long".repeat(60)}) "
+    let d = open("${lines(20)}${link}${link}${link}\n\n${lines(20)}")
+    wheel(mut d, 800.0)
+    d.app.files[0].doc.enter(20, 0)
+    settle(mut d)
+    let (y, from) = (rect(d, barkdown.view.block_id(19)).y, scrolled(d))
+    let _ = d.app.files[0].doc.paste("one ${link}\n\nx")
+    settle(mut d)
+    assert block_count(d) == 42 && y > 0.0 && rect(d, barkdown.view.block_id(19)).y - y == from - scrolled(d)
+    assert (scrolled(d) - from).abs() < 1.0
+}
+test "a short page starts at its top after a long one that was scrolled" {
+    let app = in_folder(lines(80))
+    app.add(barkdown.document.Document.new("| a |\n|---|\n| ${"wide cell ".repeat(60)} |\n\nend"))
+    app.switch_to(0)
+    let d = open_in(move app, 800.0, 600.0)
+    wheel(mut d, 900.0)
+    d.app.switch_to(1)
+    settle(mut d)
+    assert is_visible(d, 1) && scrolled(d) == 0.0
+}
+test "zooming keeps the place inside a tall block" {
+    let d = open("${lines(20)}${"many words ".repeat(300)}\n\n${lines(40)}")
+    wheel(mut d, 800.0)
+    let page = rect(d, barkdown.view.scroll_id())
+    wheel(mut d, rect(d, barkdown.view.block_id(20)).y - page.y + 200.0)
+    hit(mut d, .Char { ch: '=' }, CMD)
+    assert (rect(d, barkdown.view.block_id(20)).y - page.y + 200.0).abs() < 1.0
+}
+test "an editor of another height than the rendered block leaves no hole" {
+    // Rendered this is a line or two, as source some fifty.
+    let link = "[a](http://x.y/${"long".repeat(100)}) "
+    let code = "```\n${"code\n".repeat(150)}```"
+    for first in [link.repeat(10), "![pic](p.png)", code] {
+        let app = in_folder("${first}\n\n${lines(100)}")
+        app.files[0].pictures.push(picture(3000))
+        let d = open_in(move app, 800.0, 600.0)
+        d.app.files[0].doc.enter(0, 0)
+        settle(mut d)
+        for _ in 0..14 {
+            wheel(mut d, 330.0)
+            assert is_filled(d)
+        }
+        assert !is_visible(d, 0) && scrolled(d) > 4000.0
+    }
+}
+fn picture(h: u32) -> barkdown.pictures.Picture { barkdown.pictures.Picture { path: "/d/p.png", id: ui.ImageId { raw: 1 }, w: 300, h } }
+
+test "a picture that loads above what is visible does not move it" {
+    let d = open_in(in_folder("${lines(6)}![pic](p.png)\n\n${lines(60)}"), 800.0, 600.0)
+    wheel(mut d, 500.0)
+    let y = rect(d, barkdown.view.block_id(20)).y
+    d.app.files[0].pictures.push(picture(200))
+    settle(mut d)
+    assert y > 0.0 && rect(d, barkdown.view.block_id(6)).h > 200.0 && (rect(d, barkdown.view.block_id(20)).y - y).abs() < 1.0
+}
+test "an empty line begun under a tall block leaves no hole" {
+    let d = open("${"many words ".repeat(1500)}end\n\n${lines(100)}")
+    click_block(mut d, 0)
+    d.app.files[0].doc.set_caret(1500 * 11 + 3, false)
+    settle(mut d)
+    hit(mut d, .Enter, PLAIN)
+    let is_gap = d.app.file().doc.editor is .Some(e) && e.is_gap()
+    assert is_gap
+    for _ in 0..24 {
+        wheel(mut d, 330.0)
+        // The line is no block, so it would count as a hole itself.
+        if !is_drawn(d, barkdown.view.block_id(0)) || rect(d, barkdown.view.block_id(0)).y < -7000.0 { assert is_filled(d) }
+    }
+    assert scrolled(d) > 7000.0
+}
+test "with the widths of real letters, scrolling up moves by just the step" {
+    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let app = showing(mixed(30))
+        let r = windowed(mut app)
+        defer r.close()
+        let t = barkdown.app.Turn {}
+        post(mut r, mut app, ui.engine.EV_MOVE, 400 * 16, 300 * 16)
+        post(mut r, mut app, ui.engine.EV_SCROLL, 0, -100000 * 16)
+        for _ in 0..4 {
+            barkdown.app.finish_turn(mut r, mut app, mut t)
+            let _ = barkdown.app.pump(mut r, mut app, mut t)
+        }
+        post(mut r, mut app, ui.engine.EV_SCROLL, 0, 400 * 16)
+        run_turns(mut r, mut app)
+        for _ in 0..30 {
+            let seen = [i for i in 0..210u64 if seen_at(mut r, barkdown.view.block_id(i)).0.y > 100.0]
+            let y = seen_at(mut r, barkdown.view.block_id(seen[0])).0.y
+            post(mut r, mut app, ui.engine.EV_SCROLL, 0, 100 * 16)
+            barkdown.app.finish_turn(mut r, mut app, mut t)
+            let _ = barkdown.app.pump(mut r, mut app, mut t)
+            assert (seen_at(mut r, barkdown.view.block_id(seen[0])).0.y - y - 100.0).abs() < 1.0
+        }
+    }
+}

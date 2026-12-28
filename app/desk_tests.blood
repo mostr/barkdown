@@ -21,9 +21,16 @@ fn open_in(move app: barkdown.state.App, w: f32, h: f32) -> Desk {
 }
 
 fn redraw(mut d: Desk) {
-    barkdown.app.turn_page(mut d.w, mut d.app)
-    d.w.invalidate()
-    let _ = d.w.step_with(d.app, mut d.sh, ui.OutlineText {}, barkdown.view.draw)
+    // Again while blocks come near, as the window loop does.
+    for _ in 0..8 {
+        barkdown.app.turn_page(mut d.w, mut d.app)
+        d.w.invalidate()
+        let drawn: Vec<barkdown.state.Drawn> = []
+        let _ = d.w.step_with(d.app, mut d.sh, ui.OutlineText {}, |app, mut v| drawn = barkdown.view.draw_noting(app, mut v))
+        let before = scrolled(d)
+        barkdown.app.learn_page(mut d.w, mut d.app, drawn)
+        if scrolled(d) == before && !barkdown.app.has_run_out(d.w, d.app) { return }
+    }
 }
 
 /// One input, and the loop turns that follow from it.
