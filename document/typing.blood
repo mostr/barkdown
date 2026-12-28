@@ -26,7 +26,8 @@ pub fn Document.paste(mut d: Document, text: str) -> bool {
 
 /// Runs `change` on the editor as one undo step.
 priv fn edit(mut d: Document, streak: Streak, change: |Document, mut Editor| -> bool) -> bool {
-    let before = snapshot(d)
+    if d.editor is .None { return false }
+    let before = snapshot(mut d)
     let .Some(e) = std.mem.replace(mut d.editor, .None) else { return false }
     let changed = change(d, mut e)
     d.editor = .Some(move e)
@@ -42,7 +43,7 @@ pub fn Document.key(mut d: Document, key: ui.KeyIn, mods: ui.Mods) -> Outcome {
         .Redo => return step_history(mut d, false)
         _ => ()
     }
-    let before = snapshot(d)
+    let before = snapshot(mut d)
     let outcome = apply_key(mut d, key, mods)
     let deletes = mods == (ui.Mods {}) && (key is .Backspace || key is .Delete)
     record(mut d, move before, if deletes { .Delete } else { .None })
