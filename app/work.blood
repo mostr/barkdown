@@ -35,7 +35,14 @@ pub fn perform(mut app: barkdown.state.App, job: barkdown.state.Job) needs { std
 /// Pastes into `file`, wherever the user has gone since asking for it.
 pub fn paste(mut app: barkdown.state.App, file: u64, text: str) {
     let .Some(ix) = app.find_file(file) else { return }
-    let _ = app.files[ix].doc.paste(text)
+    // More than a word is not a language: the code came right after the backticks.
+    let is_word = std.text.split_whitespace(text).len() < 2
+    if is_word && app.files[ix].language_field() is .Some(_) {
+        app.files[ix].type_language(text)
+    } else {
+        app.files[ix].close_language()
+        let _ = app.files[ix].doc.paste(text)
+    }
     app.files[ix].scroll.to_caret = true
     app.files[ix].scroll.wait_for_focus()
 }

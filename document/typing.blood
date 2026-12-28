@@ -1,19 +1,23 @@
 /// Typing, keys and paste, with the rules that depend on whole blocks.
 namespace barkdown.document
 
-/// Types `text` at the caret.
+/// Types `text` at the caret. Answers whether that began a code block, which the
+/// caret is in now.
 pub fn Document.type_text(mut d: Document, text: str) -> bool {
     let word = !text.is_empty() && !text.contains(" ") && !text.contains("\n") && !text.contains("\t")
-    edit(mut d, if word { .Word } else { .None }) { d, mut e =>
+    let begins = false
+    let _ = edit(mut d, if word { .Word } else { .None }) { d, mut e =>
         let changed = e.insert(text)
         if changed && text == "`" && starts_fence(d, e) {
             // Typora rule: a third backtick on its own line is a code block.
             let at = e.sel.caret
             e.replace(at, at, "\n\n```")
             e.set_caret(at + 1, false)
+            begins = true
         }
         changed
     }
+    begins
 }
 
 pub fn Document.paste(mut d: Document, text: str) -> bool {

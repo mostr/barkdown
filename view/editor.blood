@@ -31,12 +31,12 @@ priv fn offset_beside(doc: barkdown.document.Document, down: bool, x: f32, look:
     .Some(start + barkdown.layout.offset_on_row(rows, if down { 0 } else { rows.len() - 1 }, x, look.serif))
 }
 
-priv fn lay_out(e: barkdown.document.Editor, look: barkdown.state.Look, width: f32, plain: bool, mut v: ui.View<Msg>) -> EditorLayout {
+priv fn lay_out(e: barkdown.document.Editor, language: str, look: barkdown.state.Look, width: f32, plain: bool, mut v: ui.View<Msg>) -> EditorLayout {
     // Code sits inset in the same box the rendered block draws, so entering
     // and leaving it does not move its text.
-    let inset = if e.is_code() { ui.Size { w: CODE_PAD_X, h: barkdown.layout.CODE_PAD_Y } } else { ui.Size { w: 0.0, h: 0.0 } }
-    let rows = barkdown.layout.source_rows(e.text, width - 2.0 * inset.w, look.scale, tight(look), plain) { t, style, size =>
-        v.measure_text(t, font_for(style, look, size))
+    let inset = if e.is_code() { ui.Size { w: CODE_PAD_X, h: barkdown.layout.STRIP_H * look.scale + barkdown.layout.CODE_PAD_Y } } else { ui.Size { w: 0.0, h: 0.0 } }
+    let rows = if e.is_code() { code_rows(e.text, language, width - 2.0 * inset.w, look, mut v) } else {
+        barkdown.layout.source_rows(e.text, width, look.scale, tight(look), plain) { t, style, size => v.measure_text(t, font_for(style, look, size)) }
     }
     let caret_row = barkdown.layout.row_of(rows, e.sel.caret)
     if e.is_gap() {
@@ -68,7 +68,8 @@ priv fn x_of(r: barkdown.layout.SourceRow, at: u64, look: barkdown.state.Look, m
 }
 
 /// Answers how tall it is.
-priv fn paint_editor(e: barkdown.document.Editor, layout: EditorLayout, look: barkdown.state.Look, width: f32, mut v: ui.View<Msg>) -> f32 {
+/// While the `field` for the language is open, the caret is there.
+priv fn paint_editor(e: barkdown.document.Editor, layout: EditorLayout, language: str, field: Option<view barkdown.state.LanguageField>, look: barkdown.state.Look, width: f32, mut v: ui.View<Msg>) -> f32 {
     let last = layout.rows[layout.rows.len() - 1]
     let height = last.y + last.h + if e.is_code() { barkdown.layout.CODE_PAD_Y } else { 0.0 }
     if e.is_code() { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, width, height), fill: code_bg(look.light), radius: CODE_CORNER }) }
@@ -77,13 +78,15 @@ priv fn paint_editor(e: barkdown.document.Editor, layout: EditorLayout, look: ba
     let row = layout.rows[layout.caret_row]
     // As tall as the letters ask for, not the whole airy line.
     let tall = std.num.min(row.h, barkdown.layout.letter_height(row.size))
-    fill(ui.Rect.new(layout.caret_x, row.y + (row.h - tall) / 2.0, 1.5, tall), strong(look.light), mut v)
+    if field is .None { fill(ui.Rect.new(layout.caret_x, row.y + (row.h - tall) / 2.0, 1.5, tall), strong(look.light), mut v) }
     if e.ime is .Some(pre) { paint_composition(pre.text, style_at(row, e.sel.caret), row, layout.caret_x, look, mut v) }
     v.stack("ed", ui.Box { w: .Fill, h: .Fixed(height) }) { mut v =>
+        if e.is_code() { draw_strip(language, .Some(e.block), field, look, mut v) }
         // Marks where the caret is, for scrolling to it.
         v.col("caret", ui.Box { w: .Hug, h: .Hug, pad: top_left(layout.caret_x, row.y) }) { mut v => v.spacer("at", .Fixed(1.0), .Fixed(row.h)) }
         place_emoji(layout.rows, mut v)
         place_bars(layout.rows, look.light, mut v)
+        if field is .Some(l) { draw_languages(l, look, mut v) }
     }
     height
 }
@@ -115,8 +118,13 @@ priv fn paint_row(r: barkdown.layout.SourceRow, plain: bool, look: barkdown.stat
             .Mark => faint(look.light)
             .Text | .Emoji | .Quote | .Bullet => ink_for(p.style, r.quotes > 0, look)
         }
+        let font = font_for(p.style, look, r.size)
+        if p.tone != .Plain {
+            color = tone_ink(p.tone, look.light)
+            font = tone_font(p.tone, look, r.size)
+        }
         if p.style.is_mono() && !plain { at.y += sink(look, r.size) }
-        let _ = v.paint_text(p.text, ui.PaintText { at, color, font: font_for(p.style, look, r.size) })
+        let _ = v.paint_text(p.text, ui.PaintText { at, color, font })
     }
 }
 

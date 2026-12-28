@@ -50,10 +50,11 @@ pub struct Cell {
 pub enum Node {
     Heading { level: u64, runs: Vec<Run> }
     Para { runs: Vec<Run> }
-    /// `lines` is where each line of `text` starts in the source.
-    Code { text: str, lines: Vec<u64> }
+    /// `lines` is where each line of `text` starts in the source, `language` the
+    /// first word after the fence.
+    Code { text: str, lines: Vec<u64>, language: str }
     /// A code block in the language `mermaid`, edited like any other.
-    Diagram { text: str, lines: Vec<u64> }
+    Diagram { text: str, lines: Vec<u64>, language: str }
     Rule
     Quote { children: Vec<Node> }
     /// `start` is the first item's number (ordered lists).
@@ -62,6 +63,9 @@ pub enum Node {
     /// Source that is shown as it is: HTML, front matter, link definitions.
     Raw { text: str, lines: Vec<u64> }
 }
+
+/// Whether a code block in `language` is a diagram.
+pub fn is_mermaid(language: str) -> bool { std.text.lower(language) == "mermaid" }
 
 /// Whether the node is written as a code block.
 pub fn Node.is_code(n: Node) -> bool { n is .Code { .. } | .Diagram { .. } }

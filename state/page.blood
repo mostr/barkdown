@@ -22,6 +22,7 @@ pub struct Setting {
     pub char_w: f32
     pub scale: f32
     pub plex: bool
+    pub reading: bool
 }
 
 /// The part of the document that is one editor: blocks `from..=last`.
@@ -145,7 +146,7 @@ priv fn Page.fit(mut p: Page, doc: barkdown.document.Document, setting: Setting,
     for i in 0..n {
         let was: Option<u64> = if kept is .None || redefined && doc.text[doc.blocks[i].start..doc.blocks[i].end].contains("[") { .None } else if i < head { .Some(i) } else if i >= n - tail { .Some(i + old - n) } else { try { .Some(between.get(doc.text[doc.blocks[i].start..doc.blocks[i].end])?) } catch { std.NotFound { .. } => .None } }
         let space = if i + 1 < n { barkdown.layout.space_between(doc.blocks[i].node, doc.blocks[i + 1].node, setting.scale) } else { barkdown.layout.SPACE * setting.scale }
-        heights.push(if was is .Some(k) { p.heights[k] + (space - p.spaces[k]) } else { barkdown.layout.estimate(doc.blocks[i].node, setting.width, setting.scale, setting.char_w) + space })
+        heights.push(if was is .Some(k) { p.heights[k] + (space - p.spaces[k]) } else { barkdown.layout.estimate(doc.blocks[i].node, setting.width, setting.scale, setting.char_w, !setting.reading && doc.takes_language(i)) + space })
         measured.push(if was is .Some(k) { p.measured[k] } else { false })
         spaces.push(space)
     }

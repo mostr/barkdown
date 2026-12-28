@@ -2,6 +2,8 @@
 
 > **Update, 2026-12-25:** diagrams are in, through Blood's own `mermaid` package and not Platelet. Its version of Blood 0.0.23 draws sequence, state and pie charts too, names the line of an error, and builds with 0.0.20. Laying out takes microseconds, so nothing is cached. What is said about that package below is of 0.0.20.
 
+> **Update, 2026-12-28:** highlighting is in as well, through Blood's `syntax` package, with a strip over the code to give its language. Languages that package lacks (Go, YAML, HTML, CSS) stay in one colour for now.
+
 Researched 2026-12-23 with Blood 0.0.20 on macOS (Apple Silicon). **[verified]** means I ran it. **[read]** means I only read the code or docs.
 
 ## Recommendation

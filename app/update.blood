@@ -11,6 +11,7 @@ pub fn on(mut app: barkdown.state.App, move msg: barkdown.view.Msg, mut cmds: ui
             if work is .Quit && app.switcher is .Some(_) { app.close_switcher() }
             app.queue(move work)
         }
+        .Language(language) => if !app.is_reading() { on_language(mut app.files[app.active], language, mut cmds) }
         .Edit(edit) => if app.is_reading() {
             if edit is .Typed { .. } { app.status = reading_hint(app) }
         } else if on_edit(mut app.files[app.active], move edit, mut cmds) is .Some(work) { app.queue(move work) }
@@ -77,13 +78,17 @@ priv fn on_read(mut f: barkdown.state.OpenFile, msg: barkdown.view.ReadMsg) {
 /// What editing does to the file on the page. Answers work for the loop, if
 /// there is any.
 priv fn on_edit(mut f: barkdown.state.OpenFile, move msg: barkdown.view.EditMsg, mut cmds: ui.Cmds<barkdown.view.Msg>) -> Option<barkdown.state.Work> {
+    let work: Option<barkdown.state.Work> = .None
+    if f.language_field() is .Some(_) && in_language(mut f, msg, mut work, mut cmds) { return work }
+    f.close_language()
     let focus = f.doc.focus()
     f.goal_x = .None
-    let work: Option<barkdown.state.Work> = .None
     match move msg {
         .Typed { text } => {
-            let _ = f.doc.type_text(text)
+            let begins_code = f.doc.type_text(text)
             f.doc.compose("", 0)
+            // Its language comes next.
+            if begins_code { f.open_language(true) }
             f.scroll.to_caret = true
         }
         .Key { key, mods } => {
@@ -147,8 +152,57 @@ priv fn on_edit(mut f: barkdown.state.OpenFile, move msg: barkdown.view.EditMsg,
     work
 }
 
+priv fn is_in_code(d: barkdown.document.Document) -> bool { if d.editor is .Some(e) { e.is_code() } else { false } }
+
+/// What the open language field does with typing and keys. False for what is not
+/// its business: that closes it.
+priv fn in_language(mut f: barkdown.state.OpenFile, msg: barkdown.view.EditMsg, mut work: Option<barkdown.state.Work>, mut cmds: ui.Cmds<barkdown.view.Msg>) -> bool {
+    let is_new = if f.language_field() is .Some(l) { l.is_new } else { false }
+    f.scroll.to_caret = true
+    match msg {
+        .Typed { text } => f.type_language(text)
+        // It comes as `Typed` once it is done.
+        .Compose { .. } => ()
+        .Key { key, mods } => match key {
+            .Enter => f.pick_language(.None)
+            .Tab => f.complete_language()
+            .Up | .Down if mods != (ui.Mods {}) => return false
+            // A new block's field is a line above the code.
+            .Up if is_new => return false
+            .Down if is_new => f.close_language()
+            .Up | .Down => f.step_language(key is .Down)
+            _ => match ui.edit_key(key, mods) {
+                .Delete { unit, right: false } => f.erase_language(!(unit is .Grapheme))
+                .Paste => work = .Some(.ReadClipboard)
+                .Undo | .Redo => return false
+                _ => ()
+            }
+        }
+        _ => return false
+    }
+    if f.language_field() is .None { focus_doc(mut f, mut cmds) }
+    true
+}
+
+priv fn on_language(mut f: barkdown.state.OpenFile, msg: barkdown.view.LanguageMsg, mut cmds: ui.Cmds<barkdown.view.Msg>) {
+    match msg {
+        .Open { block } => {
+            if !f.doc.takes_language(block) { return }
+            if f.doc.focus() != .Some(block) || !is_in_code(f.doc) { let _ = f.doc.enter(block, 0) }
+            f.dragging = false
+            f.doc.compose("", 0)
+            f.open_language(false)
+        }
+        .Pick { at } => f.pick_language(.Some(at))
+        .Close => f.close_language()
+    }
+    f.scroll.to_caret = true
+    focus_doc(mut f, mut cmds)
+}
+
 /// The box keeps the keyboard while matches are walked through or replaced.
 priv fn on_find(mut f: barkdown.state.OpenFile, move msg: barkdown.view.FindMsg, mut cmds: ui.Cmds<barkdown.view.Msg>) {
+    f.close_language()
     let .Some(find) = std.mem.replace(mut f.find, .None) else { return }
     match move msg {
         .Query { text } => {
@@ -180,6 +234,7 @@ priv fn on_find(mut f: barkdown.state.OpenFile, move msg: barkdown.view.FindMsg,
 
 /// An open search goes on, unless other text was selected meanwhile.
 priv fn open_find(mut f: barkdown.state.OpenFile, replacing: bool, mut cmds: ui.Cmds<barkdown.view.Msg>) {
+    f.close_language()
     let old = std.mem.replace(mut f.find, .None)
     let with = if old is .Some(o) { o.with.clone() } else { "" }
     let goes_on = if old is .Some(o) { o.is_showing(f.doc) || !f.doc.has_selected_line() } else { false }

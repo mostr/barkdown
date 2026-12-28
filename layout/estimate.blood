@@ -6,8 +6,8 @@ namespace barkdown.layout
 priv const MARKER: f32 = 27.0
 
 /// About how tall `node` is in a column `width` wide. `char_w` is how wide a
-/// character of body text is.
-pub fn estimate(node: barkdown.blocks.Node, width: f32, scale: f32, char_w: f32) -> f32 {
+/// character of body text is; `picks` as for `strip_height`.
+pub fn estimate(node: barkdown.blocks.Node, width: f32, scale: f32, char_w: f32, picks: bool = false) -> f32 {
     let line = LINE_H * scale
     let code_w = char_w * CODE_PT / BODY_PT
     match node {
@@ -17,7 +17,7 @@ pub fn estimate(node: barkdown.blocks.Node, width: f32, scale: f32, char_w: f32)
         }
         .Para { runs } => line * rows_for(length(runs), width, char_w)
         .Quote { children } => std.num.max(stacked(children, .None, width - QUOTE_INDENT, scale, char_w), line)
-        .Code { text, lines } | .Diagram { text, lines } => CODE_LINE_H * scale * source_rows_for(text, lines.len(), width, code_w) + 2.0 * CODE_PAD_Y
+        .Code { text, lines, language } | .Diagram { text, lines, language } => strip_height(language, picks, scale) + CODE_LINE_H * scale * source_rows_for(text, lines.len(), width, code_w) + 2.0 * CODE_PAD_Y
         .Raw { text, lines } => CODE_LINE_H * scale * source_rows_for(text, lines.len(), width, code_w)
         .Rule => line
         .List { items, tight, .. } => {

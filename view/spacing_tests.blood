@@ -55,7 +55,7 @@ test "entering a block moves neither its text nor what follows" {
     for (text, word) in [
         ("some text\n\nnext", "some"), ("# title\n\nnext", "title"), ("## title\n\nnext", "title"),
         ("- one\n- two\n  - three\n- four\n\nnext", "one"), ("1. one\n2. two\n\nnext", "one"), ("- one\n\n- two\n\n- three\n\nnext", "one"), ("> quoted\n>\n> more\n\nnext", "quoted"),
-        ("```\ncode\nmore\n```\n\nnext", "code"), ("> quoted\n\nnext", "quoted"), ("<div>x</div>\n\nnext", "<div>x</div>"),
+        ("```\ncode\nmore\n```\n\nnext", "code"), ("```zig\ncode\nmore\n```\n\nnext", "code"), ("> quoted\n\nnext", "quoted"), ("<div>x</div>\n\nnext", "<div>x</div>"),
         ("- one\n\n  ${"some words ".repeat(12)}far\n\nnext", "far"),
     ] {
       for serif in [false, true] {

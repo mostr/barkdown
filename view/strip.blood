@@ -1,0 +1,56 @@
+/// The strip over a code block: the name of its language, or the field to give it
+/// one, and the list to pick from.
+namespace barkdown.view
+
+priv const STRIP_PT: f32 = 12.5
+priv const LANGUAGE_H: f32 = 24.0
+priv const LANGUAGES_W: f32 = 220.0
+
+/// The strip over block `ix` while that is edited, and the open list under it.
+pub fn strip_id(ix: u64) -> ui.Id { block_id(ix).child("ed").child("lang") }
+pub fn languages_id(ix: u64) -> ui.Id { block_id(ix).child("ed").child("langs").child("list") }
+
+/// With `picks`, a click opens the list for that block; `field` is what is open.
+priv fn draw_strip(language: str, picks: Option<u64>, field: Option<view barkdown.state.LanguageField>, look: barkdown.state.Look, mut v: ui.View<Msg>) {
+    let light = look.light
+    let font = bar_font(look, STRIP_PT * look.scale)
+    let name = language.clone()
+    let hint = if picks is .Some(_) && language.is_empty() { "language" } else { "" }
+    if field is .Some(l) {
+        name = l.query.clone()
+        hint = if !name.is_empty() { l.hint() } else if language.is_empty() { "language" } else { language.clone() }
+    }
+    let round = ui.CornerRadii.new(CODE_CORNER, CODE_CORNER, 0.0, 0.0)
+    let h = barkdown.layout.STRIP_H * look.scale
+    v.col("lang", ui.Box { w: .Fill, h: .Fixed(h), style: v.style(ui.Style { bg: .Some(strip_bg(light)), radii: .Some(round) }) }) { mut v =>
+        if picks is .Some(block) { v.on_click(Msg.Language(.Open { block })) }
+        v.row("row", ui.Box { w: .Fill, h: .Fixed(h - 1.0), align: .Center, pad: ui.Insets.xy(CODE_PAD_X, 0.0) }) { mut v =>
+            if !name.is_empty() { v.text("name", name, v.style(ui.Style { color: .Some(if field is .Some(_) { strong(light) } else { muted(light) }), font })) }
+            if field is .Some(_) { v.rect("caret", ui.Box { w: .Fixed(1.5), h: .Fixed(barkdown.layout.letter_height(font.size_pt)), style: v.style(ui.Style { bg: .Some(strong(light)) }) }) }
+            if !hint.is_empty() { v.text("hint", hint, v.style(ui.Style { color: .Some(faint(light)), font })) }
+            if picks is .Some(_) && field is .None { v.text("more", " ▾", v.style(ui.Style { color: .Some(faint(light)), font })) }
+        }
+        v.rect("line", ui.Box { w: .Fill, h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(hairline(light)) }) })
+    }
+}
+
+/// The languages to pick from, over the code and what follows it.
+priv fn draw_languages(l: barkdown.state.LanguageField, look: barkdown.state.Look, mut v: ui.View<Msg>) {
+    if l.choices.is_empty() { return }
+    let light = look.light
+    let font = bar_font(look, STRIP_PT)
+    v.col("langs", ui.Box { w: .Hug, h: .Hug, pad: top_left(CODE_PAD_X - 14.0, barkdown.layout.STRIP_H * look.scale + 3.0), style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
+        v.col("list", ui.Box { gap: 0.0, ..box_panel(LANGUAGES_W, look, mut v) }) { mut v =>
+            // Presses between the rows do not reach what is behind.
+            v.on_input(|move _ev| .Take)
+            for i in 0..l.choices.len() {
+                v.row_ix(i, ui.Box { w: .Fill, h: .Fixed(LANGUAGE_H), align: .Center, pad: ui.Insets.xy(8.0, 0.0), style: choice_style(i == l.at, look, mut v) }) { mut v =>
+                    v.on_click(Msg.Language(.Pick { at: i }))
+                    v.text("name", ui.tokens.fit(l.choices[i], 16, .Right), v.style(ui.Style { color: .Some(paper(light)), font }))
+                    v.space()
+                    if !barkdown.state.is_known_language(l.choices[i]) { v.text("note", "no colours", v.style(ui.Style { color: .Some(muted(light)), font: bar_font(look, HINT_PT) })) }
+                }
+            }
+        }
+    }
+}

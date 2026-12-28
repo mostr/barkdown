@@ -14,6 +14,8 @@ pub struct Piece {
     pub hard: bool = false
     pub is_space: bool = false
     pub ink: Ink = .Text
+    /// Of code in a known language.
+    pub tone: syntax.Tone = .Plain
     /// A picture's target; `text` is its alt text.
     pub image: Option<str> = .None
     /// The loaded picture and its height; none and 0 for text.
@@ -92,7 +94,7 @@ priv fn push_emoji_word(mut out: Vec<Piece>, word: str, base: Piece) {
 fn Piece.is_plain(p: Piece) -> bool { p.image is .None && !p.whole && p.src.len() == p.text.len() }
 
 /// The part `from..to` of `p`, `w` wide.
-priv fn Piece.part(p: Piece, from: u64, to: u64, w: f32) -> Piece {
+fn Piece.part(p: Piece, from: u64, to: u64, w: f32) -> Piece {
     let src = if p.is_plain() { md.Span { start: p.src.start + from, end: p.src.start + to } } else { p.src }
     Piece { text: p.text[from..to].clone(), src, w, ..p.clone() }
 }

@@ -1,0 +1,134 @@
+/// The language field in the strip over a code block. It has no keyboard focus of
+/// its own: while it is open, what the block with the caret gets goes to it.
+namespace barkdown.state
+
+pub struct LanguageField {
+    block: u64
+    pub query: str = ""
+    /// Of a block just begun: what is typed is its language at once. Else a list
+    /// is open to pick from, and nothing changes before that.
+    pub is_new: bool
+    /// The languages to pick from, and which one is chosen.
+    pub choices: Vec<str> = []
+    pub at: u64 = 0
+    /// The choice that means what the block has already.
+    kept: Option<u64> = .None
+    /// The text it belongs to: any other change closes it.
+    version: u64
+}
+
+/// What a block without a language is called in the list.
+pub const PLAIN: str = "plain"
+
+/// What the list offers, and other names where `syntax` cannot tell: it reads
+/// JavaScript and TypeScript as one.
+priv const LANGUAGES: [(str, str); 12] = [
+    (PLAIN, ""), ("blood", ""), ("c", ""), ("diff", ""), ("javascript", "js jsx mjs cjs"), ("json", ""), ("mermaid", ""),
+    ("python", ""), ("rust", ""), ("shell", ""), ("sql", ""), ("typescript", "ts tsx mts cts"),
+]
+
+/// Whether a block in `language` looks any different from a plain one.
+pub fn is_known_language(language: str) -> bool { language == PLAIN || barkdown.blocks.is_mermaid(language) || barkdown.layout.has_tones(language) }
+
+priv fn goes_by(entry: (str, str), name: str) -> bool {
+    entry.0 == name || entry.1.split(" ").contains(name) || entry.1.is_empty() && barkdown.layout.has_same_tones(entry.0, name)
+}
+
+/// What to pick from for `query`: a language that goes by it, then those that begin with it, then those with it anywhere, and last the query as it is.
+priv fn matching(query: str) -> Vec<str> {
+    let q = std.text.lower(query)
+    let all = [l.0.clone() for l in LANGUAGES]
+    if q.is_empty() { return all }
+    let out: Vec<str> = []
+    // `tsx` or `bash` say more than the name in the list, `py` is just shorter.
+    // Java and R only begin like one with colours.
+    let entry = LANGUAGES.find_index({ l => goes_by(l, q) })
+    if q == "java" || q == "r" || entry is .Some(k) && !LANGUAGES[k].0.starts_with(q) { out.push(query.clone()) }
+    if entry is .Some(k) { out.push(LANGUAGES[k].0.clone()) }
+    for name in all { if name.starts_with(q) && !out.contains(name) { out.push(name.clone()) } }
+    for name in all { if name.contains(q) && !out.contains(name) { out.push(name.clone()) } }
+    if !out.contains(q) && !out.contains(query) { out.push(query.clone()) }
+    out
+}
+
+/// The rest of the language that a new block's field suggests, "" for none.
+pub fn LanguageField.hint(l: LanguageField) -> str {
+    if !l.is_new || l.query.is_empty() || is_known_language(l.query) { return "" }
+    for entry in LANGUAGES { if entry.0 != PLAIN && entry.0.starts_with(l.query) { return entry.0[l.query.len()..].clone() } }
+    ""
+}
+
+/// The open field. It goes when the caret or the keyboard does.
+pub fn OpenFile.language_field(f: OpenFile) -> Option<view LanguageField> from { f } {
+    let .Some(l) = f.language else { return .None }
+    if f.reading || f.in_find || l.version != f.doc.version || f.doc.focus() != .Some(l.block) { return .None }
+    .Some(l)
+}
+
+/// Opens it for the code block with the caret.
+pub fn OpenFile.open_language(mut f: OpenFile, is_new: bool) {
+    let .Some(block) = f.doc.focus() else { return }
+    let field = LanguageField { block, is_new, version: f.doc.version }
+    if !is_new {
+        let now = f.doc.language(block)
+        let name = if now.is_empty() { PLAIN.clone() } else { std.text.lower(now) }
+        field.choices = matching("")
+        field.kept = LANGUAGES.find_index({ l => goes_by(l, name) })
+        if field.kept is .None {
+            // One that is not in the list goes on top of it.
+            field.choices = [now]
+            field.choices.append_move(matching(""))
+            field.kept = .Some(0)
+        }
+        field.at = field.kept ?? 0
+    }
+    f.language = .Some(move field)
+}
+
+pub fn OpenFile.close_language(mut f: OpenFile) { f.language = .None }
+
+/// Types `text` at the end of the field.
+pub fn OpenFile.type_language(mut f: OpenFile, text: str) {
+    let .Some(l) = f.language_field() else { return }
+    f.query_language("${l.query}${barkdown.document.language_text(text)}")
+}
+
+/// Takes the last character off the field, or all of them. With nothing in it a
+/// new block goes away again.
+pub fn OpenFile.erase_language(mut f: OpenFile, all: bool) {
+    let .Some(l) = f.language_field() else { return }
+    if !l.query.is_empty() { return f.query_language(if all { "" } else { l.query[0..std.text.prev_grapheme(l.query, l.query.len())].clone() }) }
+    if !l.is_new { return }
+    f.close_language()
+    f.doc.take_back_fence()
+}
+
+priv fn OpenFile.query_language(mut f: OpenFile, move query: str) {
+    let .Some(old) = std.mem.replace(mut f.language, .None) else { return }
+    if old.is_new { f.doc.set_language(query, true) } else if query.is_empty() { return f.open_language(false) }
+    f.language = .Some(LanguageField { block: old.block, choices: if old.is_new { [] } else { matching(query) }, query, is_new: old.is_new, version: f.doc.version })
+}
+
+/// Tab: takes the suggestion.
+pub fn OpenFile.complete_language(mut f: OpenFile) {
+    let .Some(l) = f.language_field() else { return }
+    let hint = l.hint()
+    if !hint.is_empty() { f.type_language(hint) }
+}
+
+/// Moves the choice, around the ends.
+pub fn OpenFile.step_language(mut f: OpenFile, down: bool) {
+    let .Some(l) = std.mem.replace(mut f.language, .None) else { return }
+    let n = l.choices.len()
+    if n > 0 { l.at = (l.at + (if down { 1 } else { n - 1 })) % n }
+    f.language = .Some(move l)
+}
+
+/// Gives the block the chosen language, or number `at`, and closes the field.
+pub fn OpenFile.pick_language(mut f: OpenFile, at: Option<u64>) {
+    let .Some(l) = f.language_field() else { return }
+    let k = at ?? l.at
+    let picked: Option<str> = if k < l.choices.len() && l.kept != .Some(k) { .Some(l.choices[k].clone()) } else { .None }
+    f.close_language()
+    if picked is .Some(name) { f.doc.set_language(if name == PLAIN { "" } else { name }) }
+}

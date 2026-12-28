@@ -54,8 +54,8 @@ Each folder is one namespace (`barkdown.<folder>`). A module only uses the ones 
 - **A command**: a line in `Command`, one in the table under it for its shortcut (`config/shortcuts.blood`), and what it does in `app/commands.blood`.
 - **A setting**: a field in `Config`, a line in `SETTINGS`, and one each in `set` and `value` (`config/config.blood`). When the window changes the field, it is written to the file by itself.
 - **Something that needs the disk or a dialog**: a case of `Work` (`state/app.blood`), done in `app/work.blood`.
-- **Colours in code**: `layout.source_rows` cuts code into pieces for the rendered block and for the editor alike; a piece's colour is picked in `Pen.render_rows` and `paint_row` (`view`).
-  The parser also knows the language on the fence (`info`); keep it on `Node.Code` then.
+- **A language for code**: Blood's `syntax` package does the reading, `layout/tones.blood` gives each piece of code its tone, and `tone_ink` (`view/theme.blood`) its colour. Colours come after the layout, so they never move anything.
+  The list to pick from, with other names for each language, is in `state/languages.blood`; the strip over the code is drawn in `view/strip.blood`.
 - **A new kind of block**, as diagrams are: a case of `Node` (`blocks/tree.blood`), made in `blocks/parse.blood` and drawn by `Pen.render` (`view/rendered.blood`).
 
 - **Diagrams**: Blood's `mermaid` package reads them and places everything; `view/diagram.blood` gives it the page's inks and paints the result.
