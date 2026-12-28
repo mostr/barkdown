@@ -1,13 +1,18 @@
 /// Which blocks of a page are drawn. Laying one out takes far longer than
 /// skipping it, so only those near the visible part are; the others leave a gap
 /// as tall as they were when they were last drawn, or as they are likely to be.
+///
+/// A guess turns out wrong once its block is drawn. So before each draw a place
+/// on the page is pinned, and the page is scrolled to where that place ends up.
 namespace barkdown.state
 
 /// How much is drawn above and below the visible part, in heights of it:
-/// scrolling shows that before the next draw.
-priv const BEYOND: f32 = 0.75
-/// With less than this left, it is time to draw again.
-priv const LEAST: f32 = 0.35
+/// scrolling shows that before the next draw. A whole one, so that Page Up and
+/// Page Down go over blocks that are drawn already.
+priv const BEYOND: f64 = 1.0
+/// Blocks not drawn before may be a line tall only. Of tall ones that would be
+/// far too many: this many times the room at the most.
+priv const EXCESS: f64 = 3.0
 
 /// What the heights of blocks depend on besides their text.
 @derive(Copy, Eq)
@@ -23,107 +28,213 @@ pub struct Setting {
 @derive(Copy, Eq)
 pub struct Edited { pub from: u64, pub last: u64 }
 
+/// The visible part of the column, whose first block is `top` below its upper end.
+/// It can be scrolled until its upper edge is `beyond` below the last block, or
+/// above that when negative.
+@derive(Copy)
+pub struct Visible { pub top: f32, pub offset: f32, pub height: f32, pub beyond: f32 = 0.0 }
+
+/// A place that stays where it is on screen: `above` from the top of `block` to
+/// the upper edge of the visible part. Block `n` of `n` is the end of the text.
+@derive(Copy)
+priv struct Pin {
+    block: u64
+    above: f64
+    /// Instead, how much of the block is above that edge: its lines wrap anew.
+    share: Option<f64> = .None
+    /// Not further than the block goes.
+    within: bool = false
+}
+
+/// Sums are in `f64`: a long page is too tall to add it up in `f32`.
 pub struct Page {
-    /// The text the rest is about, 0 before the first draw.
+    /// The text the rest is about; version 0 before the first draw.
     version: u64 = 0
+    text: str = ""
     setting: Option<Setting> = .None
-    /// Where each block is in a text `len` bytes long.
     spans: Vec<(u64, u64)> = []
-    len: u64 = 0
     /// How tall each block is when rendered, with the space after it.
     heights: Vec<f32> = []
-    /// Whether the page on screen goes by that height. It does not yet for a
-    /// block that was just written.
-    placed: Vec<bool> = []
+    /// Whether it was drawn like that, or else is a guess.
+    measured: Vec<bool> = []
     /// The editor and how tall it was drawn.
     edited: Option<(Edited, f32)> = .None
+    pin: Option<Pin> = .None
+    /// Not all text had its width in the last draw, which left the page scrolled
+    /// to here: the next one is about the same pin.
+    unsettled: Option<f32> = .None
     /// The blocks to draw, as ranges `from..to` in order.
-    pub drawn: Vec<(u64, u64)> = []
+    drawn: Vec<(u64, u64)> = []
 }
 
-/// Brings the page up to date with the document.
-pub fn OpenFile.fit_page(mut f: OpenFile, setting: Setting) {
+/// Picks what to draw of the page and answers where to scroll it to. The editor
+/// is drawn wherever it is, or while reading the block with the caret, which
+/// holds what was found; and so is the block that is `held` by the keyboard.
+pub fn OpenFile.plan_page(mut f: OpenFile, setting: Setting, editor: Option<Edited>, held: Option<u64>, at: Visible) -> f32 {
     let page = std.mem.replace(mut f.page, Page {})
-    page.fit(f.doc, setting)
+    let caret = f.doc.focus()
+    let is_new = page.version == 0
+    let resized = page.setting != .Some(setting)
+    if is_new || resized || page.version != f.doc.version {
+        let (head, tail) = page.unchanged(f.doc)
+        if !is_new { page.pin = .Some(if head == page.spans.len() && head == f.doc.blocks.len() { page.pin_visible(at, editor, caret, resized) } else { page.pin_unchanged(at, head, tail, f.doc.blocks.len()) }) }
+        page.fit(f.doc, setting, if resized { .None } else { .Some((head, tail)) })
+    } else if page.unsettled != .Some(at.offset) {
+        page.pin = .Some(page.pin_visible(at, editor, caret, false))
+    }
+    let offset = page.pinned(at, editor)
+    page.choose(Visible { offset, ..at }, editor, caret, held)
     f.page = move page
+    offset
 }
 
-/// Brings the heights up to date with the document. Around an edit they are kept.
-priv fn Page.fit(mut p: Page, doc: barkdown.document.Document, setting: Setting) {
-    let same = p.setting == .Some(setting)
-    if same && p.version == doc.version { return }
-    let n = doc.blocks.len()
-    let old = p.spans.len()
-    let most = if same { std.num.min(n, old) } else { 0 }
+/// How many blocks at the start and at the end of `doc` are as they were.
+priv fn Page.unchanged(p: Page, doc: barkdown.document.Document) -> (u64, u64) {
+    let (n, old) = (doc.blocks.len(), p.spans.len())
+    let most = std.num.min(n, old)
     let head: u64 = 0
-    while head < most && p.spans[head] == (doc.blocks[head].start, doc.blocks[head].end) { head += 1 }
+    while head < most && p.is_same(doc, head, head) { head += 1 }
     let tail: u64 = 0
-    while tail < most - head && is_same_from_end(p, doc, tail) { tail += 1 }
+    while tail < most - head && p.is_same(doc, old - 1 - tail, n - 1 - tail) { tail += 1 }
+    (head, tail)
+}
+
+/// Whether what was block `i` is block `k` of `doc`.
+priv fn Page.is_same(p: Page, doc: barkdown.document.Document, i: u64, k: u64) -> bool {
+    let (a, b) = p.spans[i]
+    let (from, to) = (doc.blocks[k].start, doc.blocks[k].end)
+    b - a == to - from && p.text[a..b] == doc.text[from..to]
+}
+
+/// Brings the heights up to date with the document. Of the first and last `kept`
+/// blocks they stay, but none without that.
+priv fn Page.fit(mut p: Page, doc: barkdown.document.Document, setting: Setting, kept: Option<(u64, u64)>) {
+    let (n, old) = (doc.blocks.len(), p.spans.len())
+    let (head, tail) = kept ?? (0, 0)
     let heights = Vec.with_capacity<f32>(n)
-    let placed = Vec.with_capacity<bool>(n)
+    let measured = Vec.with_capacity<bool>(n)
     for i in 0..n {
-        if i < head {
-            heights.push(p.heights[i])
-            placed.push(p.placed[i])
-        } else if i >= n - tail {
-            heights.push(p.heights[i + old - n])
-            placed.push(p.placed[i + old - n])
-        } else {
-            heights.push(guess(doc, i, setting))
-            placed.push(!same)
-        }
+        // Between two changes, block by block.
+        let was: Option<u64> = if i < head { .Some(i) } else if i >= n - tail { .Some(i + old - n) } else if n == old && kept is .Some(_) && p.is_same(doc, i, i) { .Some(i) } else { .None }
+        heights.push(if was is .Some(k) { p.heights[k] } else { guess(doc, i, setting) })
+        measured.push(if was is .Some(k) { p.measured[k] } else { false })
     }
     p.heights = move heights
-    p.placed = move placed
+    p.measured = move measured
     p.spans = [(b.start, b.end) for b in doc.blocks]
-    p.len = doc.text.len()
+    p.text = doc.text.clone()
     p.setting = .Some(setting)
     p.version = doc.version
 }
 
-/// Whether the `k`-th block from the end is as far from the end as before.
-priv fn is_same_from_end(p: Page, doc: barkdown.document.Document, k: u64) -> bool {
-    let (start, end) = p.spans[p.spans.len() - 1 - k]
-    let b = doc.blocks[doc.blocks.len() - 1 - k]
-    p.len - start == doc.text.len() - b.start && p.len - end == doc.text.len() - b.end
-}
-
 priv fn guess(doc: barkdown.document.Document, i: u64, s: Setting) -> f32 {
-    let b = doc.blocks[i]
-    let space = if i + 1 < doc.blocks.len() { barkdown.layout.space_between(b.node, doc.blocks[i + 1].node, s.scale) } else { barkdown.layout.SPACE * s.scale }
-    barkdown.layout.estimate(b.node, b.end - b.start, s.width, s.scale, s.char_w) + space
+    let node = doc.blocks[i].node
+    let space = if i + 1 < doc.blocks.len() { barkdown.layout.space_between(node, doc.blocks[i + 1].node, s.scale) } else { barkdown.layout.SPACE * s.scale }
+    barkdown.layout.estimate(node, s.width, s.scale, s.char_w) + space
 }
 
-/// Picks what to draw when `offset..offset + view_h` of the column is visible and
-/// its first block is `top` below its upper end. The editor is drawn wherever it is,
-/// or while reading the block with the `caret`, which holds what was found.
-pub fn Page.plan(mut p: Page, top: f32, offset: f32, view_h: f32, editor: Option<Edited>, caret: Option<u64>) {
-    let n = p.heights.len()
-    let upper = offset - view_h * BEYOND
-    let lower = offset + view_h * (1.0 + BEYOND)
-    let from = n
-    let to: u64 = 0
-    let y = top
+// --- Where blocks are ---------------------------------------------------------
+
+/// The block after `i` and how far it is to there; the editor is one step.
+priv fn Page.step(p: Page, i: u64, editor: Option<Edited>) -> (u64, f64) {
+    let .Some(e) = editor else { return (i + 1, p.heights[i].to_f64()) }
+    if e.from != i { return (i + 1, p.heights[i].to_f64()) }
+    let next = std.num.min(e.last + 1, p.heights.len())
+    if p.edited is .Some((was, h)) && was == e { return (next, h.to_f64()) }
+    (next, p.sum(i, next))
+}
+
+priv fn Page.sum(p: Page, from: u64, to: u64) -> f64 {
+    let h: f64 = 0.0
+    for i in from..std.num.min(to, p.heights.len()) { h += p.heights[i].to_f64() }
+    h
+}
+
+/// The first step that `is_it` says so of, from where it starts and ends; else
+/// the end of the text.
+priv fn Page.find(p: Page, top: f32, editor: Option<Edited>, is_it: |u64, f64| -> bool) -> (u64, f64) {
+    let y = top.to_f64()
     let i: u64 = 0
-    while i < n {
-        let (next, h) = step(p, i, editor)
-        if y + h > upper && y < lower {
-            from = std.num.min(from, i)
-            to = next
-        } else if to > 0 { break }
+    while i < p.heights.len() {
+        let (next, h) = p.step(i, editor)
+        if is_it(next, y + h) { return (i, y) }
         y += h
         i = next
     }
-    // Scrolled past the end.
-    if to == 0 && n > 0 {
-        from = n - 1
-        to = n
+    (i, y)
+}
+
+/// Where the step with block `k` starts.
+priv fn Page.top_of(p: Page, top: f32, k: u64, editor: Option<Edited>) -> (u64, f64) { p.find(top, editor) { next, _ => k < next } }
+
+// --- What stays where it is ---------------------------------------------------
+
+/// With the same text as before: the block with the caret if it is visible, or
+/// else the first that is. Scrolled to the very end, the end stays.
+priv fn Page.pin_visible(p: Page, at: Visible, editor: Option<Edited>, caret: Option<u64>, resized: bool) -> Pin {
+    let was: Option<Edited> = if p.edited is .Some((e, _)) { .Some(e) } else { .None }
+    let offset = at.offset.to_f64()
+    let lower = offset + at.height.to_f64()
+    let first = p.find(at.top, was) { _, end => end > offset }
+    let place = first
+    if offset > 0.0 && !resized {
+        let to_caret = p.top_of(at.top, caret ?? 0, was)
+        if caret is .Some(_) && to_caret.0 >= first.0 && to_caret.1 < lower {
+            place = to_caret
+        } else {
+            let (n, end) = p.top_of(at.top, p.heights.len(), was)
+            if offset + 1.0 >= end + at.beyond.to_f64() { return Pin { block: n, above: offset - end } }
+        }
     }
-    let ranges: Vec<(u64, u64)> = []
-    if to > 0 { ranges.push((from, to)) }
+    // Several blocks may have become one editor.
+    if editor is .Some(e) && e.from < place.0 && place.0 <= e.last { place = p.top_of(at.top, e.from, was) }
+    let (block, y) = place
+    if block >= p.heights.len() { return Pin { block, above: offset - y } }
+    let share: Option<f64> = if resized && offset > y { .Some((offset - y) / std.num.max(p.step(block, was).1, 1.0)) } else { .None }
+    Pin { block, above: offset - y, share, within: true }
+}
+
+/// With another text: the first visible block if it is as it was, or else where
+/// the change starts. `n` is how many blocks there are now.
+priv fn Page.pin_unchanged(p: Page, at: Visible, head: u64, tail: u64, n: u64) -> Pin {
+    let was: Option<Edited> = if p.edited is .Some((e, _)) { .Some(e) } else { .None }
+    let offset = at.offset.to_f64()
+    let old = p.heights.len()
+    let (first, y) = p.find(at.top, was) { _, end => end > offset }
+    // The same one, if every block still has its place.
+    if first < head || n == old && first < n { return Pin { block: first, above: offset - y } }
+    if first >= old - tail && first < old { return Pin { block: first + n - old, above: offset - y } }
+    let (block, start) = p.top_of(at.top, head, was)
+    Pin { block, above: offset - start }
+}
+
+/// How far the page has to be scrolled now for the pinned place to stay.
+priv fn Page.pinned(p: Page, at: Visible, editor: Option<Edited>) -> f32 {
+    let .Some(pin) = p.pin else { return at.offset }
+    let (block, y) = p.top_of(at.top, pin.block, editor)
+    let above = pin.above
+    if pin.within && block < p.heights.len() {
+        let h = p.step(block, editor).1
+        above = if pin.share is .Some(share) { share * h } else { std.num.min(above, h) }
+    }
+    std.num.max((y + above).to_f32(), 0.0)
+}
+
+// --- What is drawn ------------------------------------------------------------
+
+priv fn Page.choose(mut p: Page, at: Visible, editor: Option<Edited>, caret: Option<u64>, held: Option<u64>) {
+    let n = p.heights.len()
+    let (upper, view_h) = (at.offset.to_f64(), at.height.to_f64())
+    let (block, y) = p.find(at.top, editor) { _, end => end > upper }
+    // Never nothing, even when scrolled past the end.
+    if block >= n && n > 0 { block = n - 1 }
+    let from = p.reach(block, y - upper + view_h * BEYOND, false)
+    let to = p.reach(block, upper + view_h * (1.0 + BEYOND) - y, true)
+    let ranges: Vec<(u64, u64)> = [(from, to)]
     if editor is .Some(e) && e.from < n {
         ranges.push((e.from, std.num.min(e.last + 1, n)))
     } else if caret is .Some(k) && k < n { ranges.push((k, k + 1)) }
+    if held is .Some(k) && k < n { ranges.push((k, k + 1)) }
     ranges.sort_by_key({ r => r.0 })
     p.drawn.clear()
     for (a, b) in ranges {
@@ -132,57 +243,20 @@ pub fn Page.plan(mut p: Page, top: f32, offset: f32, view_h: f32, editor: Option
     }
 }
 
-/// The block after `i` and the height up to there; the editor is one step.
-priv fn step(p: Page, i: u64, editor: Option<Edited>) -> (u64, f32) {
-    let .Some(e) = editor else { return (i + 1, p.heights[i]) }
-    if e.from != i { return (i + 1, p.heights[i]) }
-    let next = std.num.min(e.last + 1, p.heights.len())
-    if p.edited is .Some((was, h)) && was.from == e.from { return (next, h) }
-    (next, p.gap(i, next))
-}
-
-/// Whether the visible part, with some room to scroll on, is drawn.
-pub fn Page.covers(p: Page, top: f32, offset: f32, view_h: f32, editor: Option<Edited>) -> bool {
-    let y = top
-    let i: u64 = 0
-    while i < p.heights.len() && y < offset + view_h * (1.0 + LEAST) {
-        let (next, h) = step(p, i, editor)
-        y += h
-        if y > offset - view_h * LEAST && !p.is_drawn(i) { return false }
-        i = next
+/// How many blocks from `block` on, or before it, fill `room`.
+priv fn Page.reach(p: Page, block: u64, room: f64, down: bool) -> u64 {
+    let i = block
+    let likely: f64 = 0.0
+    let least: f64 = 0.0
+    let line: f32 = if p.setting is .Some(s) { barkdown.layout.LINE_H * s.scale } else { 0.0 }
+    while (if down { i < p.heights.len() } else { i > 0 }) && least < room && likely < EXCESS * room {
+        let k = if down { i } else { i - 1 }
+        likely += p.heights[k].to_f64()
+        least += (if p.measured[k] { p.heights[k] } else { std.num.min(p.heights[k], line) }).to_f64()
+        i = if down { i + 1 } else { k }
     }
-    true
+    i
 }
-
-/// The first block that is visible, and how much of it is above that.
-pub fn Page.first_visible(p: Page, top: f32, offset: f32, editor: Option<Edited>) -> (u64, f32) {
-    let y = top
-    let i: u64 = 0
-    while i < p.heights.len() {
-        let (next, h) = step(p, i, editor)
-        if y + h > offset { return (i, offset - y) }
-        y += h
-        i = next
-    }
-    (i, offset - y)
-}
-
-/// Where to scroll to, so that block `at.0` is as far above as `at.1` says.
-pub fn Page.offset_of(p: Page, top: f32, at: (u64, f32), editor: Option<Edited>) -> f32 {
-    let y = top
-    let i: u64 = 0
-    while i < p.heights.len() {
-        let (next, h) = step(p, i, editor)
-        if at.0 < next { return y + std.num.min(at.1, h) }
-        y += h
-        i = next
-    }
-    y + at.1
-}
-
-/// Whether the heights are those of `doc` as it is now.
-pub fn Page.is_about(p: Page, doc: barkdown.document.Document) -> bool { p.version == doc.version && p.setting is .Some(_) }
-pub fn Page.is_set(p: Page, setting: Setting) -> bool { p.setting == .Some(setting) }
 
 /// Whether block `i` is drawn. All are as long as nothing was planned.
 pub fn Page.is_drawn(p: Page, i: u64) -> bool { p.version == 0 || p.drawn.any({ r => i >= r.0 && i < r.1 }) }
@@ -194,11 +268,7 @@ pub fn Page.next_drawn(p: Page, i: u64, n: u64) -> u64 {
 }
 
 /// How tall blocks `from..to` are together.
-pub fn Page.gap(p: Page, from: u64, to: u64) -> f32 {
-    let h: f32 = 0.0
-    for i in from..std.num.min(to, p.heights.len()) { h += p.heights[i] }
-    h
-}
+pub fn Page.gap(p: Page, from: u64, to: u64) -> f32 { p.sum(from, to).to_f32() }
 
 /// Block `ix` as it was drawn. `editor` when it is one, over this and maybe more
 /// blocks.
@@ -209,43 +279,25 @@ pub struct Drawn {
     pub editor: Option<Edited> = .None
 }
 
-/// Takes over the heights of what was drawn for a page scrolled to `offset`.
-/// Answers how far it has to scroll so that what is visible stays where it is:
-/// a gap above it was not as tall as the blocks that are now in its place.
-/// `caret` is the block to go by if it is in sight.
-pub fn Page.learn(mut p: Page, drawn: Vec<Drawn>, top: f32, offset: f32, view_h: f32, caret: Option<u64>) -> f32 {
-    let editor: Option<Edited> = .None
-    for d in drawn { if d.editor is .Some(e) { editor = .Some(e) } }
-    let fixed = anchor(p, top, offset, view_h, editor, caret)
-    let shift: f32 = 0.0
-    p.edited = .None
-    for d in drawn {
-        if d.editor is .Some(e) {
-            p.edited = .Some((e, d.height))
-        } else if d.ix < p.heights.len() {
-            if d.ix < fixed && p.placed[d.ix] { shift += d.height - p.heights[d.ix] }
-            p.heights[d.ix] = d.height
-        }
-    }
-    for is_placed in mut p.placed { is_placed = true }
-    shift
+/// The drawn block that `is_it` says so of.
+pub fn Page.drawn_one(p: Page, is_it: |u64| -> bool) -> Option<u64> {
+    for (a, b) in p.drawn { for i in a..b { if is_it(i) { return .Some(i) } } }
+    .None
 }
 
-/// The block that has to stay where it is: the one with the caret if it is
-/// visible, or else the first that is. At the end of the text, the end stays.
-priv fn anchor(p: Page, top: f32, offset: f32, view_h: f32, editor: Option<Edited>, caret: Option<u64>) -> u64 {
-    let n = p.heights.len()
-    let first = n
-    let y = top
-    let i: u64 = 0
-    while i < n && y < offset + view_h {
-        let (next, h) = step(p, i, editor)
-        if y + h > offset {
-            if caret is .Some(c) && c >= i && c < next { return i }
-            first = std.num.min(first, i)
-        }
-        y += h
-        i = next
+/// Takes over the heights of what was drawn. Answers where to scroll to now.
+/// `settled` unless the page is about to be drawn again with other widths.
+pub fn Page.learn(mut p: Page, drawn: Vec<Drawn>, at: Visible, settled: bool) -> f32 {
+    p.edited = .None
+    for d in drawn {
+        if d.ix >= p.heights.len() { continue }
+        if d.editor is .Some(e) { p.edited = .Some((e, d.height)) }
+        // A block is about as tall when it is rendered again.
+        if d.editor is .Some(e) && e.last > e.from { continue }
+        p.heights[d.ix] = d.height
+        p.measured[d.ix] = d.editor is .None
     }
-    if i >= n && y <= offset + view_h && offset > 0.0 { n } else { first }
+    let offset = p.pinned(at, if p.edited is .Some((e, _)) { .Some(e) } else { .None })
+    p.unsettled = if settled { .None } else { .Some(offset) }
+    offset
 }

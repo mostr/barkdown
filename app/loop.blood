@@ -134,7 +134,7 @@ fn finish_turn(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: ba
         // The sidebar's edge shows that it can be dragged.
         let _ = lease.sh.set_cursor(if lease.session.scene.hovered() == barkdown.view.grip_id() { .ResizeEW } else { .Default })
         if is_waiting && t.laid_out { after_input(mut lease.session.scene, mut app) }
-        run_out = has_run_out(lease.session.scene, app)
+        run_out = has_run_out(lease.session.scene)
     }
     if is_waiting || run_out { redraw(mut r) }
     let now = ui.WindowHost.now_ns()

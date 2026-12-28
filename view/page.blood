@@ -3,6 +3,8 @@
 namespace barkdown.view
 
 priv const TOP_PAD: f32 = 54.0
+/// The empty space under the text, in heights of the window.
+priv const EMPTY: f32 = 0.6
 priv const SIDE_PAD: f32 = 26.0
 
 pub fn scroll_id() -> ui.Id { ui.key("root").child("body").child("page").child("scroll") }
@@ -44,6 +46,14 @@ pub fn page_setting(app: barkdown.state.App, window_w: f32) -> barkdown.state.Se
     barkdown.state.Setting { width: column_width(look, window_w - sidebar_width(app, window_w)), char_w: char_width(look), scale: look.scale, plex: look.plex }
 }
 
+/// Room `k` left for blocks that are not drawn.
+pub fn gap_id(k: u64) -> ui.Id { column_id().child("skipped${k}") }
+/// Around the visible blocks, the editor and the block with the keyboard.
+pub const MAX_GAPS: u64 = 4
+
+/// What there is under the last block, in a window `window_h` tall.
+pub fn page_tail(window_h: f32) -> f32 { TOP_PAD + window_h * EMPTY }
+
 /// How far below the upper end of the column the first block is.
 pub fn page_top(f: barkdown.state.OpenFile) -> f32 { TOP_PAD + find_room(f) }
 
@@ -78,7 +88,7 @@ pub fn draw_noting(app: barkdown.state.App, mut v: ui.View<Msg>) -> Vec<barkdown
                     // A drag may go on into any block.
                     if app.is_reading() { v.on_input(|move ev| reading_reply(app, pages, margin, move ev)) }
                     // The empty space under the text: clicking it starts a new line.
-                    v.col("tail", ui.Box { w: .Fill, h: .Fixed(v.vp().h * 0.6) }) { mut v =>
+                    v.col("tail", ui.Box { w: .Fill, h: .Fixed(v.vp().h * EMPTY) }) { mut v =>
                         v.col_ix(page_number(app.file()), ui.Box { w: .Fill, h: .Fill }) { mut v => v.spacer("pad", .Fill, .Fill) }
                     }
                     let below = if app.is_reading() { Msg.Read(.Nothing) } else { Msg.Edit(.FocusEnd) }
@@ -132,6 +142,7 @@ priv fn draw_blocks(app: barkdown.state.App, width: f32, top: f32, mut drawn: Ve
     let y = top
     let i: u64 = 0
     let n = app.file().doc.blocks.len()
+    let gaps: u64 = 0
     while i < n {
         if !app.is_reading() && app.file().doc.editor is .Some(e) && e.block == i {
             // The gap is the space after its block, which itself renders.
@@ -144,7 +155,8 @@ priv fn draw_blocks(app: barkdown.state.App, width: f32, top: f32, mut drawn: Ve
         } else if !app.file().page.is_drawn(i) {
             let to = app.file().page.next_drawn(i, n)
             let h = app.file().page.gap(i, to)
-            v.spacer("skip${i}", .Fill, .Fixed(h))
+            v.spacer("skipped${gaps}", .Fill, .Fixed(h))
+            gaps += 1
             y += h
             i = to
         } else {

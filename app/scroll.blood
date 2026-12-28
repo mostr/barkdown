@@ -5,48 +5,54 @@ namespace barkdown.app
 /// Free space kept around what is scrolled into view on the page.
 priv const MARGIN: f32 = 32.0
 
+/// With less than this left to scroll before undrawn blocks, in heights of the
+/// window, it is time to draw again.
+priv const LEAST: f32 = 0.35
+
 /// Draws the window into the scene's draft.
 pub fn draw_page(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.App) {
+    // Only asks what an input would do and is thrown away: what is on screen stays.
+    if w.draft.is_probe { return barkdown.view.draw(app, mut w.draft) }
     turn_page(mut w, mut app)
     let drawn = barkdown.view.draw_noting(app, mut w.draft)
-    learn_page(mut w, mut app, drawn)
+    learn_page(mut w, mut app, drawn, !w.draft.measure_miss)
 }
 
-/// Picks the blocks to draw at the place the page is scrolled to.
-priv fn plan_page(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.App) {
+/// The visible part of the page, in a window `size` big.
+priv fn visible(w: ui.Scene<barkdown.view.Msg>, app: barkdown.state.App, size: ui.Size) -> barkdown.state.Visible {
     let id = barkdown.view.scroll_id()
+    let height = if w.rect_of(id) is .Some(area) { std.num.min(area.h, size.h) } else { size.h }
+    barkdown.state.Visible { top: barkdown.view.page_top(app.file()), offset: w.scroll_of(id), height, beyond: barkdown.view.page_tail(size.h) - height }
+}
+
+/// Picks the blocks to draw.
+priv fn plan_page(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.App) {
     let size = w.draft.vp()
-    let setting = barkdown.view.page_setting(app, size.w)
-    let top = barkdown.view.page_top(app.file())
-    let editor = barkdown.view.edited_blocks(app.file())
-    let offset = w.scroll_of(id)
-    let ix = app.active
-    // Every line may wrap elsewhere now: go on from the same block.
-    let moves = offset > 0.0 && app.files[ix].page.is_about(app.files[ix].doc) && !app.files[ix].page.is_set(setting)
-    let at = if moves { app.files[ix].page.first_visible(top, offset, editor) } else { (0u64, 0.0f32) }
-    app.files[ix].fit_page(setting)
-    if moves {
-        offset = app.files[ix].page.offset_of(top, at, editor)
-        scroll_to(mut w, id, offset)
-    }
-    app.files[ix].page.plan(top, offset, size.h, editor, app.files[ix].doc.focus())
+    let at = visible(w, app, size)
+    let held: Option<u64> = if w.focused().is_none() { .None } else { app.file().page.drawn_one { ix => barkdown.view.block_id(ix) == w.focused() } }
+    let offset = app.files[app.active].plan_page(barkdown.view.page_setting(app, size.w), barkdown.view.edited_blocks(app.file()), held, at)
+    if offset != at.offset { scroll_to(mut w, barkdown.view.scroll_id(), offset) }
 }
 
 /// Takes over how tall the blocks came out that were drawn. What is visible stays
 /// where it is, though blocks above it are taller or shorter than was guessed.
-pub fn learn_page(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.App, drawn: Vec<barkdown.state.Drawn>) {
-    let id = barkdown.view.scroll_id()
-    let offset = w.scroll_of(id)
-    let top = barkdown.view.page_top(app.file())
-    let caret = app.file().doc.focus()
-    let shift = app.files[app.active].page.learn(drawn, top, offset, w.vp().h, caret)
-    if shift.abs() > 0.01 { scroll_to(mut w, id, std.num.max(offset + shift, 0.0)) }
+pub fn learn_page(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.App, drawn: Vec<barkdown.state.Drawn>, settled: bool) {
+    let at = visible(w, app, w.draft.vp())
+    let offset = app.files[app.active].page.learn(drawn, at, settled)
+    if offset != at.offset { scroll_to(mut w, barkdown.view.scroll_id(), offset) }
 }
 
-/// Whether the page is scrolled close to the end of what is drawn.
-pub fn has_run_out(w: ui.Scene<barkdown.view.Msg>, app: barkdown.state.App) -> bool {
-    let f = app.file()
-    app.on_page == f.id && !f.page.covers(barkdown.view.page_top(f), w.scroll_of(barkdown.view.scroll_id()), w.vp().h, barkdown.view.edited_blocks(f))
+/// Whether the page on screen is scrolled close to where no blocks are drawn.
+pub fn has_run_out(w: ui.Scene<barkdown.view.Msg>) -> bool {
+    let .Some(column) = w.rect_of(barkdown.view.column_id()) else { return false }
+    let offset = w.scroll_of(barkdown.view.scroll_id())
+    let view_h = w.vp().h
+    for k in 0..barkdown.view.MAX_GAPS {
+        let .Some(gap) = w.rect_of(barkdown.view.gap_id(k)) else { break }
+        let y = gap.y - column.y - offset
+        if y < view_h * (1.0 + LEAST) && y + gap.h > -view_h * LEAST { return true }
+    }
+    false
 }
 
 /// Puts the page of the file being shown where it was left, and remembers where
