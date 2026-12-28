@@ -12,6 +12,8 @@ pub struct OpenFile {
     pub find: Option<barkdown.document.Find> = .None
     /// The find field has the keyboard, not the text.
     pub in_find: bool = false
+    /// The language field of the code block with the caret.
+    language: Option<LanguageField> = .None
     pub scroll: Scroll = Scroll {}
     /// Where the page was scrolled to when another file took its place.
     pub offset: f32 = 0.0
@@ -79,6 +81,7 @@ pub fn App.turn_to(mut app: App, ix: u64) {
         // What was half done with the pointer or an input method stays behind.
         app.files[app.active].dragging = false
         app.files[app.active].doc.compose("", 0)
+        app.files[app.active].close_language()
         app.active = ix
     }
     page_changed(mut app)

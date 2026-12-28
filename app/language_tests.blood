@@ -1,0 +1,353 @@
+// The language of a code block: the strip over the code that names it, typing it
+// into a new block, picking another one, and the colours that come with it.
+namespace barkdown.tests
+
+/// The strip of block `ix`, in whichever form the block is drawn.
+fn strip_id(d: Desk, ix: u64) -> ui.Id {
+    let live = barkdown.view.block_id(ix).child("ed").child("lang")
+    if is_drawn(d, live) { live } else { barkdown.view.block_id(ix).child("code").child("lang") }
+}
+/// What it says: the language, with `|` before what is only suggested.
+fn strip(d: Desk, ix: u64) -> str {
+    let hint = text_of(d, strip_id(d, ix).child("row").child("hint"))
+    "${text_of(d, strip_id(d, ix).child("row").child("name"))}${if hint.is_empty() { "" } else { "|${hint}" }}"
+}
+fn language_row(d: Desk, i: u64) -> ui.Id { barkdown.view.block_id(d.app.file().doc.focus() ?? 0).child("ed").child("langs").child("list").index(i) }
+/// The names in the open list, the chosen one in brackets; "" when it is closed.
+fn list(d: Desk) -> str {
+    let names: Vec<str> = []
+    for i in 0..40u64 {
+        let row = language_row(d, i)
+        if !is_drawn(d, row) { continue }
+        let name = text_of(d, row.child("name"))
+        names.push(if d.app.file().language_field() is .Some(l) && l.at == i { "[${name}]" } else { name })
+    }
+    std.text.join(names, " ")
+}
+fn row_of_language(d: Desk, name: str) -> ui.Rect {
+    for i in 0..40u64 {
+        let row = language_row(d, i)
+        if text_of(d, row.child("name")) == name { return rect(d, row) }
+    }
+    ui.Rect.new(-1.0, -1.0, 0.0, 0.0)
+}
+fn click_at(mut d: Desk, r: ui.Rect) {
+    press_at(mut d, r.x + 20.0, r.y + r.h / 2.0)
+    release_at(mut d, r.x + 20.0, r.y + r.h / 2.0)
+}
+fn click_strip(mut d: Desk, ix: u64) { click_at(mut d, rect(d, strip_id(d, ix))) }
+fn text_now(d: Desk) -> str { d.app.file().doc.text.clone() }
+/// "one", and three backticks typed on a line after it, with `after` below.
+fn new_block(after: str = "") -> Desk {
+    let d = open("one${after}")
+    click_block(mut d, 0)
+    hit(mut d, .End, PLAIN)
+    hit(mut d, .Enter, PLAIN)
+    for _ in 0..3 { say(mut d, "`") }
+    d
+}
+
+test "three backticks ask for the language, Enter goes on to the code" {
+    let d = new_block("\n\nlast")
+    assert strip(d, 1) == "|language"
+    // What follows is still text, not code.
+    assert word_rect(d, "last").y > 0.0
+    say(mut d, "rust")
+    assert strip(d, 1) == "rust"
+    hit(mut d, .Enter, PLAIN)
+    say(mut d, "x")
+    assert text_now(d) == "one\n\n```rust\nx\n```\n\nlast" && strip(d, 1) == "rust"
+}
+test "what is typed into the language is in the file at once" {
+    let d = new_block()
+    say(mut d, "ru")
+    assert text_now(d) == "one\n\n```ru\n\n```"
+}
+test "a known language is suggested, Tab takes it" {
+    let d = new_block()
+    say(mut d, "ja")
+    assert strip(d, 1) == "ja|vascript"
+    hit(mut d, .Tab, PLAIN)
+    assert strip(d, 1) == "javascript"
+    hit(mut d, .Enter, PLAIN)
+    say(mut d, "x")
+    assert text_now(d) == "one\n\n```javascript\nx\n```"
+    // Enter takes what was typed. A short name needs no suggestion.
+    let e = new_block()
+    say(mut e, "js")
+    assert strip(e, 1) == "js"
+    let f = new_block()
+    say(mut f, "py")
+    hit(mut f, .Enter, PLAIN)
+    assert text_now(f) == "one\n\n```py\n\n```"
+}
+test "Enter right away makes a plain block" {
+    let d = new_block()
+    hit(mut d, .Enter, PLAIN)
+    say(mut d, "x")
+    assert text_now(d) == "one\n\n```\nx\n```" && strip(d, 1).contains("language")
+}
+test "Backspace erases the language, and with none of it left the block" {
+    let d = new_block("\n\nlast")
+    say(mut d, "ż")
+    hit(mut d, .Backspace, PLAIN)
+    assert strip(d, 1) == "|language" && text_now(d) == "one\n\n```\n\n```\n\nlast"
+    hit(mut d, .Backspace, PLAIN)
+    assert text_now(d) == "one\n\n``\n\nlast"
+    say(mut d, "x")
+    assert text_now(d) == "one\n\n``x\n\nlast"
+}
+test "a click elsewhere keeps the language that was typed" {
+    let d = new_block("\n\nlast")
+    say(mut d, "rust")
+    click_word(mut d, "last")
+    say(mut d, "x")
+    assert text_now(d) == "one\n\n```rust\n\n```\n\nxlast" && strip(d, 1) == "rust"
+}
+test "undo takes back the language, then the block" {
+    let d = new_block()
+    say(mut d, "ru")
+    hit(mut d, .Char { ch: 'z' }, CMD)
+    assert text_now(d) == "one\n\n```\n\n```"
+    hit(mut d, .Char { ch: 'z' }, CMD)
+    assert !text_now(d).contains("```")
+}
+test "what cannot be in a language stays out of it" {
+    let d = new_block()
+    say(mut d, "`c`\n+")
+    barkdown.app.paste(mut d.app, d.app.file().id, "+\r\n")
+    settle(mut d)
+    assert text_now(d) == "one\n\n```c++\n\n```"
+}
+test "the backtick that closes a block asks for nothing" {
+    for text in ["```js\nfoo\n``", "```js\n``"] {
+        let d = open(text)
+        d.app.files[0].doc.select(text.len(), text.len())
+        d.app.files[0].scroll.wait_for_focus()
+        settle(mut d)
+        say(mut d, "`")
+        say(mut d, "x")
+        assert d.app.file().doc.language(0) == "js" && text_now(d).contains("x")
+    }
+}
+test "code pasted right after three backticks is code, not a language" {
+    for code in ["let a = 1\nlet b = 2", "let a = 1"] {
+        let d = new_block()
+        barkdown.app.paste(mut d.app, d.app.file().id, "${code}\n")
+        settle(mut d)
+        assert text_now(d) == "one\n\n```\n${code}\n\n```"
+        say(mut d, "x")
+        assert text_now(d).ends_with("\nx\n```")
+    }
+}
+test "one word of code pasted right after three backticks is all there" {
+    for code in ["~/bin/run", "`date`"] {
+        let d = new_block()
+        barkdown.app.paste(mut d.app, d.app.file().id, code)
+        settle(mut d)
+        assert text_now(d) == "one\n\n```\n${code}\n```"
+    }
+}
+test "words pasted into the open list filter it and leave the code alone" {
+    let d = open("```js\nkeep this\n```")
+    click_block(mut d, 0)
+    d.app.files[0].doc.select_block()
+    settle(mut d)
+    click_strip(mut d, 0)
+    barkdown.app.paste(mut d.app, d.app.file().id, "visual basic")
+    settle(mut d)
+    assert text_now(d) == "```js\nkeep this\n```" && list(d) == "[visualbasic]"
+}
+test "three backticks inside HTML are text, and so is what follows" {
+    for (before, after) in [("<details>\n``", "\n</details>"), ("<!--\n``", "\n-->")] {
+        let d = open("${before}${after}")
+        d.app.files[0].doc.point_at(before.len())
+        d.app.files[0].scroll.wait_for_focus()
+        settle(mut d)
+        for c in ["`", "h", "i"] { say(mut d, c) }
+        assert text_now(d).contains("hi")
+    }
+}
+test "the list goes when another box takes the keyboard" {
+    let d = open("```js\nword\n```")
+    click_strip(mut d, 0)
+    hit(mut d, .Char { ch: 'p' }, CMD)
+    say(mut d, "word")
+    hit(mut d, .Enter, PLAIN)
+    assert list(d) == ""
+    say(mut d, "x")
+    assert text_now(d) == "```js\nx\n```"
+    // The find box may be open all along.
+    let e = open("```js\nword\n```")
+    click_block(mut e, 0)
+    hit(mut e, .Char { ch: 'f' }, CMD)
+    click_strip(mut e, 0)
+    click(mut e, barkdown.view.find_id())
+    say(mut e, "word")
+    hit(mut e, .Escape, PLAIN)
+    assert list(e) == ""
+}
+test "a click on the strip opens the list, typing filters it, Enter picks" {
+    let d = open("one\n\n```js title=\"a b\"\nlet x = 1\n```\n\nlast")
+    let below = rect(d, barkdown.view.block_id(2)).y
+    click_strip(mut d, 1)
+    assert list(d).contains("[javascript]") && list(d).contains("rust") && list(d).contains("plain")
+    assert (rect(d, barkdown.view.block_id(2)).y - below).abs() < 0.6
+    say(mut d, "py")
+    assert list(d).starts_with("[python]") && text_now(d).contains("```js ")
+    hit(mut d, .Enter, PLAIN)
+    // The rest of the line stays, and typing goes on in the code.
+    say(mut d, "#")
+    assert list(d) == "" && text_now(d) == "one\n\n```python title=\"a b\"\n#let x = 1\n```\n\nlast"
+}
+test "the list goes with the arrows and with clicks" {
+    let d = open("```\nx\n```")
+    click_strip(mut d, 0)
+    assert list(d).starts_with("[plain] ")
+    hit(mut d, .Up, PLAIN)
+    hit(mut d, .Down, PLAIN)
+    hit(mut d, .Down, PLAIN)
+    hit(mut d, .Enter, PLAIN)
+    assert text_now(d) == "```blood\nx\n```"
+    click_strip(mut d, 0)
+    click_at(mut d, row_of_language(d, "rust"))
+    say(mut d, "y")
+    assert list(d) == "" && text_now(d) == "```rust\nyx\n```"
+    click_strip(mut d, 0)
+    click_at(mut d, row_of_language(d, "plain"))
+    assert text_now(d) == "```\nyx\n```"
+}
+test "a list closed without picking changes nothing" {
+    for language in ["js", "zig", ""] {
+        let d = open("```${language}\nx\n```")
+        let text = text_now(d)
+        // Enter on what it opened with is no pick either.
+        for key in [ui.KeyIn.Escape, .Enter] {
+            click_strip(mut d, 0)
+            assert list(d) != ""
+            hit(mut d, key, PLAIN)
+            assert list(d) == "" && text_now(d) == text && !d.app.file().doc.file.dirty
+        }
+        say(mut d, "y")
+        assert text_now(d) == "```${language}\nyx\n```"
+    }
+}
+test "the list knows a language by its other names too" {
+    for (name, language) in [("ts", "typescript"), ("ksh", "shell"), ("C++", "c"), ("rust,ignore", "rust"), ("Mermaid", "mermaid")] {
+        let d = open("```${name}\nx\n```")
+        click_strip(mut d, 0)
+        assert list(d).contains("[${language}]") && !list(d).contains(name)
+    }
+}
+test "any other name can be given too" {
+    let d = open("```js\nx\n```")
+    click_strip(mut d, 0)
+    say(mut d, "odin")
+    assert list(d) == "[odin]"
+    hit(mut d, .Enter, PLAIN)
+    assert text_now(d) == "```odin\nx\n```" && strip(d, 0) == "odin"
+}
+test "a name that means a language of its own is kept as it is typed" {
+    for name in ["java", "r", "cpp", "tsx", "bash", "js"] {
+        let d = open("```\nx\n```")
+        click_strip(mut d, 0)
+        say(mut d, name)
+        hit(mut d, .Enter, PLAIN)
+        assert text_now(d) == "```${name}\nx\n```"
+    }
+}
+test "a mark of the fence cannot get into the language" {
+    let d = open("~~~js\nx\n~~~\n\nlast")
+    click_strip(mut d, 0)
+    say(mut d, "~x")
+    hit(mut d, .Enter, PLAIN)
+    assert text_now(d) == "~~~x\nx\n~~~\n\nlast"
+}
+test "each pick is an undo step of its own" {
+    let d = open("```js\nx\n```\n\n```js\ny\n```")
+    for (ix, name) in [(0u64, "rust"), (1u64, "python")] {
+        click_strip(mut d, ix)
+        say(mut d, name)
+        hit(mut d, .Enter, PLAIN)
+    }
+    hit(mut d, .Char { ch: 'z' }, CMD)
+    assert text_now(d) == "```rust\nx\n```\n\n```js\ny\n```"
+}
+test "every kind of fence keeps its marks" {
+    for (from, to) in [("~~~js\nx\n~~~", "~~~python\nx\n~~~"), ("````\n```\nx\n```\n````", "````python\n```\nx\n```\n````")] {
+        let d = open(from)
+        click_strip(mut d, 0)
+        say(mut d, "python")
+        hit(mut d, .Enter, PLAIN)
+        assert text_now(d) == to
+        hit(mut d, .Char { ch: 'z' }, CMD)
+        assert text_now(d) == from
+    }
+}
+test "the list is in sight for a block at the lower edge" {
+    let d = open("${lines(8)}```\nx\n```\n\n${lines(20)}")
+    let page = rect(d, barkdown.view.scroll_id())
+    let at = rect(d, strip_id(d, 8))
+    assert at.y < page.y + page.h
+    click_strip(mut d, 8)
+    let last = row_of_language(d, "typescript")
+    assert last.h > 0.0 && last.y + last.h <= page.y + page.h
+}
+test "while reading, the strip only names a language there is" {
+    let d = reading("```js\nx\n```\n\n```\nplain\n```")
+    assert strip(d, 0) == "js" && !is_drawn(d, strip_id(d, 1))
+    click_strip(mut d, 0)
+    assert list(d) == "" && !is_editing(d)
+}
+test "code in a list or quote names its language, code that is only indented has none" {
+    assert word_rect(open("- a\n\n  ```js\n  x\n  ```"), "js").h > 0.0
+    assert word_rect(open("> ```js\n> x\n> ```"), "js").h > 0.0
+    assert !is_drawn(open("a\n\n    code"), barkdown.view.block_id(1).child("code").child("lang"))
+}
+test "a block named mermaid is drawn once it is left" {
+    let d = new_block()
+    say(mut d, "mermaid")
+    hit(mut d, .Enter, PLAIN)
+    say(mut d, "flowchart LR")
+    hit(mut d, .Enter, PLAIN)
+    say(mut d, "A[Start] --> B[Finish]")
+    assert strip(d, 1) == "mermaid"
+    hit(mut d, .Escape, PLAIN)
+    assert paints(d, "Start") && !is_drawn(d, strip_id(d, 1))
+}
+
+/// The ink of a word painted by hand, as it is in the code being edited.
+fn live_ink(d: Desk, word: str) -> [u8; 3] {
+    let i = painted(d).find_index({ t => t == word }) ?? 0
+    d.w.slab.v.decl.paint_texts[i].rgb
+}
+const CODE_LINES: str = "let a = \"text\"; // note"
+test "code in a known language gets its colours, any other stays in one ink" {
+    let d = open("```rust\n${CODE_LINES}\n```")
+    click_block(mut d, 0)
+    hit(mut d, .Escape, PLAIN)
+    // Each stretch of one colour is a text of its own.
+    assert word_rect(d, "let ").h > 0.0 && word_rect(d, "// note").h > 0.0
+    click_word(mut d, "let ")
+    let (word, plain, string, note) = (live_ink(d, "let"), live_ink(d, "a"), live_ink(d, "\"text\""), live_ink(d, "note"))
+    assert word != plain && string != plain && note != plain && word != string && string != note
+    let e = open("```zig\n${CODE_LINES}\n```")
+    assert word_rect(e, CODE_LINES).h > 0.0
+    click_word(mut e, CODE_LINES)
+    assert live_ink(e, "let") == live_ink(e, "a") && live_ink(e, "note") == live_ink(e, "a")
+}
+test "colours go on over lines, and move nothing" {
+    let code = "/* one\nżółw 👍 two */ let x = 1;\n${"word ".repeat(40)}\"${"long".repeat(60)}\""
+    let plain = open("```zig\n${code}\n```\n\nnext")
+    let d = open("```rust\n${code}\n```\n\nnext")
+    let below = word_rect(plain, "next").y
+    assert (word_rect(d, "next").y - below).abs() < 0.1
+    // A click in the long last word means the same letter in both.
+    let at = ui.Rect.new(rect(d, barkdown.view.block_id(0)).x + 60.0, below - 80.0, 1.0, 1.0)
+    click_at(mut plain, at)
+    click_at(mut d, at)
+    assert (word_rect(d, "next").y - below).abs() < 0.6
+    let (a, b) = (plain.app.file().doc.selection() ?? (0, 0), d.app.file().doc.selection() ?? (0, 0))
+    // "rust" is a letter longer than "zig".
+    assert a.0 > 200 && b.0 == a.0 + 1 && (caret(d).x - caret(plain).x).abs() < 0.6
+}

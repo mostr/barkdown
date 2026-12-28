@@ -1,0 +1,72 @@
+/// The colours of code. They come after the layout: rows are cut where the colour
+/// changes, but nothing moves or wraps in another place.
+namespace barkdown.layout
+
+/// Whether code in `language` has any.
+pub fn has_tones(language: str) -> bool { syntax.lang_from_name(lexer_name(language)) != .Plain }
+
+/// Whether two names mean the same language, one that has any.
+pub fn has_same_tones(a: str, b: str) -> bool { has_tones(a) && syntax.lang_from_name(lexer_name(a)) == syntax.lang_from_name(lexer_name(b)) }
+
+/// Names and signs keep the ink of the text, so they need no cuts.
+priv fn is_inked(tone: syntax.Tone) -> bool { !(tone is .Space | .Function | .Property | .Parameter | .Variable | .Operator | .Punctuation | .Plain) }
+
+/// `rust,ignore` is Rust.
+priv fn lexer_name(language: str) -> str { language.split(",")[0].clone() }
+
+/// The stretches of `code` with their tones, in order; none for a language that
+/// is not known.
+pub fn tones(code: str, language: str) -> Vec<syntax.Span> {
+    let out: Vec<syntax.Span> = []
+    if !has_tones(language) { return out }
+    let lexer = syntax.start(lexer_name(language))
+    let line: Vec<syntax.Span> = []
+    let at: u64 = 0
+    while at <= code.len() {
+        let end = barkdown.source.line_end(code, at)
+        syntax.lex_line(mut lexer, code[at..end], mut line)
+        for s in line {
+            let span = syntax.Span { start: at + s.start, end: at + s.end, tone: if is_inked(s.tone) { s.tone } else { .Plain } }
+            let last = out.len()
+            if last > 0 && out[last - 1].end == span.start && out[last - 1].tone == span.tone { out[last - 1].end = span.end } else { out.push(span) }
+        }
+        at = end + 1
+    }
+    out
+}
+
+/// Gives the pieces of `rows`, which lay out the same code, their `tones`.
+pub fn tint(mut rows: Vec<SourceRow>, tones: Vec<syntax.Span>, measure: (str, barkdown.blocks.RunStyle, f32) -> f32) {
+    if tones.is_empty() { return }
+    let k: u64 = 0
+    for r in mut rows {
+        let at = r.start
+        let out = Vec.with_capacity<Piece>(r.pieces.len())
+        for p in move std.mem.take(mut r.pieces) {
+            let end = at + p.text.len()
+            let from: u64 = 0
+            let left = p.w
+            while at < end {
+                while k < tones.len() && tones[k].end <= at { k += 1 }
+                // Emoji and spaces stay whole: they have no ink.
+                let whole = p.is_space || p.ink is .Emoji || k >= tones.len()
+                let to = if whole { end } else { std.num.min(tones[k].end, end) }
+                let len = to - at
+                let tone: syntax.Tone = if k < tones.len() && tones[k].start <= at { tones[k].tone } else { .Plain }
+                if len == p.text.len() {
+                    p.tone = tone
+                    out.push(move p)
+                    at = to
+                    break
+                }
+                // The last part takes what is left, so the widths add up.
+                let w = if to == end { left } else { measure(p.text[from..from + len].clone(), p.style, r.size) }
+                left -= w
+                out.push(Piece { tone, ..p.part(from, from + len, w) })
+                from += len
+                at = to
+            }
+        }
+        r.pieces = move out
+    }
+}

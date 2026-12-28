@@ -56,11 +56,13 @@ fn settle(mut d: Desk) {
 fn hit(mut d: Desk, key: ui.KeyIn, mods: ui.Mods) { send(mut d, ui.Input.Key { key, mods }) }
 fn say(mut d: Desk, text: str) { send(mut d, ui.Input.Commit { text: text.clone() }) }
 
-/// Clicks into block `ix`, which also gives it the keyboard.
+/// Clicks into block `ix`, which also gives it the keyboard; into code below the
+/// strip with its language.
 fn click_block(mut d: Desk, ix: u64) {
     let r = rect(d, barkdown.view.block_id(ix))
-    send(mut d, ui.Input.Down { x: r.x + 4.0, y: r.y + 8.0 })
-    send(mut d, ui.Input.Up { x: r.x + 4.0, y: r.y + 8.0 })
+    let y = r.y + 8.0 + if d.app.file().doc.takes_language(ix) { barkdown.layout.STRIP_H * d.app.look().scale } else { 0.0 }
+    send(mut d, ui.Input.Down { x: r.x + 4.0, y })
+    send(mut d, ui.Input.Up { x: r.x + 4.0, y })
 }
 
 /// Clicks the first text on the page reading exactly `word`; returns the

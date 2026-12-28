@@ -115,6 +115,7 @@ pub fn App.set_reading(mut app: App, reading: bool) {
 /// The caret keeps its place while reading, out of sight.
 priv fn OpenFile.set_reading(mut f: OpenFile, reading: bool) {
     f.reading = reading
+    f.close_language()
     f.dragging = false
     f.doc.compose("", 0)
     if !reading { f.doc.make_typable() }

@@ -17,6 +17,7 @@ This is an early version. It is tested, but young, so keep a backup of texts you
 ## What it does
 
 - **Renders while you type:** headings, lists, tasks, quotes, tables, code, links, pictures and emoji (GitHub-flavoured Markdown).
+- **Colours code** in Blood, C, Diff, JavaScript, JSON, Python, Rust, Shell, SQL and TypeScript.
 - **Draws Mermaid diagrams:** flowcharts, sequence and state diagrams, and pies. Double-click one to edit its source, press Esc to see it again.
 - **Several files in one window,** with a sidebar. Each keeps its place, selection and undo.
 - **Search** in all open files, find and replace in one.
@@ -89,7 +90,8 @@ Good to know:
 
 - In the sidebar `●` marks unsaved edits, `!` a file that another program changed as well.
 - **Edits are saved by themselves when you move on** to another file or another app. `autosave = off` turns that off. Closing and quitting always ask.
-- Three backticks open a code block. Down leaves it.
+- Three backticks open a code block and ask for its language: type it, Tab takes the suggestion, Enter goes on to the code. Down leaves the block.
+- Click the strip over the code to pick another language. Any name can be typed there, also one without colours.
 - Links to Markdown files open beside the file they are in. Other files are shown in Finder, never run.
 
 ## Settings

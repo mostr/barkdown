@@ -55,6 +55,8 @@ priv fn editor_reply(app: barkdown.state.App, e: barkdown.document.Editor, layou
         .Move => hover_reply(app.hover, link)
         .Leave => hover_reply(app.hover, .None)
         .Up { .. } | .Cancel => .Send(Msg.DragEnd)
+        // Rows are nothing to the language field.
+        .Key { .. } if app.file().language_field() is .Some(_) => typing_reply(ev.kind, ev.mods)
         .Key { key, .. } => {
             let is_row_step = ev.mods == (ui.Mods { shift: true }) && (key is .Up | .Down)
             if is_row_step && row_target(app.file().doc, e, layout, key is .Down) is .Some(to) { return .Send(Msg.Edit(.SelectTo { at: to, goal_x: layout.goal_x })) }

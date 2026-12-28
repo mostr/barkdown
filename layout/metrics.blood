@@ -15,9 +15,15 @@ pub const QUOTE_INDENT: f32 = 20.0
 pub const SPACE: f32 = LINE_H
 /// Above and below the text in a code box, and in a table cell.
 pub const CODE_PAD_Y: f32 = 13.0
+/// The strip over the code that names its language.
+pub const STRIP_H: f32 = 30.0
 pub const CELL_PAD_Y: f32 = 7.0
 /// Between the items of a list.
 pub const ITEM_SPACE: f32 = 10.0
+
+/// How tall that strip is. Without a language it is there only if one can be
+/// picked: else it would tell nothing.
+pub fn strip_height(language: str, picks: bool, scale: f32) -> f32 { if picks || !language.is_empty() { STRIP_H * scale } else { 0.0 } }
 
 /// How tall the letters of text at `size` points are, tails included: the caret
 /// and the box behind inline code.

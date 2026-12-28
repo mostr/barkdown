@@ -38,8 +38,8 @@ fn Pen.render(mut p: Pen, node: barkdown.blocks.Node, at: Spot, mut v: ui.View<M
     match node {
         .Heading { level, runs } => p.render_runs(in_bold(runs), barkdown.layout.text_size(level, scale), at, mut v)
         .Para { runs, .. } => p.render_runs(runs, barkdown.layout.text_size(0, scale), at, mut v)
-        .Code { text, lines } => p.render_code(text, lines, "", at, mut v)
-        .Diagram { text, lines } => p.render_diagram(text, lines, at, mut v)
+        .Code { text, lines, language } => p.render_code(text, lines, language, "", at, mut v)
+        .Diagram { text, lines, language } => p.render_diagram(text, lines, language, at, mut v)
         .Raw { text, lines } => p.render_raw(text, lines, at, mut v)
         .Rule => {
             // As tall as the line it is written on.
@@ -214,25 +214,38 @@ priv fn render_piece(piece: barkdown.layout.Piece, line_h: f32, style: ui.StyleI
     }
 }
 
+/// Code laid out and in colours, the same for the page and the editor.
+priv fn code_rows(code: str, language: str, width: f32, look: barkdown.state.Look, mut v: ui.View<Msg>) -> Vec<barkdown.layout.SourceRow> {
+    let rows = barkdown.layout.source_rows(code, width, look.scale, tight(look), true) { t, style, size => v.measure_text(t, font_for(style, look, size)) }
+    barkdown.layout.tint(mut rows, barkdown.layout.tones(code, language)) { t, style, size => v.measure_text(t, font_for(style, look, size)) }
+    rows
+}
+
 /// A code block: the same rows the code editor lays out, so entering and
 /// leaving it moves nothing. A `note` goes under them.
-fn Pen.render_code(mut p: Pen, text: str, lines: Vec<u64>, note: str, at: Spot, mut v: ui.View<Msg>) -> f32 {
+fn Pen.render_code(mut p: Pen, text: str, lines: Vec<u64>, language: str, note: str, at: Spot, mut v: ui.View<Msg>) -> f32 {
     let look = p.app.look()
     let width = at.width - 2.0 * CODE_PAD_X
     let body = if text.ends_with("\n") { text[0..text.len() - 1] } else { text }
-    let rows = barkdown.layout.source_rows(body, width, look.scale, tight(look), true) { t, style, size => v.measure_text(t, font_for(style, look, size)) }
-    let shell = v.style(ui.Style { bg: .Some(code_bg(look.light)), radius: CODE_CORNER, pad: ui.Insets.xy(CODE_PAD_X, barkdown.layout.CODE_PAD_Y), clip_children: true })
-    let inner = Spot { x: at.x + CODE_PAD_X, y: at.y + barkdown.layout.CODE_PAD_Y, width, ..at }
+    let rows = code_rows(body, language, width, look, mut v)
+    // Code in a list or quote is edited with its fences: nothing to pick there.
+    let picks = !p.app.is_reading() && p.app.file().doc.takes_language(p.block)
+    let top = barkdown.layout.strip_height(language, picks, look.scale)
+    let shell = v.style(ui.Style { bg: .Some(code_bg(look.light)), radius: CODE_CORNER, clip_children: true })
+    let inner = Spot { x: at.x + CODE_PAD_X, y: at.y + top + barkdown.layout.CODE_PAD_Y, width, ..at }
     let h: f32 = 0.0
     v.col("code", ui.Box { w: .Fixed(at.width), style: shell }) { mut v =>
-        h = p.render_rows(rows, lines, paper(look.light), inner, mut v)
-        if !note.is_empty() {
-            let note_h = barkdown.layout.CODE_LINE_H * look.scale
-            v.row("note", ui.Box { h: .Fixed(note_h), align: .End }) { mut v => v.text("t", note, v.style(ui.Style { color: .Some(muted(look.light)), font: bar_font(look, 12.0 * look.scale) })) }
-            h += note_h
+        if top > 0.0 { draw_strip(language, if picks { .Some(p.block) } else { .None }, .None, look, mut v) }
+        v.col("body", ui.Box { w: .Fill, pad: ui.Insets.xy(CODE_PAD_X, barkdown.layout.CODE_PAD_Y) }) { mut v =>
+            h = p.render_rows(rows, lines, paper(look.light), inner, mut v)
+            if !note.is_empty() {
+                let note_h = barkdown.layout.CODE_LINE_H * look.scale
+                v.row("note", ui.Box { h: .Fixed(note_h), align: .End }) { mut v => v.text("t", note, v.style(ui.Style { color: .Some(muted(look.light)), font: bar_font(look, 12.0 * look.scale) })) }
+                h += note_h
+            }
         }
     }
-    h + 2.0 * barkdown.layout.CODE_PAD_Y
+    top + h + 2.0 * barkdown.layout.CODE_PAD_Y
 }
 
 /// HTML, which is not carried out: its source, as the editor lays it out too,
@@ -264,8 +277,11 @@ priv fn Pen.render_rows(mut p: Pen, move rows: Vec<barkdown.layout.SourceRow>, l
         v.row_ix(i, ui.Box { h: .Fixed(r.h), align: .Center }) { mut v =>
             if r.pieces.any({ piece => piece.ink is .Emoji }) {
                 for k in 0..r.pieces.len() {
-                    v.row_ix(k, ui.Box { w: .Fixed(r.pieces[k].w), h: .Hug }) { mut v => render_piece(r.pieces[k], r.h, style, mut v) }
+                    let inked = if r.pieces[k].tone is .Plain { style } else { tone_style(r.pieces[k].tone, r.size, p.app.look(), mut v) }
+                    v.row_ix(k, ui.Box { w: .Fixed(r.pieces[k].w), h: .Hug }) { mut v => render_piece(r.pieces[k], r.h, inked, mut v) }
                 }
+            } else if r.pieces.any({ piece => piece.tone != .Plain }) {
+                render_tones(r.pieces, r.size, p.app.look(), mut v)
             } else {
                 v.text("t", if r.pieces.is_empty() { " " } else { barkdown.layout.text_of(r.pieces) }, style)
             }
@@ -275,6 +291,22 @@ priv fn Pen.render_rows(mut p: Pen, move rows: Vec<barkdown.layout.SourceRow>, l
     }
     end
 }
+
+/// Code in colours: one text for each stretch in the same one, spaces included.
+priv fn render_tones(pieces: Vec<barkdown.layout.Piece>, size: f32, look: barkdown.state.Look, mut v: ui.View<Msg>) {
+    let from: u64 = 0
+    while from < pieces.len() {
+        let tone = pieces[from].tone
+        let to = from + 1
+        while to < pieces.len() && (pieces[to].is_space || pieces[to].tone == tone) { to += 1 }
+        let text = ""
+        for k in from..to { text.push(pieces[k].text) }
+        v.text("t${from}", text, tone_style(tone, size, look, mut v))
+        from = to
+    }
+}
+
+priv fn tone_style(tone: syntax.Tone, size: f32, look: barkdown.state.Look, mut v: ui.View<Msg>) -> ui.StyleId { v.style(ui.Style { color: .Some(tone_ink(tone, look.light)), font: tone_font(tone, look, size) }) }
 
 /// The loaded picture for `target`, if there is one.
 fn Pen.picture(p: Pen, target: str) -> Option<view barkdown.pictures.Picture> from { p } {

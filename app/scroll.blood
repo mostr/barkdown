@@ -199,6 +199,11 @@ priv fn is_caret_laid_out(w: ui.Scene<barkdown.view.Msg>, app: barkdown.state.Ap
 priv fn show_caret(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.App, view: ui.Rect) {
     let id = caret_block(app)
     let .Some(target) = w.rect_of(id) else { return }
+    if app.file().language_field() is .Some(_) && app.file().doc.focus() is .Some(block) && w.rect_of(barkdown.view.strip_id(block)) is .Some(strip) {
+        // The list hangs below the strip, over what follows.
+        target = strip
+        if w.rect_of(barkdown.view.languages_id(block)) is .Some(list) { target.h = std.num.max(list.y + list.h - strip.y, strip.h) }
+    }
     // While reading, what was found is marked instead.
     if w.rect_of(barkdown.view.mark_id(app.file().doc.focus() ?? 0, 0)) is .Some(mark) { target = mark }
     // Of a block too tall to show whole, its start.

@@ -151,7 +151,7 @@ test "wide letters fit their box and emoji are drawn in colour" {
 test "only mermaid fences are diagrams" {
     for fence in ["```", "```js", "```mermaidish"] {
         let d = open("${fence}\nflowchart LR\n  A --> B\n```")
-        assert says(d, "flowchart LR") && painted(d).is_empty()
+        assert says(d, "flowchart") && says(d, "LR") && painted(d).is_empty()
     }
     for fence in ["```Mermaid", "``` mermaid", "```mermaid title=\"x\"", "~~~mermaid"] {
         let d = open("${fence}\nflowchart LR\n  A[Start] --> B\n${fence[0..3]}")

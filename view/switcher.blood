@@ -45,13 +45,11 @@ priv fn draw_result(app: barkdown.state.App, found: barkdown.state.Switcher, i: 
     let light = look.light
     let hit = found.hits[i]
     let .Some(ix) = app.find_file(hit.file) else { return }
-    let fill = if i == found.at { sel(light) } else { ui.Color.clear() }
-    let row = v.style(ui.Style { radius: 5.0, bg: .Some(fill), hover_bg: .Some(if i == found.at { fill } else { code_bg(light) }), pressed_bg: .Some(fill) })
     let font = bar_font(look, LIST_PT)
     let quiet = v.style(ui.Style { color: .Some(muted(light)), font })
     let strong = v.style(ui.Style { color: .Some(paper(light)), font })
     let cells = cells_in(width - 32.0, font, mut v)
-    v.row_ix(i, ui.Box { w: .Fill, h: .Fixed(RESULT_H), align: .Center, pad: ui.Insets.xy(10.0, 0.0), style: row }) { mut v =>
+    v.row_ix(i, ui.Box { w: .Fill, h: .Fixed(RESULT_H), align: .Center, pad: ui.Insets.xy(10.0, 0.0), style: choice_style(i == found.at, look, mut v) }) { mut v =>
         v.on_click(Msg.SwitcherGo { at: .Some(i) })
         if hit.place is .Some(place) {
             // A third for the name, the rest for the line; the match shows whole.

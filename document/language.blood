@@ -1,0 +1,54 @@
+/// The language of a fenced code block: the first word after its opening fence.
+namespace barkdown.document
+
+/// Whether block `ix` has a place for a language that `set_language` can fill.
+pub fn Document.takes_language(d: Document, ix: u64) -> bool { ix < d.blocks.len() && is_closed_fence(d, ix) }
+
+/// The language of block `ix`, "" for none.
+pub fn Document.language(d: Document, ix: u64) -> str {
+    if ix >= d.blocks.len() { return "" }
+    match d.blocks[ix].node {
+        .Code { language, .. } | .Diagram { language, .. } => language.clone()
+        _ => ""
+    }
+}
+
+/// `text` without what would end the word or break the fence.
+pub fn language_text(text: str) -> str {
+    let out = ""
+    for c in text.chars() { if c > ' ' && c != '`' && c != '~' && c != 127 { out.push(std.text.from_scalar(c)) } }
+    out
+}
+
+/// Gives the code block with the caret another language. What else is on the line stays, unless
+/// there is no language any more: then its first word would be taken for one.
+/// With `typing`, changes in a row undo as one step.
+pub fn Document.set_language(mut d: Document, language: str, typing: bool = false) {
+    let .Some(e) = d.editor else { return }
+    if !e.is_code() { return }
+    let (ix, sel) = (e.block, e.sel)
+    let start = d.blocks[ix].start
+    let end = barkdown.source.line_end(d.text, start)
+    let at = barkdown.source.skip_spaces(d.text, start, end)
+    at += barkdown.source.run_len(d.text, at, end, d.text.byte(at))
+    let word = barkdown.source.skip_spaces(d.text, at, end)
+    let rest = word
+    while rest < end && d.text.byte(rest) != ' ' { rest += 1 }
+    if d.text[word..rest] == language { return }
+    let before = snapshot(d)
+    splice(mut d, at, if language.is_empty() { end } else { rest }, language)
+    d.editor = .Some(Editor { sel, ..editor_on(d, ix, 0) })
+    record(mut d, move before, if typing { .Language } else { .None })
+}
+
+/// Takes the empty code block with the caret away again but for two backticks:
+/// what there was before the third one.
+pub fn Document.take_back_fence(mut d: Document) {
+    let .Some(e) = d.editor else { return }
+    if !e.is_code() || !e.text.is_empty() { return }
+    let before = snapshot(d)
+    let start = d.blocks[e.block].start
+    splice(mut d, start, content_end(d, e.block), "``")
+    place(mut d, start + 2)
+    record(mut d, move before, .None)
+}

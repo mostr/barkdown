@@ -24,6 +24,12 @@ priv fn box_field(value: str, look: barkdown.state.Look, mut v: ui.View<Msg>) ->
     ui.FieldSpec { h: .Fixed(BOX_LINE), style }
 }
 
+/// A row in a list to pick from.
+priv fn choice_style(chosen: bool, look: barkdown.state.Look, mut v: ui.View<Msg>) -> ui.StyleId {
+    let fill = if chosen { sel(look.light) } else { ui.Color.clear() }
+    v.style(ui.Style { radius: 5.0, bg: .Some(fill), hover_bg: .Some(if chosen { fill } else { code_bg(look.light) }), pressed_bg: .Some(fill) })
+}
+
 /// Where the search looks, and its keys when there is room for them.
 priv fn draw_hint(where: str, keys: str, width: f32, look: barkdown.state.Look, mut v: ui.View<Msg>) {
     v.row("hint", ui.Box { w: .Fill, h: .Fixed(HINT_H), align: .Center, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>

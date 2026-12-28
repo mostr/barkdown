@@ -12,6 +12,8 @@ priv enum Streak {
     Word
     /// Single Backspaces or Deletes.
     Delete
+    /// Letters of the language of a code block.
+    Language
 }
 
 priv struct Snapshot {

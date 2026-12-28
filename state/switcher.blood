@@ -35,6 +35,7 @@ priv const TAIL: u64 = 160
 
 /// Opens the search box with every open file in it, the one being shown chosen.
 pub fn App.open_switcher(mut app: App) {
+    app.files[app.active].close_language()
     app.search_files("")
     if app.switcher is .Some(s) { app.switcher = .Some(Switcher { at: app.active, ..s.clone() }) }
 }

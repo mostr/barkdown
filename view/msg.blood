@@ -11,6 +11,7 @@ pub enum Msg {
     Edit(EditMsg)
     Read(ReadMsg)
     Find(FindMsg)
+    Language(LanguageMsg)
     /// Moves the page, not the caret.
     Travel(barkdown.state.Travel)
     ToggleTask { block: u64, task: u64 }
@@ -77,6 +78,16 @@ pub enum ReadMsg {
     Block { at: u64 }
     All
     Nothing
+}
+
+/// The language field over a code block. Keys reach it as `Edit`.
+@derive(Copy, Eq, Show)
+pub enum LanguageMsg {
+    /// Click on the strip of a block: the list opens.
+    Open { block: u64 }
+    /// Click on a language in it.
+    Pick { at: u64 }
+    Close
 }
 
 /// The open find box.

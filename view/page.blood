@@ -43,7 +43,7 @@ pub fn focus_target(app: barkdown.state.App) -> ui.Id {
 /// tall blocks are.
 pub fn page_setting(app: barkdown.state.App, window_w: f32) -> barkdown.state.Setting {
     let look = app.look()
-    barkdown.state.Setting { width: column_width(look, window_w - sidebar_width(app, window_w)), char_w: char_width(look), scale: look.scale, plex: look.plex }
+    barkdown.state.Setting { width: column_width(look, window_w - sidebar_width(app, window_w)), char_w: char_width(look), scale: look.scale, plex: look.plex, reading: app.is_reading() }
 }
 
 /// Room `k` left for blocks that are not drawn.
@@ -126,7 +126,7 @@ priv fn bind_keys(app: barkdown.state.App, mut v: ui.View<Msg>) {
         v.key(.Up, cmd, Msg.Travel(barkdown.state.Travel { by: .All, down: false }))
         v.key(.Down, cmd, Msg.Travel(barkdown.state.Travel { by: .All, down: true }))
     }
-    v.key(.Escape, ui.Mods {}, if app.leaving is .Some(_) { Msg.StayOpen } else if app.file().find is .Some(_) { Msg.Find(.Close) } else if app.is_reading() { Msg.Read(.Nothing) } else { Msg.Edit(.Blur) })
+    v.key(.Escape, ui.Mods {}, if app.leaving is .Some(_) { Msg.StayOpen } else if app.file().language_field() is .Some(_) { Msg.Language(.Close) } else if app.file().find is .Some(_) { Msg.Find(.Close) } else if app.is_reading() { Msg.Read(.Nothing) } else { Msg.Edit(.Blur) })
     if app.file().find is .Some(_) {
         v.key(.Char { ch: 'g' }, cmd, Msg.Find(.Step { forward: true }))
         v.key(.Char { ch: 'g' }, cmd_shift, Msg.Find(.Step { forward: false }))
@@ -226,15 +226,17 @@ priv fn draw_edited(app: barkdown.state.App, e: barkdown.document.Editor, width:
     let area = ui.Box { w: .Fill, pad: bottom_pad(h) }
     // HTML, and code that is only indented, whose area is not a code editor.
     let plain = e.is_code() || !e.is_gap() && e.block == last && last < app.file().doc.blocks.len() && (app.file().doc.blocks[last].node.is_code() || app.file().doc.blocks[last].node is .Raw { .. })
-    let layout = lay_out(e, look, width, plain, mut v)
+    let language = app.file().doc.language(e.block)
+    let field = app.file().language_field()
+    let layout = lay_out(e, language, look, width, plain, mut v)
     layout.goal_x = app.file().goal_x ?? layout.caret_x
     if layout.caret_row + 1 == layout.rows.len() { layout.below = offset_beside(app.file().doc, true, layout.goal_x, look, width, mut v) }
     if layout.caret_row == 0 { layout.above = offset_beside(app.file().doc, false, layout.goal_x, look, width, mut v) }
     if e.is_gap() {
-        v.col("gap", area) { mut v => h += paint_editor(e, layout, look, width, mut v) }
+        v.col("gap", area) { mut v => h += paint_editor(e, layout, language, .None, look, width, mut v) }
     } else {
         v.col_ix(e.block, area) { mut v =>
-            h += paint_editor(e, layout, look, width, mut v)
+            h += paint_editor(e, layout, language, field, look, width, mut v)
             if last == e.block && last < app.file().doc.blocks.len() { h += draw_own_pictures(app, last, width, mut v) }
         }
     }

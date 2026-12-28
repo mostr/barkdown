@@ -35,7 +35,15 @@ pub fn perform(mut app: barkdown.state.App, job: barkdown.state.Job) needs { std
 /// Pastes into `file`, wherever the user has gone since asking for it.
 pub fn paste(mut app: barkdown.state.App, file: u64, text: str) {
     let .Some(ix) = app.find_file(file) else { return }
-    let _ = app.files[ix].doc.paste(text)
+    // In a new block, what cannot be a language is the code, pasted right after
+    // the backticks. An open list takes anything: its block has code already.
+    let is_name = barkdown.document.language_text(text) == text.trim()
+    if app.files[ix].language_field() is .Some(l) && (is_name || !l.is_new) {
+        app.files[ix].type_language(text)
+    } else {
+        app.files[ix].close_language()
+        let _ = app.files[ix].doc.paste(text)
+    }
     app.files[ix].scroll.to_caret = true
     app.files[ix].scroll.wait_for_focus()
 }
