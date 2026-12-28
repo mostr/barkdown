@@ -18,3 +18,7 @@ test "looking for links is safe in any script" {
     }
     assert barkdown.source.link_at("see http://x.com/ż ok", 8) == .Some("http://x.com/ż")
 }
+test "definitions of references are found at the start of any line" {
+    for text in ["[a]: b.png", "  [a]: b", "> [a]: b", "- [a]: b", "1. [a]: b", "word\n[a]: b"] { assert barkdown.source.has_definition(text) }
+    for text in ["", "[a](b)", "see [a]: b", "[a] b", "- one\n- two\n"] { assert !barkdown.source.has_definition(text) }
+}

@@ -139,7 +139,7 @@ test "zooming and resizing go on from the block that was at the top" {
     let d = open(mixed(100))
     for _ in 0..4 { wheel(mut d, 3000.0) }
     let page = rect(d, barkdown.view.scroll_id())
-    let top = drawn_blocks(d).find({ i => rect(d, barkdown.view.block_id(i)).y + rect(d, barkdown.view.block_id(i)).h > page.y }) ?? 0
+    let top = topmost(d)
     for _ in 0..3 { hit(mut d, .Char { ch: '=' }, CMD) }
     let r = rect(d, barkdown.view.block_id(top))
     assert top > 100 && is_filled(d) && r.y <= page.y + 1.0 && r.y + r.h >= page.y - 1.0
@@ -449,31 +449,21 @@ test "changes above and below at once leave the text between them where it is" {
     for _ in 0..4 { wheel(mut d, 400.0) }
     let (ix, y) = middle(d)
     let text = d.app.file().doc.text.replace("line 0", "line A").replace("line 59", "line B")
-    d.app.files[0].doc.select_all()
-    let _ = d.app.files[0].doc.type_text(text)
-    d.app.files[0].doc.leave()
-    settle(mut d)
+    become(mut d, text)
     assert d.app.file().doc.text.contains("line A") && (y_of(d, ix) - y).abs() < 1.0
 }
 test "text of the same length but of another kind takes the room it needs" {
     let d = open("x title\n\n".repeat(100))
     for _ in 0..20 { wheel(mut d, 330.0) }
-    d.app.files[0].doc.select_all()
-    let _ = d.app.files[0].doc.type_text("# title\n\n".repeat(100))
-    d.app.files[0].doc.leave()
-    settle(mut d)
+    become(mut d, "# title\n\n".repeat(100))
     assert (column_height(d) - column_height(whole(d))).abs() < 1.0
 }
 test "changing every block keeps the first visible one in its place" {
     let d = open("x title\n\n".repeat(100))
     wheel(mut d, 1500.0)
-    let page = rect(d, barkdown.view.scroll_id())
-    let ix = drawn_blocks(d).find({ i => y_of(d, i) + rect(d, barkdown.view.block_id(i)).h > page.y }) ?? 0
+    let ix = topmost(d)
     let y = y_of(d, ix)
-    d.app.files[0].doc.select_all()
-    let _ = d.app.files[0].doc.type_text("# title\n\n".repeat(100))
-    d.app.files[0].doc.leave()
-    settle(mut d)
+    become(mut d, "# title\n\n".repeat(100))
     assert ix > 10 && (y_of(d, ix) - y).abs() < 1.0
 }
 test "text put in far above does not move what is visible" {
@@ -669,10 +659,7 @@ test "of blocks with the same text, the one that was visible stays" {
     wheel(mut d, 3000.0)
     let (ix, y) = middle(d)
     let text = d.app.file().doc.text.clone()
-    d.app.files[0].doc.select_all()
-    let _ = d.app.files[0].doc.type_text("new\n\n${text}\n\nend")
-    d.app.files[0].doc.leave()
-    settle(mut d)
+    become(mut d, "new\n\n${text}\n\nend")
     assert (y_of(d, ix + 1) - y).abs() < 1.0
 }
 test "End goes all the way though the last block is far taller than expected" {
@@ -712,10 +699,7 @@ test "the space under a block follows what comes after it" {
     let d = open("${"aa\n\nx title\n\n".repeat(75)}${lines(20)}")
     for _ in 0..30 { wheel(mut d, 330.0) }
     let text = d.app.file().doc.text.replace("x title", "# title")
-    d.app.files[0].doc.select_all()
-    let _ = d.app.files[0].doc.type_text(text)
-    d.app.files[0].doc.leave()
-    settle(mut d)
+    become(mut d, text)
     assert (column_height(d) - column_height(whole(d))).abs() < 1.0
 }
 test "opening the sidebar keeps the place inside a tall block" {
@@ -762,14 +746,10 @@ test "a caret near the end stays when the last block gets taller" {
 test "when the first visible block changes too, the next one stays" {
     let d = open(lines(100))
     wheel(mut d, 2020.0)
-    let page = rect(d, barkdown.view.scroll_id())
-    let ix = drawn_blocks(d).find({ i => y_of(d, i) + rect(d, barkdown.view.block_id(i)).h > page.y }) ?? 0
+    let ix = topmost(d)
     let y = y_of(d, ix + 1)
     let text = d.app.file().doc.text.replace("line ${ix}\n", "# changed\n")
-    d.app.files[0].doc.select_all()
-    let _ = d.app.files[0].doc.type_text("new\n\n${text}\n\nend")
-    d.app.files[0].doc.leave()
-    settle(mut d)
+    become(mut d, "new\n\n${text}\n\nend")
     assert ix > 30 && (y_of(d, ix + 2) - y).abs() < 1.0
 }
 test "a picture that loads above a long selection does not move it" {
@@ -920,7 +900,7 @@ test "blocks that refer to something else now are measured anew" {
     let rest = "${lines(50)}${"![pic][ref]\n\n".repeat(12)}${lines(60)}"
     let (one, other) = ("[ref]: p.png\n\n${rest}", "[ref]: q.png\n\n${rest}")
     // The definition changes, goes or comes.
-    for (before, after) in [(one.clone(), other), (one.clone(), rest.clone()), (rest, one)] {
+    for (before, after) in [("  ${one}", "  ${other}"), (one.clone(), other), (one.clone(), rest.clone()), (rest, one)] {
         let d = open_in(in_folder(before), 800.0, 600.0)
         d.app.files[0].pictures.push(picture(800))
         settle(mut d)
@@ -965,15 +945,6 @@ test "scrolling on right after going to the end is not undone" {
     barkdown.app.turn_page(mut d.w, mut d.app)
     assert scrolled(d) == 2000.0 && d.app.file().page.to_end is .None
 }
-test "the end is held until all text has its width" {
-    let d = reading(lines(100))
-    hit(mut d, .End, PLAIN)
-    d.app.files[0].page.to_end = .Some(scrolled(d))
-    barkdown.app.learn_page(mut d.w, mut d.app, [], false)
-    assert d.app.file().page.to_end == .Some(scrolled(d))
-    barkdown.app.learn_page(mut d.w, mut d.app, [], true)
-    assert d.app.file().page.to_end is .None
-}
 test "the block with the caret stays when one is added above it" {
     let d = open(lines(100))
     wheel(mut d, 2820.0)
@@ -983,4 +954,208 @@ test "the block with the caret stays when one is added above it" {
     let y = y_of(d, ix)
     become(mut d, "new\n\n${lines(100)}")
     assert ix > 40 && (y_of(d, ix + 1) - y).abs() < 1.0
+}
+/// Turns of the window loop, as the app takes them.
+fn take_turns(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.state.App, mut t: barkdown.app.Turn) needs { ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+    for _ in 0..10 {
+        let _ = barkdown.app.pump(mut r, mut app, mut t)
+        barkdown.app.finish_turn(mut r, mut app, mut t)
+    }
+}
+const KEY_DOWN: i32 = 63233
+const KEY_END: i32 = 63275
+fn press_key(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.state.App, mut t: barkdown.app.Turn, key: i32, mods: u32) needs { ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
+    let _ = r.with_window(ui.app.MAIN) { mut sh => { let _ = sh.post_event(ui.engine.EV_KEY, mods, key, 0) } }
+    take_turns(mut r, mut app, mut t)
+}
+/// Whether block `ix` is inside the page in the window.
+fn is_in_window(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, ix: u64) -> bool {
+    let (block, page) = (seen_at(mut r, barkdown.view.block_id(ix)).0, seen_at(mut r, barkdown.view.scroll_id()).0)
+    block.h > 0.0 && block.y >= page.y && block.y + block.h <= page.y + page.h
+}
+test "in the window the page goes to a caret that was far from being drawn" {
+    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let app = showing("${lines(400)}needle")
+        let r = windowed(mut app)
+        defer r.close()
+        let t = barkdown.app.Turn {}
+        take_turns(mut r, mut app, mut t)
+        app.files[0].doc.enter(1, 0)
+        app.files[0].scroll.wait_for_focus()
+        r.invalidate(ui.app.MAIN)
+        take_turns(mut r, mut app, mut t)
+        // Enter, away to the end, and undo.
+        press_key(mut r, mut app, mut t, 13, 0)
+        press_key(mut r, mut app, mut t, KEY_DOWN, 1)
+        assert is_in_window(mut r, block_count_of(app) - 1)
+        press_key(mut r, mut app, mut t, 122, 1)
+        assert app.file().doc.focus() == .Some(1) && is_in_window(mut r, 1)
+        // One letter that is found only there.
+        press_key(mut r, mut app, mut t, 102, 1)
+        press_key(mut r, mut app, mut t, 100, 0)
+        assert app.file().doc.focus() == .Some(400) && is_in_window(mut r, 400)
+    }
+}
+fn block_count_of(app: barkdown.state.App) -> u64 { app.file().doc.blocks.len() }
+test "a caret whose block never shows is not waited for" {
+    let d = open(lines(400))
+    d.app.files[0].doc.enter(300, 0)
+    d.app.files[0].scroll.to_caret = true
+    for _ in 0..4 {
+        barkdown.app.after_input(mut d.w, mut d.app)
+        assert d.app.is_scroll_pending()
+    }
+    barkdown.app.after_input(mut d.w, mut d.app)
+    assert !d.app.is_scroll_pending()
+}
+test "in the window End goes all the way past what was guessed wrong" {
+    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let app = in_folder("${lines(60)}${"![a](p.png)\n\n".repeat(3)}![${"alt text ".repeat(500)}](q.png)")
+        app.files[0].reading = true
+        app.files[0].pictures = [picture(900), barkdown.pictures.Picture { path: "/d/q.png", id: ui.ImageId { raw: 1 }, w: 300, h: 40 }]
+        let r = windowed(mut app)
+        defer r.close()
+        let t = barkdown.app.Turn {}
+        take_turns(mut r, mut app, mut t)
+        press_key(mut r, mut app, mut t, KEY_END, 0)
+        assert is_in_window(mut r, 63)
+    }
+}
+test "in the window End is over once it is reached" {
+    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        // More different words than the library keeps the widths of.
+        let body = std.text.join([std.text.join(["w${k * 2000 + i}" for i in 0..1500u64], " ") for k in 0..8u64], "\n\n")
+        let app = showing(body)
+        app.files[0].reading = true
+        let r = windowed(mut app)
+        defer r.close()
+        let t = barkdown.app.Turn {}
+        take_turns(mut r, mut app, mut t)
+        press_key(mut r, mut app, mut t, KEY_END, 0)
+        take_turns(mut r, mut app, mut t)
+        assert app.file().page.to_end is .None && app.file().page.unsettled is .None
+        let before = seen_at(mut r, barkdown.view.scroll_id()).1
+        app.files[0].doc.select_all()
+        let _ = app.files[0].doc.type_text("${body}\n\n${lines(100)}")
+        app.files[0].doc.leave()
+        r.invalidate(ui.app.MAIN)
+        take_turns(mut r, mut app, mut t)
+        assert before > 10000.0 && (seen_at(mut r, barkdown.view.scroll_id()).1 - before).abs() < 1.0
+    }
+}
+test "in the window what is above a page that is scrolled up is drawn in time" {
+    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let app = showing(lines(200))
+        app.files[0].reading = true
+        let r = windowed(mut app)
+        defer r.close()
+        let t = barkdown.app.Turn {}
+        take_turns(mut r, mut app, mut t)
+        press_key(mut r, mut app, mut t, KEY_END, 0)
+        post(mut r, mut app, ui.engine.EV_MOVE, 400 * 16, 300 * 16)
+        for k in 0..24 {
+            post(mut r, mut app, ui.engine.EV_SCROLL, 0, 100 * 16)
+            barkdown.app.finish_turn(mut r, mut app, mut t)
+            let _ = barkdown.app.pump(mut r, mut app, mut t)
+            let seen = [i for i in 0..200u64 if is_in_window(mut r, i)]
+            // The empty space under the text goes first.
+            assert seen.len() > std.num.min(k, 6)
+        }
+    }
+}
+test "while reading a jump ends at its target, whatever is on the way" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let d = open_in(in_folder("[go](#far)\n\n${lines(79)}![pic](p.png)\n\n# Far\n\n${lines(40)}"), 800.0, 600.0)
+        d.app.files[0].reading = true
+        d.app.files[0].pictures.push(picture(400))
+        settle(mut d)
+        follow(mut d.app, "#far")
+        settle(mut d)
+        assert is_visible(d, 81)
+        // It stays there when that changes later.
+        let y = y_of(d, 81)
+        d.app.files[0].pictures = [picture(300)]
+        settle(mut d)
+        assert (y_of(d, 81) - y).abs() < 1.0
+        // Scrolled a little, or with the caret elsewhere, it holds nothing.
+        for is_scrolled in [true, false] {
+            if is_scrolled { wheel(mut d, -20.0) } else {
+                d.app.files[0].scroll.to_caret = true
+                settle(mut d)
+                d.app.files[0].doc.enter(82, 0)
+            }
+            let (ix, h) = (topmost(d), if is_scrolled { 330u32 } else { 360 })
+            let y = y_of(d, ix)
+            assert ix < 80 && is_visible(d, 81)
+            d.app.files[0].pictures = [picture(h)]
+            settle(mut d)
+            assert (y_of(d, ix) - y).abs() < 1.0
+        }
+    }
+}
+test "a far heading is drawn and shown while reading" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let d = reading("[go](#far)\n\n${lines(80)}# Far")
+        follow(mut d.app, "#far")
+        settle(mut d)
+        assert is_visible(d, 81)
+    }
+}
+test "an open find box without a match holds nothing" {
+    for query in ["", "zzz"] {
+        let d = open_in(in_folder("${lines(20)}![pic](p.png)\n\n${lines(40)}"), 800.0, 600.0)
+        d.app.files[0].reading = true
+        settle(mut d)
+        hit(mut d, .Char { ch: 'f' }, CMD)
+        if query != "" { say(mut d, query) }
+        wheel(mut d, 900.0)
+        d.app.files[0].doc.enter(24, 0)
+        let y = y_of(d, 18)
+        d.app.files[0].pictures.push(picture(300))
+        settle(mut d)
+        assert is_visible(d, 18) && (y_of(d, 18) - y).abs() < 1.0
+    }
+}
+test "a caret below the window holds nothing though its block is in sight" {
+    let d = open_in(in_folder("${lines(20)}![pic](p.png)\n\n```\n${"word\n".repeat(80)}```\n\n${lines(20)}"), 800.0, 600.0)
+    wheel(mut d, 2100.0)
+    let page = rect(d, barkdown.view.scroll_id())
+    send(mut d, ui.Input.Down { x: 115.0, y: 300.0 })
+    send(mut d, ui.Input.Up { x: 115.0, y: 300.0 })
+    assert d.app.file().doc.focus() == .Some(21)
+    wheel(mut d, -1200.0)
+    let y = y_of(d, 18)
+    assert y > page.y && y_of(d, 21) < page.y + page.h
+    d.app.files[0].pictures.push(picture(700))
+    settle(mut d)
+    assert (y_of(d, 18) - y).abs() < 1.0
+}
+test "a page does not follow a copy of its text to elsewhere" {
+    let d = open(lines(100).replace("line 99", "line 50"))
+    wheel(mut d, 2864.0)
+    let text = d.app.file().doc.text.replace("line 0\n", "line 50\n")
+    become(mut d, "${text[..text.len() - "line 50\n\n".len()]}last")
+    assert block_count(d) == 100 && scrolled(d) == 2864.0
+}
+test "code out of sight is copied with the indent of its first line" {
+    let code = "    first()\n    second()"
+    let d = reading("${lines(90)}```\n${code}\n```")
+    hit(mut d, .Char { ch: 'a' }, CMD)
+    assert copied(mut d).ends_with("\n${code}")
+}
+test "a click under an editor far taller than its block lands where it was aimed" {
+    let link = "[docs](https://x.y/${"long".repeat(100)}) "
+    let d = open("${lines(5)}${link.repeat(60)}\n\n${lines(80)}")
+    click_block(mut d, 5)
+    wheel(mut d, rect(d, barkdown.view.block_id(5)).h)
+    let y = y_of(d, 6)
+    click_block(mut d, 6)
+    assert y > 100.0 && d.app.file().doc.focus() == .Some(6) && (y_of(d, 6) - y).abs() < 1.0
+}
+test "a page does not follow a new copy of its text either" {
+    let d = open(lines(100))
+    wheel(mut d, 2820.0)
+    let (ix, y) = (topmost(d), y_of(d, topmost(d) + 1))
+    become(mut d, "line ${ix}\n\n${lines(100)}end")
+    assert ix > 40 && (y_of(d, ix + 2) - y).abs() < 1.0
 }
