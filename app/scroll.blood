@@ -18,14 +18,20 @@ pub fn draw_page(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.App
     learn_page(mut w, mut app, drawn, !w.draft.measure_miss)
 }
 
-/// How tall the visible part of the page is, in a window `window_h` tall.
-priv fn view_height(w: ui.Scene<barkdown.view.Msg>, window_h: f32) -> f32 {
-    if w.rect_of(barkdown.view.scroll_id()) is .Some(area) { std.num.min(area.h, window_h) } else { window_h }
+/// How tall the visible part of the page is, in a window `window_h` tall. While
+/// it draws, the scene may not know: then the bars are as they were.
+priv fn view_height(w: ui.Scene<barkdown.view.Msg>, app: barkdown.state.App, window_h: f32) -> f32 {
+    if w.rect_of(barkdown.view.scroll_id()) is .Some(area) { std.num.min(area.h, window_h) } else { window_h - app.bars }
+}
+
+/// Remembers how tall the bars around the page on screen are.
+pub fn note_bars(w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.App) {
+    if w.rect_of(barkdown.view.scroll_id()) is .Some(area) { app.bars = std.num.max(w.vp().h - area.h, 0.0) }
 }
 
 /// The visible part of the page, in a window `size` big.
 priv fn visible(w: ui.Scene<barkdown.view.Msg>, app: barkdown.state.App, size: ui.Size) -> barkdown.state.Visible {
-    let height = view_height(w, size.h)
+    let height = view_height(w, app, size.h)
     barkdown.state.Visible { top: barkdown.view.page_top(app.file()), offset: w.scroll_of(barkdown.view.scroll_id()), height, beyond: barkdown.view.page_tail(size.h) - height }
 }
 
@@ -47,10 +53,10 @@ pub fn learn_page(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.Ap
 }
 
 /// Whether the page on screen is scrolled close to where no blocks are drawn.
-pub fn has_run_out(w: ui.Scene<barkdown.view.Msg>) -> bool {
+pub fn has_run_out(w: ui.Scene<barkdown.view.Msg>, app: barkdown.state.App) -> bool {
     let .Some(column) = w.rect_of(barkdown.view.column_id()) else { return false }
     let offset = w.scroll_of(barkdown.view.scroll_id())
-    let view_h = view_height(w, w.vp().h)
+    let view_h = view_height(w, app, w.vp().h)
     for k in 0..barkdown.view.MAX_GAPS {
         let .Some(gap) = w.rect_of(barkdown.view.gap_id(k)) else { break }
         let y = gap.y - column.y - offset
@@ -115,7 +121,11 @@ pub fn after_input(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.A
             .All => column.h + view.h
         }
         scroll_by(mut w, mut app, view, if way.down { step } else { -step })
-        if way.by is .All { scroll_to(mut w, page, w.scroll_of(page)) }
+        if way.by is .All {
+            scroll_to(mut w, page, w.scroll_of(page))
+            // The end may turn out to be elsewhere once it is drawn.
+            if way.down { app.files[app.active].page.to_end = .Some(w.scroll_of(page)) }
+        }
     }
 }
 

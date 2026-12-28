@@ -16,6 +16,8 @@ pub struct App {
     pub has_literata: bool = false
     /// Work that needs the window or the disk; the loop does it after a turn.
     pub work: Vec<Job> = []
+    /// How much of the window's height is not the page: the title, bars and tabs.
+    pub bars: f32 = 0.0
     /// The last thing worth telling, in the footer.
     pub status: str = ""
     /// The link under the pointer, named in the footer.

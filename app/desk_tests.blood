@@ -25,7 +25,7 @@ fn redraw(mut d: Desk) {
     for _ in 0..8 {
         let before = scrolled(d)
         draw_once(mut d)
-        if scrolled(d) == before && !barkdown.app.has_run_out(d.w) { return }
+        if scrolled(d) == before && !barkdown.app.has_run_out(d.w, d.app) { return }
     }
 }
 
