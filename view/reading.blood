@@ -48,7 +48,7 @@ priv fn reading_reply(app: barkdown.state.App, pages: Vec<PageBlock>, margin: f3
         // Text gets a word on why nothing happens.
         .Text { text } => .Send(Msg.Edit(.Typed { text: text.clone() }))
         .Key { key, .. } => match ui.edit_key(key, ev.mods) {
-            .Copy if has_selection(doc) => .Send(Msg.Queue(.WriteClipboard(selected_text(doc, pages))))
+            .Copy if has_selection(doc) => .Send(Msg.Queue(.WriteClipboard(selected_text(app))))
             .SelectAll => .Send(Msg.Read(.All))
             _ => .Pass
         }
@@ -70,12 +70,21 @@ priv fn selected_in(doc: barkdown.document.Document, ix: u64) -> Option<(u64, u6
     if lo == hi || lo >= doc.blocks[ix].end || hi <= doc.blocks[ix].start { .None } else { .Some((lo, hi)) }
 }
 
-/// What is selected, as it is drawn; blocks are a blank line apart.
-priv fn selected_text(doc: barkdown.document.Document, pages: Vec<PageBlock>) -> str {
+/// So wide that no text wraps.
+priv const ENDLESS: f32 = 1000000.0
+
+/// What is selected, as it is drawn; blocks are a blank line apart. It may reach
+/// past what is drawn, so its blocks are laid out aside, where no line wraps.
+priv fn selected_text(app: barkdown.state.App) -> str {
+    let doc = app.file().doc
     let parts: Vec<str> = []
-    for page in pages {
-        let .Some((lo, hi)) = selected_in(doc, page.ix) else { continue }
-        let text = barkdown.layout.drawn_text(page.rows, lo, hi)
+    let aside = ui.View.new<Msg>(256, ENDLESS, ENDLESS)
+    for ix in 0..doc.blocks.len() {
+        let .Some((lo, hi)) = selected_in(doc, ix) else { continue }
+        aside.begin()
+        let ink = Pen { app, block: ix }
+        aside.col("aside", ui.Box { w: .Fill }) { mut v => { let _ = ink.render(doc.blocks[ix].node, Spot { width: ENDLESS }, mut v) } }
+        let text = barkdown.layout.drawn_text(ink.rows, lo, hi)
         if !text.is_empty() { parts.push(text) }
     }
     std.text.join(parts, "\n\n")

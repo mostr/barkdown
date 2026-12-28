@@ -78,3 +78,16 @@ priv fn trim_address(text: str, a: u64, b: u64) -> u64 {
 }
 
 priv fn ends_address(b: u8) -> bool { is_blank(b) || is_one_of(b, "<>()[]\"|") }
+
+/// Whether a line of `text` tells where references lead, as `[name]: target`; in
+/// a quote or a list too.
+pub fn has_definition(text: str) -> bool {
+    let at: u64 = 0
+    while at < text.len() {
+        let end = line_end(text, at)
+        while at < end && is_one_of(text.byte(at), " \t>*+-.)0123456789") { at += 1 }
+        if at < end && text.byte(at) == '[' && text[at..end].contains("]:") { return true }
+        at = end + 1
+    }
+    false
+}

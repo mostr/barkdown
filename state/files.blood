@@ -17,6 +17,8 @@ pub struct OpenFile {
     pub offset: f32 = 0.0
     /// How much of that is room for the find box above the text.
     pub inset: f32 = 0.0
+    /// Which blocks are drawn, and how tall the others are.
+    pub page: Page = Page {}
     pub pictures: Vec<barkdown.pictures.Picture> = []
     /// Reading mode: every block is rendered and nothing edits.
     pub reading: bool = false

@@ -99,8 +99,7 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.
             .Draw { slot } => {
                 if move r.take_slot(slot) is .Some(lease) {
                     defer r.restore_slot(slot, move lease)
-                    turn_page(mut lease.session.scene, mut app)
-                    barkdown.view.draw(app, mut lease.session.scene.draft)
+                    draw_page(mut lease.session.scene, mut app)
                 }
                 t.laid_out = true
                 step = r.after_draw()
@@ -129,13 +128,16 @@ fn finish_turn(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: ba
     if t.focused && !focused { app.save_left() }
     t.focused = focused
     let is_waiting = app.is_scroll_pending()
+    let run_out = false
     if r.find_slot(ui.app.MAIN) is .Some(slot) && move r.take_slot(slot) is .Some(lease) {
         defer r.restore_slot(slot, move lease)
         // The sidebar's edge shows that it can be dragged.
         let _ = lease.sh.set_cursor(if lease.session.scene.hovered() == barkdown.view.grip_id() { .ResizeEW } else { .Default })
         if is_waiting && t.laid_out { after_input(mut lease.session.scene, mut app) }
+        note_shown(lease.session.scene, mut app)
+        run_out = has_run_out(lease.session.scene, app)
     }
-    if is_waiting { redraw(mut r) }
+    if is_waiting || run_out { redraw(mut r) }
     let now = ui.WindowHost.now_ns()
     let look = now - t.looked_at > LOOK_EVERY_NS
     if look { t.looked_at = now }

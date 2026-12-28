@@ -3,7 +3,6 @@
 namespace barkdown.view
 
 priv const CODE_PAD_X: f32 = 16.0
-priv const CODE_PAD_Y: f32 = 13.0
 priv const CODE_CORNER: f32 = 6.0
 /// The bar beside a quote.
 priv const QUOTE_BAR: f32 = 3.0
@@ -222,8 +221,8 @@ fn Pen.render_code(mut p: Pen, text: str, lines: Vec<u64>, note: str, at: Spot, 
     let width = at.width - 2.0 * CODE_PAD_X
     let body = if text.ends_with("\n") { text[0..text.len() - 1] } else { text }
     let rows = barkdown.layout.source_rows(body, width, look.scale, tight(look), true) { t, style, size => v.measure_text(t, font_for(style, look, size)) }
-    let shell = v.style(ui.Style { bg: .Some(code_bg(look.light)), radius: CODE_CORNER, pad: ui.Insets.xy(CODE_PAD_X, CODE_PAD_Y), clip_children: true })
-    let inner = Spot { x: at.x + CODE_PAD_X, y: at.y + CODE_PAD_Y, width, ..at }
+    let shell = v.style(ui.Style { bg: .Some(code_bg(look.light)), radius: CODE_CORNER, pad: ui.Insets.xy(CODE_PAD_X, barkdown.layout.CODE_PAD_Y), clip_children: true })
+    let inner = Spot { x: at.x + CODE_PAD_X, y: at.y + barkdown.layout.CODE_PAD_Y, width, ..at }
     let h: f32 = 0.0
     v.col("code", ui.Box { w: .Fixed(at.width), style: shell }) { mut v =>
         h = p.render_rows(rows, lines, paper(look.light), inner, mut v)
@@ -233,7 +232,7 @@ fn Pen.render_code(mut p: Pen, text: str, lines: Vec<u64>, note: str, at: Spot, 
             h += note_h
         }
     }
-    h + 2.0 * CODE_PAD_Y
+    h + 2.0 * barkdown.layout.CODE_PAD_Y
 }
 
 /// HTML, which is not carried out: its source, as the editor lays it out too,

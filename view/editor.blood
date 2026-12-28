@@ -34,7 +34,7 @@ priv fn offset_beside(doc: barkdown.document.Document, down: bool, x: f32, look:
 priv fn lay_out(e: barkdown.document.Editor, look: barkdown.state.Look, width: f32, plain: bool, mut v: ui.View<Msg>) -> EditorLayout {
     // Code sits inset in the same box the rendered block draws, so entering
     // and leaving it does not move its text.
-    let inset = if e.is_code() { ui.Size { w: CODE_PAD_X, h: CODE_PAD_Y } } else { ui.Size { w: 0.0, h: 0.0 } }
+    let inset = if e.is_code() { ui.Size { w: CODE_PAD_X, h: barkdown.layout.CODE_PAD_Y } } else { ui.Size { w: 0.0, h: 0.0 } }
     let rows = barkdown.layout.source_rows(e.text, width - 2.0 * inset.w, look.scale, tight(look), plain) { t, style, size =>
         v.measure_text(t, font_for(style, look, size))
     }
@@ -67,9 +67,10 @@ priv fn x_of(r: barkdown.layout.SourceRow, at: u64, look: barkdown.state.Look, m
     x
 }
 
-priv fn paint_editor(e: barkdown.document.Editor, layout: EditorLayout, look: barkdown.state.Look, width: f32, mut v: ui.View<Msg>) {
+/// Answers how tall it is.
+priv fn paint_editor(e: barkdown.document.Editor, layout: EditorLayout, look: barkdown.state.Look, width: f32, mut v: ui.View<Msg>) -> f32 {
     let last = layout.rows[layout.rows.len() - 1]
-    let height = last.y + last.h + if e.is_code() { CODE_PAD_Y } else { 0.0 }
+    let height = last.y + last.h + if e.is_code() { barkdown.layout.CODE_PAD_Y } else { 0.0 }
     if e.is_code() { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, width, height), fill: code_bg(look.light), radius: CODE_CORNER }) }
     paint_selection(e, layout.rows, look, mut v)
     for r in layout.rows { paint_row(r, layout.plain, look, mut v) }
@@ -84,6 +85,7 @@ priv fn paint_editor(e: barkdown.document.Editor, layout: EditorLayout, look: ba
         place_emoji(layout.rows, mut v)
         place_bars(layout.rows, look.light, mut v)
     }
+    height
 }
 
 priv fn paint_selection(e: barkdown.document.Editor, rows: Vec<barkdown.layout.SourceRow>, look: barkdown.state.Look, mut v: ui.View<Msg>) {

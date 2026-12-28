@@ -5,17 +5,84 @@ namespace barkdown.app
 /// Free space kept around what is scrolled into view on the page.
 priv const MARGIN: f32 = 32.0
 
+/// With less than this left to scroll before undrawn blocks, in heights of the
+/// visible part, it is time to draw again.
+priv const LEAST: f32 = 0.35
+
+/// How many turns scrolling to the caret waits for its block.
+priv const MAX_WAIT: u64 = 4
+
+/// Draws the window into the scene's draft.
+pub fn draw_page(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.App) {
+    // Only asks what an input would do and is thrown away: what is on screen stays.
+    if w.draft.is_probe { return barkdown.view.draw(app, mut w.draft) }
+    turn_page(mut w, mut app)
+    let drawn = barkdown.view.draw_noting(app, mut w.draft)
+    learn_page(mut w, mut app, drawn, !w.draft.measure_miss)
+}
+
+/// How tall the visible part of the page is, in a window `window_h` tall. While
+/// it draws, the scene may not know: then the bars are as they were.
+priv fn view_height(w: ui.Scene<barkdown.view.Msg>, app: barkdown.state.App, window_h: f32) -> f32 {
+    if w.rect_of(barkdown.view.scroll_id()) is .Some(area) { std.num.min(area.h, window_h) } else { window_h - app.bars }
+}
+
+/// Takes note of what is on screen now: how tall the bars around the page are,
+/// and that no other widths will come for its text.
+pub fn note_shown(w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.App) {
+    app.files[app.active].page.unsettled = .None
+    if w.rect_of(barkdown.view.scroll_id()) is .Some(area) { app.bars = std.num.max(w.vp().h - area.h, 0.0) }
+}
+
+/// The visible part of the page, in a window `size` big.
+priv fn visible(w: ui.Scene<barkdown.view.Msg>, app: barkdown.state.App, size: ui.Size) -> barkdown.state.Visible {
+    let height = view_height(w, app, size.h)
+    barkdown.state.Visible { top: barkdown.view.page_top(app.file()), offset: w.scroll_of(barkdown.view.scroll_id()), height, beyond: barkdown.view.page_tail(size.h) - height }
+}
+
+/// Picks the blocks to draw.
+priv fn plan_page(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.App) {
+    let size = w.draft.vp()
+    let at = visible(w, app, size)
+    let held: Option<u64> = if w.focused().is_none() { .None } else { app.file().page.drawn_one { ix => barkdown.view.block_id(ix) == w.focused() } }
+    let offset = app.files[app.active].plan_page(barkdown.view.page_setting(app, size.w), barkdown.view.edited_blocks(app.file()), held, at)
+    if offset != at.offset { scroll_to(mut w, barkdown.view.scroll_id(), offset) }
+}
+
+/// Takes over how tall the blocks came out that were drawn. What is visible stays
+/// where it is, though blocks above it are taller or shorter than was guessed.
+pub fn learn_page(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.App, drawn: Vec<barkdown.state.Drawn>, settled: bool) {
+    let at = visible(w, app, w.draft.vp())
+    let offset = app.files[app.active].page.learn(drawn, at, settled)
+    if offset != at.offset { scroll_to(mut w, barkdown.view.scroll_id(), offset) }
+}
+
+/// Whether the page on screen is scrolled close to where no blocks are drawn.
+pub fn has_run_out(w: ui.Scene<barkdown.view.Msg>, app: barkdown.state.App) -> bool {
+    let .Some(column) = w.rect_of(barkdown.view.column_id()) else { return false }
+    let offset = w.scroll_of(barkdown.view.scroll_id())
+    let view_h = view_height(w, app, w.vp().h)
+    for k in 0..barkdown.view.MAX_GAPS {
+        let .Some(gap) = w.rect_of(barkdown.view.gap_id(k)) else { break }
+        let y = gap.y - column.y - offset
+        if y < view_h * (1.0 + LEAST) && y + gap.h > -view_h * LEAST { return true }
+    }
+    false
+}
+
 /// Puts the page of the file being shown where it was left, and remembers where
 /// the page before it was. Comes before every draw, so a switch never shows one
 /// file at the other's place.
 pub fn turn_page(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.App) {
     let page = barkdown.view.scroll_id()
     let shown = app.file().id
-    if app.on_page == shown { return make_room(mut w, mut app) }
-    if app.find_file(app.on_page) is .Some(ix) { app.files[ix].offset = w.scroll_of(page) }
-    app.on_page = shown
-    scroll_to(mut w, page, app.file().offset)
+    if app.on_page != shown {
+        if app.find_file(app.on_page) is .Some(ix) { app.files[ix].offset = w.scroll_of(page) }
+        app.on_page = shown
+        scroll_to(mut w, page, app.file().offset)
+    }
     make_room(mut w, mut app)
+    plan_page(mut w, mut app)
 }
 
 /// The find box needs room above the text. The page scrolls by as much, so what
@@ -44,7 +111,11 @@ pub fn after_input(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.A
     // text got shorter (or changed) the offset itself goes back to the top.
     if column.y + column.h < view.y { scroll_to(mut w, page, 0.0) }
     retry_focus(mut w, mut app, view)
-    if asked.to_caret {
+    // Its block may be drawn only since the last input, and not be on screen yet.
+    if asked.to_caret && !is_caret_laid_out(w, app) && asked.waited < MAX_WAIT {
+        app.files[app.active].scroll.to_caret = true
+        app.files[app.active].scroll.waited = asked.waited + 1
+    } else if asked.to_caret {
         // The box lies over the top of the page.
         let clear = if w.rect_of(barkdown.view.find_box()) is .Some(box) { box.y + box.h - view.y } else { 0.0 }
         show_caret(mut w, mut app, ui.Rect.new(view.x, view.y + clear, view.w, view.h - clear))
@@ -59,7 +130,11 @@ pub fn after_input(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.A
             .All => column.h + view.h
         }
         scroll_by(mut w, mut app, view, if way.down { step } else { -step })
-        if way.by is .All { scroll_to(mut w, page, w.scroll_of(page)) }
+        if way.by is .All {
+            scroll_to(mut w, page, w.scroll_of(page))
+            // The end may turn out to be elsewhere once it is drawn.
+            if way.down { app.files[app.active].page.to_end = .Some(w.scroll_of(page)) }
+        }
     }
 }
 
@@ -109,11 +184,20 @@ priv fn block_in_sight(w: ui.Scene<barkdown.view.Msg>, view: ui.Rect, blocks: u6
     .None
 }
 
+/// The node that shows the caret, or while reading the block it is in.
+priv fn caret_block(app: barkdown.state.App) -> ui.Id {
+    let .Some(e) = app.file().doc.editor else { return ui.Id.none() }
+    if app.is_reading() { barkdown.view.block_id(e.block) } else { barkdown.view.editor_id(e) }
+}
+
+priv fn is_caret_laid_out(w: ui.Scene<barkdown.view.Msg>, app: barkdown.state.App) -> bool {
+    app.file().doc.editor is .None || w.rect_of(caret_block(app)) is .Some(_)
+}
+
 /// Scrolls just enough to show the caret's line, and its whole block if that
 /// fits the window.
 priv fn show_caret(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.App, view: ui.Rect) {
-    let .Some(e) = app.file().doc.editor else { return }
-    let id = if app.is_reading() { barkdown.view.block_id(e.block) } else { barkdown.view.editor_id(e) }
+    let id = caret_block(app)
     let .Some(target) = w.rect_of(id) else { return }
     // While reading, what was found is marked instead.
     if w.rect_of(barkdown.view.mark_id(app.file().doc.focus() ?? 0, 0)) is .Some(mark) { target = mark }
@@ -124,6 +208,8 @@ priv fn show_caret(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.A
     scroll_by(mut w, mut app, view, dy)
     // Far away: be there at once instead of rushing past everything.
     if dy.abs() > view.h { scroll_to(mut w, barkdown.view.scroll_id(), w.scroll_of(barkdown.view.scroll_id())) }
+    // What is around it may turn out taller or shorter once it is drawn.
+    if app.file().doc.focus() is .Some(block) { app.files[app.active].page.to_caret = .Some((w.scroll_of(barkdown.view.scroll_id()), block)) }
 }
 
 /// Scrolls the sidebar to the file being shown.

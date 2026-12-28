@@ -1,0 +1,58 @@
+/// How tall a block will be, before it is laid out: the page is about as long as
+/// its scroll bar says from the start, though only what is in sight is drawn.
+namespace barkdown.layout
+
+/// What a list marker takes.
+priv const MARKER: f32 = 27.0
+
+/// About how tall `node` is in a column `width` wide. `char_w` is how wide a
+/// character of body text is.
+pub fn estimate(node: barkdown.blocks.Node, width: f32, scale: f32, char_w: f32) -> f32 {
+    let line = LINE_H * scale
+    let code_w = char_w * CODE_PT / BODY_PT
+    match node {
+        .Heading { level, runs } => {
+            let size = text_size(level, scale)
+            line_height(size, scale) * rows_for(length(runs), width, char_w * size / (BODY_PT * scale))
+        }
+        .Para { runs } => line * rows_for(length(runs), width, char_w)
+        .Quote { children } => std.num.max(stacked(children, .None, width - QUOTE_INDENT, scale, char_w), line)
+        .Code { text, lines } | .Diagram { text, lines } => CODE_LINE_H * scale * source_rows_for(text, lines.len(), width, code_w) + 2.0 * CODE_PAD_Y
+        .Raw { text, lines } => CODE_LINE_H * scale * source_rows_for(text, lines.len(), width, code_w)
+        .Rule => line
+        .List { items, tight, .. } => {
+            let gap = (if tight { ITEM_SPACE } else { SPACE }) * scale
+            let h = gap * (std.num.max(items.len(), 1) - 1).to_f32()
+            for item in items { h += std.num.max(stacked(item.children, .Some(gap), width - MARKER * scale, scale, char_w), line) }
+            h
+        }
+        .Table { rows, .. } => {
+            let h: f32 = 0.0
+            for row in rows {
+                let share = width / std.num.max(row.len(), 1).to_f32()
+                h += line * row.fold(1.0f32) { most, cell => std.num.max(most, rows_for(length(cell.runs), share, char_w)) } + 2.0 * CELL_PAD_Y
+            }
+            h
+        }
+    }
+}
+
+/// Blocks below each other, as they are drawn inside a quote or an item.
+priv fn stacked(nodes: Vec<barkdown.blocks.Node>, gap: Option<f32>, width: f32, scale: f32, char_w: f32) -> f32 {
+    let h: f32 = 0.0
+    for i in 0..nodes.len() {
+        h += estimate(nodes[i], width, scale, char_w)
+        if i + 1 < nodes.len() { h += gap ?? space_between(nodes[i], nodes[i + 1], scale) }
+    }
+    h
+}
+
+/// What is shown of `runs`; not where a link leads.
+priv fn length(runs: Vec<barkdown.blocks.Run>) -> u64 { runs.fold(0u64) { sum, run => sum + run.text.len() } }
+
+/// Rows of source: at least one for each of its lines.
+priv fn source_rows_for(text: str, lines: u64, width: f32, char_w: f32) -> f32 { std.num.max(rows_for(text.len(), width, char_w), lines.to_f32()) }
+
+priv fn rows_for(len: u64, width: f32, char_w: f32) -> f32 {
+    std.num.max((len.to_f32() * char_w / std.num.max(width, char_w)).ceil(), 1.0)
+}

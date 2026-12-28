@@ -93,12 +93,15 @@ priv fn ink_for(style: barkdown.blocks.RunStyle, quiet: bool, look: barkdown.sta
     if style.link { link(look.light) } else if quiet { quoted(look.light) } else if style.bold { strong(look.light) } else { paper(look.light) }
 }
 
+/// How wide a character of body text is, on average.
+priv fn char_width(look: barkdown.state.Look) -> f32 { (if look.serif { 0.5225 } else { 0.6 }) * barkdown.layout.BODY_PT * look.scale }
+
 /// Column width in a window `window_w` points wide, never wider than the window
 /// without its side margins.
 priv fn column_width(look: barkdown.state.Look, window_w: f32) -> f32 {
     let avail = window_w - 2.0 * SIDE_PAD
     // Counted in characters, so that larger text keeps its line breaks.
-    let char_w = (if look.serif { 0.5225 } else { 0.6 }) * barkdown.layout.BODY_PT * look.scale
+    let char_w = char_width(look)
     let want = match look.measure {
         // A reading line on a laptop, a broader column on a big or panoramic
         // screen, never edge to edge.
