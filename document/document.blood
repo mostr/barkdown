@@ -149,8 +149,16 @@ priv fn is_closed_fence(d: Document, ix: u64) -> bool {
     if !d.blocks[ix].node.is_code() { return false }
     let src = d.text[d.blocks[ix].start..content_end(d, ix)].trim()
     if !src.contains("\n") || !src.starts_with("```") && !src.starts_with("~~~") { return false }
-    // The closing fence is at least as long as the opening one.
-    src.ends_with(src[0..barkdown.source.run_len(src, 0, src.len(), src.byte(0))])
+    // The closing fence is on a line of its own and at least as long as the opening one.
+    let mark = src.byte(0)
+    is_only_marks(src, barkdown.source.line_start(src, src.len()), mark) && src.ends_with(src[0..barkdown.source.run_len(src, 0, src.len(), mark)])
+}
+
+/// Whether the last line of `src`, from `at`, is a run of `mark` and nothing else.
+/// Four spaces or a tab before it make it code.
+priv fn is_only_marks(src: str, at: u64, mark: u8) -> bool {
+    let marks = barkdown.source.skip_spaces(src, at, src.len())
+    marks - at < 4 && marks + barkdown.source.run_len(src, marks, src.len(), mark) == src.len()
 }
 
 /// Blocks whose source must not be merged into.

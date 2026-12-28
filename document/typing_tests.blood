@@ -137,6 +137,21 @@ test "a fence pair with nothing between can be typed into" {
     let _ = d.type_text("x")
     assert d.text == "```\nx\n```"
 }
+test "only marks on a line of their own close a code block" {
+    let open = ["```js\nx```", "~~~js\nx~~~", "```\n```js```", "  ```js\n  x```", "```js\n    ```", "```js\n\t```", "- ```js\n  x```", "> ```js\n> x```"]
+    for text in open {
+        let d = barkdown.document.Document.new(text)
+        let _ = d.enter(0, text.len())
+        assert d.text == text && !d.takes_language(0)
+        let _ = d.type_text("y")
+        assert d.text == "${text}y"
+        undo(mut d)
+        assert d.text == text
+    }
+    for text in ["```js\nx\n```", "~~~js\nx\n~~~", "```js\nx\n   ```  ", "  ```js\n  x\n  ```", "```js\nx```\n```"] {
+        assert barkdown.document.Document.new(text).takes_language(0)
+    }
+}
 
 test "Backspace and Delete take whole characters, words and selections" {
     assert after("a👩‍👩‍👧‍👦‸b", .Backspace) == "a‸b"

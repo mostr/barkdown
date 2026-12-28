@@ -232,6 +232,21 @@ test "a list closed without picking changes nothing" {
         assert text_now(d) == "```${language}\nyx\n```"
     }
 }
+test "a click into a block that nothing closes leaves its text alone" {
+    for text in ["```js\nx```", "~~~js\nx~~~"] {
+        for on_strip in [false, true] {
+            let d = open(text)
+            if on_strip { click_strip(mut d, 0) } else { click_block(mut d, 0) }
+            assert text_now(d) == text && !d.app.file().doc.file.dirty
+            assert is_editing(d) && list(d) == ""
+            hit(mut d, .End, CMD)
+            say(mut d, "y")
+            assert text_now(d).len() == text.len() + 1
+            hit(mut d, .Char { ch: 'z' }, CMD)
+            assert text_now(d) == text
+        }
+    }
+}
 test "the list knows a language by its other names too" {
     for (name, language) in [("ts", "typescript"), ("ksh", "shell"), ("C++", "c"), ("rust,ignore", "rust"), ("Mermaid", "mermaid")] {
         let d = open("```${name}\nx\n```")
