@@ -36,13 +36,13 @@ priv fn reread(blocks: Vec<Block>, old: str, new: str, places: Vec<Place>) -> Op
     let pieces: Vec<Piece> = []
     let head = front_matter_end(new)
     for place in places {
-        let (first, next) = around(blocks, old, place, head)
         let last = pieces.len()
+        let (first, next) = around(blocks, old, place, head, if last > 0 { pieces[last - 1].next } else { 0 })
         // Block `next` is read along, so it cannot begin another piece.
         if last > 0 && first <= pieces[last - 1].next {
             let above = pieces[last - 1].place
             pieces[last - 1].place = Place { start: above.start, new_start: above.new_start, ..place }
-            pieces[last - 1].next = std.num.max(next, pieces[last - 1].next)
+            pieces[last - 1].next = next
         } else { pieces.push(Piece { place, first, next }) }
     }
     let lead: Option<str> = .None
@@ -84,16 +84,17 @@ priv fn reach(blocks: Vec<Block>, old: str, p: Piece) -> (u64, u64) {
 }
 
 /// The blocks `first..next` that an edit in `place` can change: from one behind a
-/// blank line to the next such one. Front matter goes up to `head` now.
-priv fn around(blocks: Vec<Block>, old: str, place: Place, head: u64) -> (u64, u64) {
+/// blank line to the next such one. Front matter goes up to `head` now. Those before
+/// `done` are parsed for a place above, so nothing is looked for there.
+priv fn around(blocks: Vec<Block>, old: str, place: Place, head: u64, done: u64) -> (u64, u64) {
     let n = blocks.len()
     // The line of the edit may belong to the block above it now.
     let line = barkdown.source.line_start(old, place.start)
     let first = if n == 0 || place.new_start <= head { 0 } else { block_at(blocks, line) }
     // Definitions above would be one raw block with any that come right below them.
-    while first > 0 && (blocks[first].start >= line || blocks[first - 1].node is .Raw { .. } || starts_anew(blocks[first], old) is .None) { first -= 1 }
+    while first > done && (blocks[first].start >= line || blocks[first - 1].node is .Raw { .. } || starts_anew(blocks[first], old) is .None) { first -= 1 }
     let below = barkdown.source.line_end(old, place.end + (std.num.max(head, place.new_end) - place.new_end))
-    let next = first
+    let next = std.num.max(first, done)
     // The edit may fill the blank line it is on.
     while next < n && !(blocks[next].start > below && starts_anew(blocks[next], old) is .Some(at) && at > below) { next += 1 }
     (first, next)
@@ -114,6 +115,7 @@ priv fn starts_anew(b: Block, text: str) -> Option<u64> {
 /// Puts what is fresh in place and moves the blocks behind each piece along.
 priv fn put_in(mut blocks: Vec<Block>, move pieces: Vec<Piece>) {
     let n = pieces.len()
+    // What most keys do. Moving every block to a new list takes six times as long.
     if n == 1 && pieces[0].fresh.len() == pieces[0].next - pieces[0].first {
         let i = pieces[0].first
         for b in move std.mem.take(mut pieces[0].fresh) {

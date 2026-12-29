@@ -287,7 +287,7 @@ fn places_run(from: u64, to: u64) -> str {
             if places.is_empty() { continue }
             let kept = barkdown.blocks.update_blocks(mut blocks, text, now, places)
             let whole = barkdown.blocks.parse_blocks(now)
-            if told(blocks) != told(whole) || kept.head + kept.tail > whole.len() { return "seed ${seed}: ${told(blocks)} not ${told(whole)} for ${std.text.show(now)} of ${std.text.show(text)}" }
+            if blocks != whole || kept.head + kept.tail > whole.len() { return "seed ${seed}: ${told(blocks)} not ${told(whole)} for ${std.text.show(now)} of ${std.text.show(text)}" }
             text = move now
         }
     }
@@ -303,7 +303,7 @@ test "places far apart are updated on their own" {
         let now = text.replace("here", new)
         let many = blocks.clone()
         let _ = barkdown.blocks.update_blocks(mut many, text, now, places)
-        assert told(many) == told(barkdown.blocks.parse_blocks(now))
+        assert many == barkdown.blocks.parse_blocks(now)
     }
 }
 
@@ -326,7 +326,7 @@ test "places next to links far from their definitions" {
         }
         let blocks = barkdown.blocks.parse_blocks(text)
         let _ = barkdown.blocks.update_blocks(mut blocks, text, now, places)
-        assert told(blocks) == told(barkdown.blocks.parse_blocks(now))
+        assert blocks == barkdown.blocks.parse_blocks(now)
     }
 }
 test "a definition behind a byte order mark is looked up more than once" {
@@ -357,7 +357,7 @@ fn shared_run(from: u64, to: u64) -> str {
         let at = end + b - a_to
         let _ = barkdown.blocks.update_blocks(mut blocks, text, now, [barkdown.blocks.Place { start: a, end: a_to, new_start: a, new_end: end }, barkdown.blocks.Place { start: b, end: b_to, new_start: at, new_end: at + two.len() }])
         let whole = barkdown.blocks.parse_blocks(now)
-        if told(blocks) != told(whole) { return "seed ${seed}: ${told(blocks)} not ${told(whole)} for ${std.text.show(now)} of ${std.text.show(text)}" }
+        if blocks != whole { return "seed ${seed}: ${told(blocks)} not ${told(whole)} for ${std.text.show(now)} of ${std.text.show(text)}" }
     }
     ""
 }
@@ -372,7 +372,7 @@ test "a definition is found after any marks in its line" {
             let now = t.replace("mark", "entry")
             let blocks = barkdown.blocks.parse_blocks(t)
             let _ = barkdown.blocks.update_blocks(mut blocks, t, now, [barkdown.blocks.Place { start: a, end: a + 4, new_start: a, new_end: a + 5 }, barkdown.blocks.Place { start: b, end: b + 4, new_start: b + 1, new_end: b + 6 }])
-            assert told(blocks) == told(barkdown.blocks.parse_blocks(now))
+            assert blocks == barkdown.blocks.parse_blocks(now)
         }
     }
 }
@@ -401,7 +401,7 @@ fn places_found(from: u64, to: u64) -> str {
         if out != new { return "seed ${seed}: ${std.text.show(out)} not ${std.text.show(new)} of ${std.text.show(old)}" }
         let blocks = barkdown.blocks.parse_blocks(old)
         let _ = barkdown.blocks.update_blocks(mut blocks, old, new, found)
-        if told(blocks) != told(barkdown.blocks.parse_blocks(new)) { return "seed ${seed}: blocks of ${std.text.show(new)} from ${std.text.show(old)}" }
+        if blocks != barkdown.blocks.parse_blocks(new) { return "seed ${seed}: blocks of ${std.text.show(new)} from ${std.text.show(old)}" }
     }
     ""
 }
