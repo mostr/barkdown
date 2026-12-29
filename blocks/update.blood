@@ -1,158 +1,106 @@
 /// Keeping blocks up to date with an edit, reading only the text around it again.
 ///
-/// Between blocks with a blank line before them the parser remembers nothing. So
-/// it can start at one before the edit, and once it comes to one after the edit,
-/// what follows is as it was. Only definitions of links reach further.
+/// The parser remembers nothing across a blank line between two blocks. So it can
+/// start at one before the edit, and once it comes to one after the edit, what
+/// follows is as it was. Only definitions of links reach further.
 namespace barkdown.blocks
 
-/// Turns the blocks of `old` into those of `new`, where `removed` bytes at `at`
-/// made room for `added` others.
-pub fn update_blocks(mut blocks: Vec<Block>, old: str, new: str, at: u64, removed: u64, added: u64) {
+/// Turns the blocks of `old` into those of `new`, which has other text in place
+/// of `start..end`.
+pub fn update_blocks(mut blocks: Vec<Block>, old: str, new: str, start: u64, end: u64) {
     let n = blocks.len()
-    let first = first_affected(blocks, old, at)
+    // The line of the edit may belong to the block above it now.
+    let line = barkdown.source.line_start(old, start)
+    let first = blocks.find_index({ b => b.start >= line }) ?? n
+    while first > 0 {
+        first -= 1
+        if stands_alone(blocks[first], old) { break }
+    }
+    let below = barkdown.source.line_end(old, end)
+    let next = blocks.find_index({ b => b.start > below && stands_alone(b, old) }) ?? n
     let from = if first == 0 { 0 } else { barkdown.source.line_start(old, blocks[first].start) }
-    let next = next_untouched(blocks, old, first, at + removed)
-    if next < n {
-        // The block itself is read along, to see whether it still begins there.
-        let to = if next + 1 < n { barkdown.source.line_start(old, blocks[next + 1].start) } else { old.len() }
-        if needs_all(old, new, from, to, to - removed + added) {
-            blocks = parse_blocks(new)
+    // Block `next` is read along, to see whether it still begins there.
+    let to = if next + 1 < n { barkdown.source.line_start(old, blocks[next + 1].start) } else { old.len() }
+    let by = Shift { less: old.len(), more: new.len() }
+    if !is_about_links(old[from..to], new[from..by.of(to)], new) {
+        let fresh = parse_part(new, from, by.of(to))
+        let count = if next == n { Option.Some(fresh.len()) } else { fresh.find_index({ b => b.start == by.of(blocks[next].start) }) }
+        if count is .Some(k) {
+            fresh.truncate(k)
+            let i: u64 = 0
+            for b in move std.mem.take(mut blocks) {
+                if i == next { blocks.append_move(std.mem.take(mut fresh)) }
+                if i >= next { by.block(mut b) }
+                if i < first || i >= next { blocks.push(move b) }
+                i += 1
+            }
+            blocks.append_move(move fresh)
             return
         }
-        let fresh = parse_part(new, from, to - removed + added)
-        let start = blocks[next].start - removed + added
-        if fresh.find_index({ b => b.start == start && !(b.node is .Raw { .. }) }) is .Some(count) {
-            fresh.truncate(count)
-            put(mut blocks, first, next, move fresh, removed, added)
-            return
+    }
+    blocks = parse_blocks(new)
+}
+
+/// Whether the parser starts anew at block `b`: after a blank line. Definitions
+/// are raw blocks, but it takes them for the start of a paragraph.
+priv fn stands_alone(b: Block, text: str) -> bool {
+    let line = barkdown.source.line_start(text, b.start)
+    // A byte order mark (239) means something only where the parser starts.
+    line > 0 && !(b.node is .Raw { .. }) && text.byte(b.start) != 239 && barkdown.source.is_only(text[barkdown.source.line_start(text, line - 1)..b.start], " \t\r\n")
+}
+
+/// Whether links may lead elsewhere once `before` is `after`, in it or outside.
+priv fn is_about_links(before: str, after: str, text: str) -> bool {
+    before.contains("]:") || after.contains("]:") || after.contains("[") && text.contains("]:")
+}
+
+/// How far what is behind an edit moves: from `less` to `more`.
+@derive(Copy)
+priv struct Shift { less: u64, more: u64 }
+
+priv fn Shift.of(s: Shift, at: u64) -> u64 { at + s.more - s.less }
+
+priv fn Shift.block(s: Shift, mut b: Block) {
+    b.start = s.of(b.start)
+    b.end = s.of(b.end)
+    s.node(mut b.node)
+}
+
+priv fn Shift.node(s: Shift, mut node: Node) {
+    node = match move node {
+        .Heading { level, runs } => {
+            s.runs(mut runs)
+            .Heading { level, runs }
         }
-    }
-    // The edit changes what follows, like a fence that nothing closes.
-    if from == 0 || needs_all(old, new, from, old.len(), new.len()) {
-        blocks = parse_blocks(new)
-        return
-    }
-    put(mut blocks, first, n, parse_part(new, from, new.len()), removed, added)
-}
-
-/// The block to start reading at for an edit at `at`: before the line of the
-/// edit, which may now belong to the block above it.
-priv fn first_affected(blocks: Vec<Block>, text: str, at: u64) -> u64 {
-    let line = barkdown.source.line_start(text, at)
-    let i = first_from(blocks, line)
-    while i > 0 {
-        i -= 1
-        if stands_alone(blocks[i], text) is .Some(_) { return i }
-    }
-    0
-}
-
-/// The first block after `first` that is, with the blank line before it, behind
-/// an edit that ends at `end`.
-priv fn next_untouched(blocks: Vec<Block>, text: str, first: u64, end: u64) -> u64 {
-    for i in std.num.max(first_from(blocks, end), first + 1)..blocks.len() {
-        if stands_alone(blocks[i], text) is .Some(blank) && blank >= end { return i }
-    }
-    blocks.len()
-}
-
-/// The first block that starts at `at` or later.
-priv fn first_from(blocks: Vec<Block>, at: u64) -> u64 {
-    let lo: u64 = 0
-    let hi = blocks.len()
-    while lo < hi {
-        let mid = (lo + hi) / 2
-        if blocks[mid].start < at { lo = mid + 1 } else { hi = mid }
-    }
-    lo
-}
-
-/// Where the line above the blank one before block `b` ends, or none if the
-/// parser may have been in the middle of something there.
-priv fn stands_alone(b: Block, text: str) -> Option<u64> {
-    // Definitions are raw blocks too, but the parser takes them for a paragraph.
-    // A byte order mark means something only at the start of what is parsed.
-    if b.node is .Raw { .. } || text.byte(b.start) == 239 { return .None }
-    let i = b.start
-    while i > 0 && barkdown.source.is_one_of(text.byte(i - 1), " \t") { i -= 1 }
-    // A lone `\r` ends a line for the parser, but not here.
-    if i == 0 || text.byte(i - 1) != '\n' { return .None }
-    i -= 1
-    while i > 0 && barkdown.source.is_one_of(text.byte(i - 1), " \t\r") { i -= 1 }
-    if i > 0 && text.byte(i - 1) == '\n' { .Some(i - 1) } else { .None }
-}
-
-/// Whether links outside `from..to` may lead elsewhere now, or those in it to
-/// what is defined outside.
-priv fn needs_all(old: str, new: str, from: u64, to: u64, new_to: u64) -> bool {
-    let before: view str = old[from..to]
-    let after: view str = new[from..new_to]
-    before.contains("]:") || after.contains("]:") || after.contains("[") && new.contains("]:")
-}
-
-/// Puts `fresh` in place of blocks `first..next` and moves those behind them.
-priv fn put(mut blocks: Vec<Block>, first: u64, next: u64, move fresh: Vec<Block>, removed: u64, added: u64) {
-    let out = Vec.with_capacity<Block>(first + fresh.len() + blocks.len() - next)
-    let i: u64 = 0
-    let old = std.mem.replace(mut blocks, [])
-    for b in move old {
-        if i == first { for f in move std.mem.take(mut fresh) { out.push(move f) } }
-        if i < first || i >= next && removed == added {
-            out.push(move b)
-        } else if i >= next {
-            out.push(Block { start: b.start - removed + added, end: b.end - removed + added, node: moved(b.node, removed, added) })
+        .Para { runs } => {
+            s.runs(mut runs)
+            .Para { runs }
         }
-        i += 1
-    }
-    for f in move fresh { out.push(move f) }
-    blocks = move out
-}
-
-// --- Moving blocks to other offsets --------------------------------------------
-
-priv fn moved(move node: Node, removed: u64, added: u64) -> Node {
-    match move node {
-        .Heading { level, runs } => .Heading { level, runs: moved_runs(runs, removed, added) }
-        .Para { runs } => .Para { runs: moved_runs(runs, removed, added) }
-        .Code { text, lines, language } => .Code { text, lines: moved_lines(lines, removed, added), language }
-        .Diagram { text, lines, language } => .Diagram { text, lines: moved_lines(lines, removed, added), language }
-        .Raw { text, lines } => .Raw { text, lines: moved_lines(lines, removed, added) }
+        .Code { text, lines, language } => .Code { text, lines: [s.of(at) for at in lines], language }
+        .Diagram { text, lines, language } => .Diagram { text, lines: [s.of(at) for at in lines], language }
+        .Raw { text, lines } => .Raw { text, lines: [s.of(at) for at in lines] }
         .Rule => .Rule
-        .Quote { children } => .Quote { children: moved_nodes(children, removed, added) }
+        .Quote { children } => {
+            for c in mut children { s.node(mut c) }
+            .Quote { children }
+        }
         .List { ordered, start, items, tight } => {
-            let out = Vec.with_capacity<Item>(items.len())
-            for item in move items { out.push(Item { task: item.task, children: moved_nodes(move item.children, removed, added) }) }
-            .List { ordered, start, items: out, tight }
+            for item in mut items { for c in mut item.children { s.node(mut c) } }
+            .List { ordered, start, items, tight }
         }
         .Table { rows, aligns } => {
-            for i in 0..rows.len() { for k in 0..rows[i].len() {
-                rows[i][k].start = rows[i][k].start - removed + added
-                move_runs(mut rows[i][k].runs, removed, added)
+            for row in mut rows { for c in mut row {
+                c.start = s.of(c.start)
+                s.runs(mut c.runs)
             } }
             .Table { rows, aligns }
         }
     }
 }
 
-priv fn moved_nodes(move nodes: Vec<Node>, removed: u64, added: u64) -> Vec<Node> {
-    let out = Vec.with_capacity<Node>(nodes.len())
-    for n in move nodes { out.push(moved(move n, removed, added)) }
-    out
-}
-
-priv fn moved_lines(move lines: Vec<u64>, removed: u64, added: u64) -> Vec<u64> {
-    for line in mut lines { line = line - removed + added }
-    lines
-}
-
-priv fn moved_runs(move runs: Vec<Run>, removed: u64, added: u64) -> Vec<Run> {
-    move_runs(mut runs, removed, added)
-    runs
-}
-
-priv fn move_runs(mut runs: Vec<Run>, removed: u64, added: u64) {
-    for run in mut runs {
-        run.src = md.Span { start: run.src.start - removed + added, end: run.src.end - removed + added }
-        move_runs(mut run.alt, removed, added)
+priv fn Shift.runs(s: Shift, mut runs: Vec<Run>) {
+    for r in mut runs {
+        r.src = md.Span { start: s.of(r.src.start), end: s.of(r.src.end) }
+        s.runs(mut r.alt)
     }
 }

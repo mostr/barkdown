@@ -17,12 +17,6 @@ priv enum Streak {
     Language
 }
 
-/// The document before an edit.
-priv struct Snapshot {
-    text: str
-    place: Place
-}
-
 /// What goes back along with the text.
 @derive(Copy)
 priv struct Place {
@@ -32,10 +26,10 @@ priv struct Place {
     epoch: u64
 }
 
-/// The way to another text: `text` in place of `len` bytes at `at`.
+/// The way to another text: `text` in place of `start..end`.
 priv struct Step {
-    at: u64
-    len: u64
+    start: u64
+    end: u64
     text: str
     place: Place
 }
@@ -46,96 +40,60 @@ priv struct History {
     undo: Vec<Step> = []
     redo: Vec<Step> = []
     streak: Streak = .None
-    /// Between `snapshot` and `record`, which sees all changes in between.
-    is_editing: bool = false
+    /// Where the next change begins a new undo step; else it joins the last one.
+    from: Option<Place> = .None
 }
 
 priv fn place_of(d: Document) -> Place {
     Place { caret: match d.editor { .Some(e) => e.start + e.sel.caret, .None => 0 }, crlf: d.file.crlf, epoch: d.file.epoch }
 }
 
-/// Begins an edit; `record` has to end it.
-priv fn snapshot(mut d: Document) -> Snapshot {
-    d.history.is_editing = true
-    Snapshot { text: d.text.clone(), place: place_of(d) }
+/// Runs `edit` as one undo step, or as part of the last one if it carries on its
+/// `streak`.
+priv fn as_step<T>(mut d: Document, streak: Streak, edit: |mut Document| -> T) -> T {
+    let version = d.version
+    if streak is .None || streak != d.history.streak { d.history.from = .Some(place_of(d)) }
+    let out = edit(mut d)
+    d.history.from = .None
+    d.history.streak = if d.version == version { .None } else { streak }
+    if d.version != version { d.history.redo.clear() }
+    out
 }
 
-/// Records the way back to `before` as an undo step if the edit changed the text.
-/// An edit that carries on a `streak` joins the step before it.
-priv fn record(mut d: Document, move before: Snapshot, streak: Streak) {
-    d.history.is_editing = false
-    if before.text == d.text {
-        d.history.streak = .None
-        return
-    }
-    let (at, len, new) = difference(before.text, d.text)
-    let last = d.history.undo.len()
-    if streak is .None || streak != d.history.streak || last == 0 {
-        if last >= MAX_STEPS { d.history.undo.drop_front(1) }
-        d.history.undo.push(Step { at, len: new, text: before.text[at..at + len].clone(), place: before.place })
+/// Keeps both ways right when `len` bytes are about to replace `start..end`.
+priv fn note(mut d: Document, start: u64, end: u64, len: u64) {
+    if std.mem.replace(mut d.history.from, .None) is .Some(place) {
+        if d.history.undo.len() >= MAX_STEPS { d.history.undo.drop_front(1) }
+        d.history.undo.push(Step { start, end: start + len, text: d.text[start..end].clone(), place })
     } else {
-        d.history.undo[last - 1].reach_over(before.text, at, len, new)
+        reach_over(mut d.history.undo, d.text, start, end, len)
     }
-    d.history.redo.clear()
-    d.history.streak = streak
+    reach_over(mut d.history.redo, d.text, start, end, len)
+}
+
+/// Makes the last of `steps`, from `text`, one from what that is about to be.
+priv fn reach_over(mut steps: Vec<Step>, text: str, start: u64, end: u64, len: u64) {
+    if steps.is_empty() { return }
+    let last = steps.len() - 1
+    let (a, b) = (steps[last].start, steps[last].end)
+    let (lo, hi) = (std.num.min(a, start), std.num.max(b, end))
+    steps[last].text = "${text[lo..a]}${steps[last].text}${text[b..hi]}"
+    steps[last].start = lo
+    steps[last].end = hi - end + start + len
 }
 
 /// Takes one step back, or forward again, with the caret where it was.
 priv fn step_history(mut d: Document, back: bool) -> Outcome {
     let step = try { if back { d.history.undo.pop()? } else { d.history.redo.pop()? } } catch { NotFound { .. } => return .None }
-    let (start, end) = (step.at, step.at + step.len)
-    let other = Step { at: start, len: step.text.len(), text: d.text[start..end].clone(), place: place_of(d) }
+    let other = Step { start: step.start, end: step.start + step.text.len(), text: d.text[step.start..step.end].clone(), place: place_of(d) }
     if back { d.history.redo.push(move other) } else { d.history.undo.push(move other) }
     d.history.streak = .None
-    splice(mut d, start, end, step.text)
+    change(mut d, step.start, step.end, step.text)
     d.file.crlf = step.place.crlf
     d.file.epoch = step.place.epoch
+    d.file.dirty = true
     // Back past a reload: saving would drop the other program's text.
     if d.file.epoch != d.file.disk_epoch { d.file.conflict = true }
     place(mut d, std.num.min(step.place.caret, d.text.len()))
     .Changed
 }
-
-/// `text` is about to get `new` bytes at `at` without that being an edit.
-priv fn allow_for(mut h: History, text: str, at: u64, new: u64) {
-    if !h.undo.is_empty() { h.undo[h.undo.len() - 1].reach_over(text, at, 0, new) }
-    if !h.redo.is_empty() { h.redo[h.redo.len() - 1].reach_over(text, at, 0, new) }
-}
-
-/// Makes a step from `text` one from what that is after a change: `new` bytes in
-/// place of `len` at `at`.
-priv fn Step.reach_over(mut s: Step, text: str, at: u64, len: u64, new: u64) {
-    let end = s.at + s.len
-    let (lo, hi) = (std.num.min(s.at, at), std.num.max(end, at + len))
-    s.text = "${text[lo..s.at]}${s.text}${text[end..hi]}"
-    s.at = lo
-    s.len = hi - lo - len + new
-}
-
-/// Where `a` and `b` begin to differ, and for how many bytes of each.
-priv fn difference(a: str, b: str) -> (u64, u64, u64) {
-    let x: [u8] = a
-    let y: [u8] = b
-    let most = std.num.min(x.len(), y.len())
-    let at: u64 = 0
-    while at + CHUNK <= most && x[at..at + CHUNK] == y[at..at + CHUNK] { at += CHUNK }
-    while at < most && x[at] == y[at] { at += 1 }
-    while !a.is_char_boundary(at) || !b.is_char_boundary(at) { at -= 1 }
-    let (i, k) = (x.len(), y.len())
-    while i >= at + CHUNK && k >= at + CHUNK && x[i - CHUNK..i] == y[k - CHUNK..k] {
-        i -= CHUNK
-        k -= CHUNK
-    }
-    while i > at && k > at && x[i - 1] == y[k - 1] {
-        i -= 1
-        k -= 1
-    }
-    while !a.is_char_boundary(i) || !b.is_char_boundary(k) {
-        i += 1
-        k += 1
-    }
-    (at, i - at, k - at)
-}
-
-/// Bytes compared at once.
-priv const CHUNK: u64 = 4096

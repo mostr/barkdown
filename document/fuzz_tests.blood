@@ -19,8 +19,8 @@ fn fault(m: barkdown.document.Document) -> str {
     }
     // Edits only read a part of the text again.
     let anew = barkdown.document.Document.new(m.text)
-    if told(m.blocks) != told(anew.blocks) { return "blocks differ from a full parse" }
-    if m.words() != anew.words() { return "words" }
+    if m.blocks != anew.blocks { return "blocks differ from a full parse" }
+    if m.words != anew.words { return "words" }
     match m.editor {
         .Some(e) => {
             if e.sel.caret > e.text.len() || e.sel.anchor > e.text.len() { return "sel range" }
@@ -32,57 +32,6 @@ fn fault(m: barkdown.document.Document) -> str {
         .None => ()
     }
     ""
-}
-
-/// Everything the parser says about `blocks`, places included.
-fn told(blocks: Vec<barkdown.blocks.Block>) -> str {
-    let out = ""
-    for b in blocks {
-        out.push("${b.start}-${b.end}")
-        tell(mut out, b.node)
-    }
-    out
-}
-
-fn tell(mut out: str, node: barkdown.blocks.Node) {
-    match node {
-        .Heading { level, runs } => {
-            out.push(" h${level}")
-            tell_runs(mut out, runs)
-        }
-        .Para { runs } => tell_runs(mut out, runs)
-        .Code { text, lines, language } | .Diagram { text, lines, language } => out.push(" code ${language} ${lines} ${text}")
-        .Raw { text, lines } => out.push(" raw ${lines} ${text}")
-        .Rule => out.push(" rule")
-        .Quote { children } => {
-            out.push(" quote(")
-            for c in children { tell(mut out, c) }
-            out.push(")")
-        }
-        .List { ordered, start, items, tight } => {
-            out.push(" list ${ordered} ${start} ${tight}(")
-            for item in items {
-                out.push(" ${item.task}")
-                for c in item.children { tell(mut out, c) }
-            }
-            out.push(")")
-        }
-        .Table { rows, aligns } => {
-            out.push(" table ${aligns.len()}")
-            for row in rows { for c in row {
-                out.push(" ${c.start}")
-                tell_runs(mut out, c.runs)
-            } }
-        }
-    }
-}
-
-fn tell_runs(mut out: str, runs: Vec<barkdown.blocks.Run>) {
-    for r in runs {
-        out.push(" [${r.text}|${r.src.start}-${r.src.end}|${r.style}|${r.dest ?? "-"}|${r.image ?? "-"}|${r.hard}")
-        tell_runs(mut out, r.alt)
-        out.push("]")
-    }
 }
 
 const SEEDS: [str; 9] = [

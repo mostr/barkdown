@@ -55,7 +55,7 @@ priv fn draw_footer(app: barkdown.state.App, mut v: ui.View<Msg>) {
         button("zoom", "${app.config.zoom}%", Msg.Do(.ZoomReset), control, mut v)
         button("zoom_in", "+", Msg.Do(.ZoomIn), sign, mut v)
         v.space()
-        let words = "${app.file().doc.words()} words"
+        let words = "${app.file().doc.words} words"
         let message = if app.hover.is_empty() { app.status.clone() } else if app.is_reading() { app.hover.clone() } else { "Cmd+click: ${app.hover}" }
         let meta = v.style(ui.Style { color: .Some(muted(light)), font, pad: ui.Insets.xy(10.0, 0.0) })
         // The message gets what the controls and the word count leave.

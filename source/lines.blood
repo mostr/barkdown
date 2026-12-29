@@ -27,6 +27,18 @@ pub fn line_index(text: str, at: u64) -> u64 {
 /// Number of lines, at least one.
 pub fn line_count(text: str) -> u64 { line_index(text, text.len()) + 1 }
 
+/// Number of whitespace-separated words.
+pub fn word_count(text: str) -> u64 {
+    let n: u64 = 0
+    let in_word = false
+    for i in 0..text.len() {
+        let blank = std.text.is_ascii_space(text.byte(i))
+        if !blank && !in_word { n += 1 }
+        in_word = !blank
+    }
+    n
+}
+
 /// Start of line number `ix`, or the end of the text past the last one.
 pub fn line_offset(text: str, ix: u64) -> u64 {
     let at: u64 = 0
