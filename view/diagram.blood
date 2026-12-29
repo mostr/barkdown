@@ -111,7 +111,7 @@ fn Pen.render_diagram(mut p: Pen, text: str, lines: Vec<u64>, language: str, at:
     let body = text.trim_end()
     let from = p.line_at(lines, 0)
     let rows = std.text.split(body, "\n")
-    let to = (if rows.len() <= lines.len() { p.line_at(lines, rows.len() - 1) } else { from }) + rows[rows.len() - 1].len()
+    let to = p.line_at(lines, rows.len() - 1) + rows[rows.len() - 1].len()
     p.rows.push(barkdown.layout.RenderedRow { x: at.x, y: at.y, w: at.width, h: size.h, inset, at: from, pieces: [barkdown.layout.Piece { text: body.clone(), src: md.Span { start: from, end: to }, w: size.w, whole: true }] })
     size.h
 }
@@ -184,7 +184,7 @@ priv fn paint_labels(labels: Vec<mermaid.Label>, zoom: f32, look: barkdown.state
     for l in labels {
         let font = mono_font(barkdown.blocks.RunStyle { bold: l.font.weight >= 600, italic: l.font.italic }, look, l.font.size_pt * zoom)
         let at = ui.Rect.new(l.x * zoom, l.y * zoom, l.w * zoom, l.h * zoom)
-        let pieces = barkdown.layout.run_pieces([barkdown.blocks.Run { text: l.text.clone() }])
+        let pieces = barkdown.layout.run_pieces([barkdown.blocks.Run { text: l.text.clone() }], 0)
         if !pieces.any({ piece => piece.ink is .Emoji }) {
             let align: ui.TextAlign = match l.align { .Left => .Left, .Center => .Center, .Right => .Right }
             let _ = v.paint_text(l.text, ui.PaintText { at, color: ink_of(l.color), font: ui.Font { align, ..font } })

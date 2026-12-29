@@ -46,7 +46,7 @@ test "source wraps at words and keeps every byte" {
 /// The paragraph `src` rendered into rows `width` wide.
 fn wrap(src: str, width: f32) -> str {
     let .Para { runs, .. } = barkdown.blocks.parse_blocks(src)[0].node else { return "" }
-    let pieces = barkdown.layout.run_pieces(runs)
+    let pieces = barkdown.layout.run_pieces(runs, 0)
     for p in mut pieces { p.w = p.text.len().to_f32() }
     std.text.join([barkdown.layout.text_of(l) for l in barkdown.layout.wrap(move pieces, width, .Trim)], "|").replace("\n", "")
 }

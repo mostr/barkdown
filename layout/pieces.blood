@@ -41,7 +41,7 @@ pub enum Ink {
 
 /// Pieces of parsed runs in the block that starts at `block` in the document. A
 /// hard break becomes a forced line break.
-pub fn run_pieces(runs: Vec<barkdown.blocks.Run>, block: u64 = 0) -> Vec<Piece> {
+pub fn run_pieces(runs: Vec<barkdown.blocks.Run>, block: u64) -> Vec<Piece> {
     let out: Vec<Piece> = []
     for run in runs {
         let base = Piece { text: "", src: md.Span { start: block + run.src.start, end: block + run.src.end }, style: run.style, link: run.dest.clone(), image: run.image.clone(), hard: run.hard }

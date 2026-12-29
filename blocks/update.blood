@@ -46,14 +46,7 @@ pub fn update_blocks(mut blocks: Vec<Block>, old: str, new: str, start: u64, end
 }
 
 /// The last block starting at or before `at`, the first one if none does.
-pub fn block_at(blocks: Vec<Block>, at: u64) -> u64 {
-    let (lo, hi) = (0u64, blocks.len())
-    while lo < hi {
-        let mid = (lo + hi) / 2
-        if blocks[mid].start <= at { lo = mid + 1 } else { hi = mid }
-    }
-    std.num.max(lo, 1) - 1
-}
+pub fn block_at(blocks: Vec<Block>, at: u64) -> u64 { std.num.max(std.slice.partition_point(blocks) { b => b.start <= at }, 1) - 1 }
 
 /// Whether the parser starts anew at block `b`: after a blank line. Definitions
 /// are raw blocks, but it takes them for the start of a paragraph.

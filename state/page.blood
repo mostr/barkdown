@@ -117,7 +117,7 @@ priv fn Page.unchanged(p: Page, doc: barkdown.document.Document) -> (u64, u64) {
     let (n, old) = (doc.blocks.len(), p.spans.len())
     let most = std.num.min(n, old)
     let kept = doc.kept_since(p.version)
-    let head = std.num.min(kept.head, most)
+    let head = kept.head
     while head < most && p.is_same(doc, head, head) { head += 1 }
     let tail = std.num.min(kept.tail, most - head)
     while tail < most - head && p.is_same(doc, old - 1 - tail, n - 1 - tail) { tail += 1 }
@@ -150,8 +150,8 @@ priv fn Page.fit(mut p: Page, doc: barkdown.document.Document, setting: Setting,
     let (from, to) = (0u64, n)
     if kept is .Some(_) && !redefined {
         let same = doc.kept_since(p.version)
-        from = std.num.max(std.num.min(head, same.head), 1) - 1
-        to = n - std.num.min(tail, same.tail)
+        from = std.num.max(same.head, 1) - 1
+        to = n - same.tail
     }
     let heights: Vec<f32> = []
     let measured: Vec<bool> = []
@@ -164,9 +164,9 @@ priv fn Page.fit(mut p: Page, doc: barkdown.document.Document, setting: Setting,
         spaces.push(space)
     }
     let gone = to + old - n
-    put(mut p.heights, from, gone, move heights)
-    put(mut p.measured, from, gone, move measured)
-    put(mut p.spaces, from, gone, move spaces)
+    put(mut p.heights, from, gone, heights)
+    put(mut p.measured, from, gone, measured)
+    put(mut p.spaces, from, gone, spaces)
     p.spans = [(b.start, b.end) for b in doc.blocks]
     p.text.clear()
     p.text.push(doc.text)
@@ -177,20 +177,11 @@ priv fn Page.fit(mut p: Page, doc: barkdown.document.Document, setting: Setting,
 }
 
 /// Puts `new` in place of `from..to`.
-priv fn put<T: Copy>(mut v: Vec<T>, from: u64, to: u64, move new: Vec<T>) {
-    if to - from == new.len() {
-        let i = from
-        for x in move new {
-            v[i] = x
-            i += 1
-        }
-        return
-    }
-    let out = Vec.with_capacity<T>(v.len() - (to - from) + new.len())
-    for x in v[..from] { out.push(x.clone()) }
-    for x in move new { out.push(x) }
-    for x in v[to..] { out.push(x.clone()) }
-    v = move out
+priv fn put<T: Copy>(mut v: Vec<T>, from: u64, to: u64, new: Vec<T>) {
+    let rest = v.slice(to, v.len())
+    v.truncate(from)
+    v.append_copy(new)
+    v.append_copy(rest)
 }
 
 // --- Where blocks are ---------------------------------------------------------
