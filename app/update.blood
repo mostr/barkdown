@@ -16,6 +16,11 @@ pub fn on(mut app: barkdown.state.App, move msg: barkdown.view.Msg, mut cmds: ui
             if edit is .Typed { .. } { app.status = reading_hint(app) }
         } else if on_edit(mut app.files[app.active], move edit, mut cmds) is .Some(work) { app.queue(move work) }
         .Read(read) => on_read(mut app.files[app.active], read)
+        .Write { block, at } => if app.is_reading() {
+            run_command(mut app, .ToggleReading, mut cmds)
+            let start = app.file().doc.source_start(block)
+            let _ = on_edit(mut app.files[app.active], .Open { block, at: std.num.max(at, start) }, mut cmds)
+        }
         // Replacing, and taking that back, changes the text.
         .Find(find) => if !app.is_reading() || find is .Query { .. } | .Step { .. } | .Close { on_find(mut app.files[app.active], move find, mut cmds) }
         .Travel(way) => app.files[app.active].scroll.travel = .Some(way)
@@ -61,14 +66,6 @@ priv fn on_read(mut f: barkdown.state.OpenFile, msg: barkdown.view.ReadMsg) {
             if at == anchor { f.doc.point_at(at) } else { f.doc.select_to(at) }
             f.dragging = true
             f.scroll.drag = .Some((x, y))
-        }
-        .Word { at } => {
-            f.doc.point_at(at)
-            if f.doc.editor is .Some(e) { f.doc.select_word(e.sel.caret) }
-        }
-        .Block { at } => {
-            f.doc.point_at(at)
-            f.doc.select_block()
         }
         .All => f.doc.select_all()
         .Nothing => f.doc.unselect()

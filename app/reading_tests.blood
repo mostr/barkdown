@@ -190,17 +190,8 @@ test "wrapped lines are copied as one, wherever they broke" {
     release_at(mut d, last.x + last.w - 2.0, last.y + last.h + 200.0)
     assert copied(mut d) == "${text}\n\n${"abcdefghi ".repeat(20).trim_end()}"
 }
-test "double-click takes a word, triple-click the block, Shift+click up to there, Cmd+A all" {
+test "Cmd+A takes the whole page" {
     let d = reading(PAGE)
-    let w = word_rect(d, "bold")
-    for _ in 0..2 {
-        press_at(mut d, w.x + 8.0, w.y + 8.0)
-        release_at(mut d, w.x + 8.0, w.y + 8.0)
-    }
-    assert copied(mut d) == "bold"
-    press_at(mut d, w.x + 8.0, w.y + 8.0)
-    release_at(mut d, w.x + 8.0, w.y + 8.0)
-    assert copied(mut d) == "Some bold and a link here."
     hit(mut d, .Char { ch: 'a' }, CMD)
     assert copied(mut d) == "Title\n\nSome bold and a link here.\n\ntask\n\ncode\n\nlast" && d.app.file().doc.text == PAGE
 }

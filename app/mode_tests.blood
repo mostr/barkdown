@@ -117,3 +117,133 @@ test "what is chosen for an opened file is kept for opened files, not for blank 
         assert mode(session_with(["a.md"])?) == "read"
     }
 }
+
+/// Presses twice at the left edge of the first `word` on the page.
+fn double_click(mut d: Desk, word: str) {
+    let r = word_rect(d, word)
+    for _ in 0..2 {
+        press_at(mut d, r.x + 1.0, r.y + r.h / 2.0)
+        release_at(mut d, r.x + 1.0, r.y + r.h / 2.0)
+    }
+}
+/// A window that reads the file /d/x.md with `text` in it.
+fn reading_file(text: str) -> Desk needs { std.sys.Fs } fails { std.sys.IoError } {
+    write("/d/x.md", text)?
+    let d = next_session()
+    barkdown.app.open_all(mut d.app, ["/d/x.md"])
+    settle(mut d)
+    d
+}
+test "a double-click while reading goes on to write there, Esc goes back to reading" {
+    provide { std.sys.MemFs } {
+        for (text, word) in [("# Head\n\nsome words\n\nend", "words"), ("- aa\n- bb", "bb"), ("| a | b |\n|---|---|\n| c | dd |", "dd"), ("```\naa\nbb\n```", "bb")] {
+            let d = reading_file(text)?
+            double_click(mut d, word)
+            assert mode(d) == "edit" && is_editing(d)
+            say(mut d, "X")
+            assert shown_text(d) == text.replace(word, "X${word}")
+            hit(mut d, .Escape, PLAIN)
+            assert mode(d) == "read" && !is_editing(d)
+            say(mut d, "Y")
+            assert shown_text(d) == text.replace(word, "X${word}")
+        }
+    }
+}
+test "a double-click opens a diagram for writing, and starts an empty file" {
+    provide { std.sys.MemFs } {
+        let d = reading_file("above\n\n${FLOW}")?
+        double_click_label(mut d, "Finish")
+        assert mode(d) == "edit" && is_editing_source(d)
+        hit(mut d, .Escape, PLAIN)
+        assert mode(d) == "read" && paints(d, "Finish") && !is_editing_source(d)
+        let e = reading_file("")?
+        double_click(mut e, "Nothing to read yet")
+        say(mut e, "new")
+        assert mode(e) == "edit" && shown_text(e) == "new"
+    }
+}
+test "a double-click on a link or a task does what a click does, and goes on reading" {
+    provide { std.sys.MemFs } {
+        let d = reading_file("a [link](https://e.com)\n\n- [ ] task")?
+        double_click(mut d, "link")
+        assert mode(d) == "read" && d.app.work.count({ job => job.work is .FollowLink(_) }) == 1
+        let r = word_rect(d, "task")
+        for _ in 0..2 {
+            press_at(mut d, r.x - 14.0, r.y + r.h / 2.0)
+            release_at(mut d, r.x - 14.0, r.y + r.h / 2.0)
+        }
+        assert mode(d) == "read"
+    }
+}
+test "a double-click on a link to a file or a heading goes there, and reads on" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        for (target, title_after) in [("y.md", "y.md"), ("#far", "x.md")] {
+            write("/d/y.md", "other words\n\n${lines(80)}")?
+            let d = reading_file("[link](${target})\n\n${lines(80)}# Far")?
+            let r = word_rect(d, "link")
+            for _ in 0..2 {
+                press_at(mut d, r.x + 1.0, r.y + r.h / 2.0)
+                release_at(mut d, r.x + 1.0, r.y + r.h / 2.0)
+                work(mut d)
+            }
+            assert title(d) == title_after && mode(d) == "read"
+        }
+    }
+}
+test "Esc closes what is open over the page before it goes back to reading" {
+    provide { std.sys.MemFs } {
+        let d = reading_file("```js\nword\n```")?
+        double_click(mut d, "word")
+        hit(mut d, .Char { ch: 'f' }, CMD)
+        hit(mut d, .Escape, PLAIN)
+        assert d.app.file().find is .None && mode(d) == "edit"
+        look_up(mut d, "zz")
+        hit(mut d, .Escape, PLAIN)
+        assert results(d) == "closed" && mode(d) == "edit"
+        click_strip(mut d, 0)
+        hit(mut d, .Escape, PLAIN)
+        assert list(d) == "" && mode(d) == "edit"
+        hit(mut d, .Escape, PLAIN)
+        assert mode(d) == "read"
+        // Once more changes nothing.
+        hit(mut d, .Escape, PLAIN)
+        assert mode(d) == "read"
+    }
+}
+test "Esc on a page that is not on disk leaves the block, and typing can go on" {
+    let d = open("one")
+    click_block(mut d, 0)
+    hit(mut d, .Escape, PLAIN)
+    assert mode(d) == "edit" && !is_editing(d)
+}
+test "a double-click and Esc are remembered for the next file, as Cmd+E is" {
+    provide { std.sys.MemFs } {
+        let d = reading_file("some words")?
+        double_click(mut d, "words")
+        let _ = barkdown.app.save_settings(mut d.app)
+        assert mode(session_with(["a.md"])?) == "edit"
+        hit(mut d, .Escape, PLAIN)
+        let _ = barkdown.app.save_settings(mut d.app)
+        assert mode(session_with(["a.md"])?) == "read"
+    }
+}
+/// What the pointer looks like in the middle of `r`.
+fn pointer_at(mut d: Desk, r: ui.Rect) -> ui.PointerCursor {
+    send(mut d, ui.Input.Move { x: r.x + r.w / 2.0, y: r.y + r.h / 2.0 })
+    barkdown.app.pointer_over(d.w, d.app)
+}
+test "the pointer is a text bar over a page that is edited, else an arrow" {
+    let d = open("some words\n\n- [ ] task")
+    let button = rect(d, ui.key("root").child("footer").child("mode"))
+    let words = word_rect(d, "words")
+    assert pointer_at(mut d, button) == .Default && pointer_at(mut d, words) == .Text
+    // The mode changes under a pointer that stays where it is.
+    hit(mut d, .Char { ch: 'e' }, CMD)
+    assert barkdown.app.pointer_over(d.w, d.app) == .Default
+    hit(mut d, .Char { ch: 'e' }, CMD)
+    assert barkdown.app.pointer_over(d.w, d.app) == .Text
+    let task = word_rect(d, "task")
+    assert pointer_at(mut d, ui.Rect.new(task.x - 18.0, task.y, 8.0, task.h)) == .Default
+    hit(mut d, .Char { ch: 'f' }, CMD)
+    assert pointer_at(mut d, rect(d, barkdown.view.find_id())) == .Default
+}
