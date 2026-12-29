@@ -85,4 +85,8 @@ pub struct Block {
     pub start: u64
     pub end: u64
     pub node: Node
+    /// It may hold definitions, which links anywhere can use.
+    defines: bool = false
+    /// It may hold links that a definition elsewhere is for.
+    refers: bool = false
 }
