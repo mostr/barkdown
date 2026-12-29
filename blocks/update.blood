@@ -48,7 +48,7 @@ priv fn reread(blocks: Vec<Block>, old: str, new: str, place: Place) -> Option<P
     let below = barkdown.source.line_end(old, place.end + (std.num.max(head, place.new_end) - place.new_end))
     let next = first
     // The edit may fill the blank line it is on.
-    while next < n && !(blank_above(blocks[next], old) is .Some(blank) && blank > below) { next += 1 }
+    while next < n && !(blocks[next].start > below && blank_above(blocks[next], old) is .Some(blank) && blank > below) { next += 1 }
     let from = if first == 0 { 0 } else { barkdown.source.line_start(old, blocks[first].start) }
     // Block `next` is read along, to see whether it is still the same.
     let to = if next + 1 < n { barkdown.source.line_start(old, blocks[next + 1].start) } else { old.len() }
