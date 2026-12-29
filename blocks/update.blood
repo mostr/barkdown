@@ -48,16 +48,16 @@ priv fn reread(blocks: Vec<Block>, old: str, new: str, places: Vec<Place>) -> Op
     let lead: Option<str> = .None
     let (before, after) = ("", "")
     let bytes: u64 = 0
+    for p in pieces { bytes += reach(blocks, old, p).1 - reach(blocks, old, p).0 }
+    if is_most(bytes, old) { return .None }
     for i in 0..pieces.len() {
         let p = Piece { fresh: [], ..pieces[i] }
-        let from = if p.first == 0 { 0 } else { barkdown.source.line_start(old, blocks[p.first].start) }
-        let to = if p.next + 1 < blocks.len() { barkdown.source.line_start(old, blocks[p.next + 1].start) } else { old.len() }
-        let (new_from, new_to) = (from + p.place.new_start - p.place.start, to + p.place.new_end - p.place.end)
+        let (new_from, new_to) = reach(blocks, old, p)
         let part = new[new_from..new_to]
         let has_links = part.contains("[")
         if has_links && lead is .None { lead = .Some(definitions(blocks, old)?) }
         let known = if has_links { lead ?? "" } else { "" }
-        bytes += part.len() + known.len()
+        bytes += known.len()
         // A byte order mark means something else behind other text.
         if is_most(bytes, new) || !known.is_empty() && part.contains("\u{feff}") { return .None }
         let fresh = parse_part(new, new_from, new_to, known)
@@ -75,6 +75,14 @@ priv fn reread(blocks: Vec<Block>, old: str, new: str, places: Vec<Place>) -> Op
     .Some((pieces, before, after))
 }
 
+/// The part of the new text to parse for `p`.
+priv fn reach(blocks: Vec<Block>, old: str, p: Piece) -> (u64, u64) {
+    let from = if p.first == 0 { 0 } else { barkdown.source.line_start(old, blocks[p.first].start) }
+    // Block `next` is read along, to see whether it is still the same.
+    let to = if p.next + 1 < blocks.len() { barkdown.source.line_start(old, blocks[p.next + 1].start) } else { old.len() }
+    (from + p.place.new_start - p.place.start, to + p.place.new_end - p.place.end)
+}
+
 /// The blocks `first..next` that an edit in `place` can change: from one behind a
 /// blank line to the next such one. Front matter goes up to `head` now.
 priv fn around(blocks: Vec<Block>, old: str, place: Place, head: u64) -> (u64, u64) {
@@ -83,19 +91,20 @@ priv fn around(blocks: Vec<Block>, old: str, place: Place, head: u64) -> (u64, u
     let line = barkdown.source.line_start(old, place.start)
     let first = if n == 0 || place.new_start <= head { 0 } else { block_at(blocks, line) }
     // Definitions above would be one raw block with any that come right below them.
-    while first > 0 && (blocks[first].start >= line || blocks[first - 1].node is .Raw { .. } || blank_above(blocks[first], old) is .None) { first -= 1 }
+    while first > 0 && (blocks[first].start >= line || blocks[first - 1].node is .Raw { .. } || starts_anew(blocks[first], old) is .None) { first -= 1 }
     let below = barkdown.source.line_end(old, place.end + (std.num.max(head, place.new_end) - place.new_end))
     let next = first
     // The edit may fill the blank line it is on.
-    while next < n && !(blocks[next].start > below && blank_above(blocks[next], old) is .Some(blank) && blank > below) { next += 1 }
+    while next < n && !(blocks[next].start > below && starts_anew(blocks[next], old) is .Some(at) && at > below) { next += 1 }
     (first, next)
 }
 
-/// Where the blank line above block `b` starts: the parser starts anew behind it.
-/// None without one. Definitions are raw blocks, but it takes them for the start of
-/// a paragraph.
-priv fn blank_above(b: Block, text: str) -> Option<u64> {
+/// Where the blank line above block `b` starts: the parser starts anew behind it, as
+/// it does at a `#`. None without either. Definitions are raw blocks, but it takes
+/// them for the start of a paragraph.
+priv fn starts_anew(b: Block, text: str) -> Option<u64> {
     let line = barkdown.source.line_start(text, b.start)
+    if line > 0 && b.start == line && b.node is .Heading { .. } && text.byte(line) == '#' { return .Some(line) }
     // A byte order mark (239) means something only where the parser starts.
     if line == 0 || b.node is .Raw { .. } || text.byte(b.start) == 239 { return .None }
     let blank = barkdown.source.line_start(text, line - 1)
@@ -178,7 +187,7 @@ priv fn redefine(mut blocks: Vec<Block>, text: str, changed: str) -> bool {
         if !is_user { continue }
         // Right below other text it may be something else than on its own, and a list
         // may go on in definitions below it.
-        if i > 0 && blank_above(blocks[i], text) is .None || blocks[i].node is .List { .. } && i + 1 < blocks.len() && blocks[i + 1].node is .Raw { .. } { return false }
+        if i > 0 && starts_anew(blocks[i], text) is .None || blocks[i].node is .List { .. } && i + 1 < blocks.len() && blocks[i + 1].node is .Raw { .. } { return false }
         let line = barkdown.source.line_start(text, blocks[i].start)
         users.push((i, part.len() + blocks[i].start - line))
         part.push(text[line..blocks[i].end])
