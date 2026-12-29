@@ -238,6 +238,26 @@ void barkdown_title_bar_double_click(void) {
     }
 }
 
+// How the user wants scrollbars in all apps, see `Mac.scrollbar_wish`. Asked for
+// every turn, so it is only looked up again once macOS says that it changed.
+uint32_t barkdown_scrollbar_wish(void) {
+    static uint32_t wish;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        void (^look)(NSNotification *) = ^(NSNotification *n) {
+            (void)n;
+            NSWorkspace *ws = NSWorkspace.sharedWorkspace;
+            wish = (NSScroller.preferredScrollerStyle == NSScrollerStyleLegacy ? 1 : 0)
+                 | (ws.accessibilityDisplayShouldReduceMotion ? 2 : 0)
+                 | (ws.accessibilityDisplayShouldIncreaseContrast ? 4 : 0);
+        };
+        look(nil);
+        [NSNotificationCenter.defaultCenter addObserverForName:NSPreferredScrollerStyleDidChangeNotification object:nil queue:nil usingBlock:look];
+        [NSWorkspace.sharedWorkspace.notificationCenter addObserverForName:NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification object:nil queue:nil usingBlock:look];
+    });
+    return wish;
+}
+
 // --- Where the window is ------------------------------------------------------
 
 // Half of the screen, but wide enough for the text next to the sidebar on a

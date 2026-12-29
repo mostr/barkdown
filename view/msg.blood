@@ -17,6 +17,7 @@ pub enum Msg {
     Language(LanguageMsg)
     /// Moves the page, not the caret.
     Travel(barkdown.state.Travel)
+    Scrollbar(ScrollbarMsg)
     ToggleTask { block: u64, task: u64 }
     /// The pointer button released: a drag-selection ends.
     DragEnd

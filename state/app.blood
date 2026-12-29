@@ -18,6 +18,7 @@ pub struct App {
     pub work: Vec<Job> = []
     /// How much of the window's height is not the page: the title, bars and tabs.
     pub bars: f32 = 0.0
+    pub scrollbar: Scrollbar = Scrollbar {}
     /// The last thing worth telling, in the footer.
     pub status: str = ""
     /// The link under the pointer, named in the footer.
