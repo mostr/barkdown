@@ -1,0 +1,28 @@
+# Changelog
+
+## [0.2.0](https://github.com/mostr/barkdown/compare/v0.1.0...v0.2.0) (2026-12-29)
+
+
+### ⚠ BREAKING CHANGES
+
+* double-click to write while reading, Esc to go back ([#19](https://github.com/mostr/barkdown/issues/19))
+* without a `mode` line in the config, opened files start in reading mode. `mode = edit` brings the old way back.
+
+### Features
+
+* double-click to write while reading, Esc to go back ([#19](https://github.com/mostr/barkdown/issues/19)) ([3c9665e](https://github.com/mostr/barkdown/commit/3c9665e07845a752d41ff73c5ae8b19eb4093c0e))
+* draw Mermaid diagrams ([863dbb9](https://github.com/mostr/barkdown/commit/863dbb985f27472d7a9e71044b17ba4f6b6bd19f))
+* give code blocks a language and colour their code ([#12](https://github.com/mostr/barkdown/issues/12)) ([c4960f3](https://github.com/mostr/barkdown/commit/c4960f38be60e4795da738aba6e0088fcde1d147))
+* open blank pages ready to write and files ready to read ([#9](https://github.com/mostr/barkdown/issues/9)) ([19023ce](https://github.com/mostr/barkdown/commit/19023ceed3141b2cfeb7fe6ccea06f4e0d07476a)), refs [#6](https://github.com/mostr/barkdown/issues/6)
+
+
+### Bug Fixes
+
+* close a code block only with a fence as long as its opening one ([#16](https://github.com/mostr/barkdown/issues/16)) ([a2777a3](https://github.com/mostr/barkdown/commit/a2777a37b2f79d85e8a7730a6ced952a9a8c927c)), refs [#13](https://github.com/mostr/barkdown/issues/13)
+* leave an unclosed code block alone when it is clicked ([#15](https://github.com/mostr/barkdown/issues/15)) ([733ca25](https://github.com/mostr/barkdown/commit/733ca252eb308ba2023871cacbfa908713ac6d7a)), refs [#14](https://github.com/mostr/barkdown/issues/14)
+
+
+### Performance Improvements
+
+* draw only the blocks near the visible part of the page ([#11](https://github.com/mostr/barkdown/issues/11)) ([15d3e65](https://github.com/mostr/barkdown/commit/15d3e652d094848dd8850e16e9883056d29b7757))
+* read only the text around an edit again ([#18](https://github.com/mostr/barkdown/issues/18)) ([4d86603](https://github.com/mostr/barkdown/commit/4d866036ce2b946f341d438b1a0b67073cc0ae11)), refs [#17](https://github.com/mostr/barkdown/issues/17)
