@@ -255,3 +255,11 @@ fn long_run(from: u64, to: u64, size: u64) -> str {
     ""
 }
 test "random edits of a long text leave the blocks of a whole parse" { assert long_run(0, 25, 40_000) == "" && long_run(100, 101, 1_200_000) == "" }
+test "text beside a struck stretch with a lone mark in it keeps its place" {
+    for text in ["a ~*b c~ d [q", "~*b c~ and [q", "a ~~*b c~~ d [q"] {
+        let node = barkdown.blocks.parse_blocks(text)[0].node
+        assert node is .Para { .. }
+        let .Para { runs } = node else { continue }
+        for r in runs { assert text[r.src.start..r.src.end] == r.text }
+    }
+}

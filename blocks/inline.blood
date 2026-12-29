@@ -72,11 +72,11 @@ priv fn inline_runs(mut inlines: md.Inlines, source: Source, span: md.Span) -> V
             }
             .Open { tag } => {
                 match tag { .Em => italic += 1, .Strong => bold += 1, .Del => strike += 1 }
-                f.skip("*_~", if tag is .Em { 1 } else { 2 })
+                f.skip(if tag is .Del { "~" } else { "*_" }, if tag is .Em { 1 } else { 2 })
             }
             .Close { tag } => {
                 match tag { .Em => italic -= 1, .Strong => bold -= 1, .Del => strike -= 1 }
-                f.skip("*_~", if tag is .Em { 1 } else { 2 })
+                f.skip(if tag is .Del { "~" } else { "*_" }, if tag is .Em { 1 } else { 2 })
             }
             .Link { dest, .. } => {
                 link = .Some(std.text.from_utf8_slice(dest) ?? "")
