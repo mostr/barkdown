@@ -1,0 +1,59 @@
+/// Where two texts differ: a reload or Replace All changes little here and there.
+namespace barkdown.blocks
+
+/// Other text in one place: `start..end` became `new_start..new_end`.
+@derive(Copy, Eq, Show)
+pub struct Place { pub start: u64, pub end: u64, pub new_start: u64, pub new_end: u64 }
+
+/// How many lines may come or go until one is the same again. With more of them the
+/// rest counts as one place.
+priv const NEAR: u64 = 8
+
+/// The places where `new` has other lines than `old`, from top to bottom. All of
+/// them are in `start..end`, which became `start..new_end`: whole lines.
+pub fn places(old: str, new: str, start: u64, end: u64, new_end: u64) -> Vec<Place> {
+    let out: Vec<Place> = []
+    let (i, k) = (start, start)
+    loop {
+        let same = std.bytes.common_prefix_len(old[i..end], new[k..new_end])
+        if i + same == end && k + same == new_end { return out }
+        // From the start of the line on, but not from before the last place.
+        let from = std.num.max(barkdown.source.line_start(old, i + same), i)
+        k += from - i
+        i = from
+        let (to, new_to) = next_same(old, new, (i, k), (end, new_end))
+        // The line feed before a line that is the same is so, too.
+        let feed = if to > i && new_to > k && old.byte(to - 1) == '\n' && new.byte(new_to - 1) == '\n' { 1u64 } else { 0 }
+        out.push(Place { start: i, end: to - feed, new_start: k, new_end: new_to - feed })
+        if to == end && new_to == new_end { return out }
+        i = to
+        k = new_to
+    }
+}
+
+/// The nearest line below `from` that is in both texts, or else where they begin to
+/// end alike.
+priv fn next_same(old: str, new: str, from: (u64, u64), to: (u64, u64)) -> (u64, u64) {
+    let (a, b) = (lines_from(old, from.0, to.0), lines_from(new, from.1, to.1))
+    for both in 1..2 * NEAR + 1 { for gone in 0..both + 1 {
+        let come = both - gone
+        if gone + 1 >= a.len() || come + 1 >= b.len() { continue }
+        let line = old[a[gone]..a[gone + 1]]
+        if line == new[b[come]..b[come + 1]] && !line.trim().is_empty() { return (a[gone], b[come]) }
+    } }
+    let most = std.num.min(to.0 - from.0, to.1 - from.1)
+    let tail: u64 = 0
+    while tail < most && old.byte(to.0 - 1 - tail) == new.byte(to.1 - 1 - tail) { tail += 1 }
+    while tail > 0 && !(starts_line(old, from.0, to.0 - tail) && starts_line(new, from.1, to.1 - tail)) { tail -= 1 }
+    (to.0 - tail, to.1 - tail)
+}
+
+/// Whether a line starts at `at`, as one does at `from`.
+priv fn starts_line(text: str, from: u64, at: u64) -> bool { at == from || text.byte(at - 1) == '\n' }
+
+/// Where the next lines start, and where the last of them ends.
+priv fn lines_from(text: str, from: u64, to: u64) -> Vec<u64> {
+    let out: Vec<u64> = [from]
+    while out.len() < NEAR + 2 && out[out.len() - 1] < to { out.push(std.num.min(barkdown.source.line_end(text, out[out.len() - 1]) + 1, to)) }
+    out
+}
