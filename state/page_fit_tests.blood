@@ -1,0 +1,94 @@
+// In the namespace of the page, to look into its heights.
+namespace barkdown.state
+
+/// The same page, that knows nothing of which blocks changed since.
+priv fn forgetful(f: OpenFile) -> OpenFile {
+    let out = f.clone()
+    out.page.version = 1
+    out
+}
+
+/// What one page has other than the other, "" when they are alike.
+priv fn unlike(a: Page, b: Page) -> str {
+    if a.spans != b.spans || a.text != b.text { return "spans" }
+    if a.heights != b.heights { return "heights" }
+    if a.measured != b.measured || a.spaces != b.spaces { return "spaces" }
+    if a.drawn != b.drawn { return "drawn" }
+    if a.totals != b.totals { return "totals" }
+    for from in [0u64, 1, CHUNK - 1, CHUNK, CHUNK + 3] { for to in [CHUNK, 2 * CHUNK, a.heights.len()] { if from <= to && a.sum(from, to) != a.added(from, std.num.min(to, a.heights.len())) { return "sum" } } }
+    ""
+}
+
+/// Edits a page here and there; what it takes over must be as if it compared all.
+priv fn fit_run(from: u64, to: u64) -> str {
+    let news = ["x", "\n\n", "# ", "- ", "", "```\n", "\n\na\n\nb\n\n", "[r]: /two\n\n", "| a |\n|---|\n"]
+    let setting = Setting { width: 600.0, char_w: 8.0, scale: 1.0, plex: false, reading: false }
+    for seed in from..to {
+        let r = seed * 7919 + 11
+        let text = std.text.join(["# h${i}\n\npara [x][r] ${i % 7}\n\n- a\n- b\n\n" for i in 0..60 + seed % 200], "")
+        let f = OpenFile { doc: barkdown.document.Document.new("${text}[r]: /one\n") }
+        let at = Visible { top: 10.0, offset: 0.0, height: 500.0 }
+        for step in 0..40 {
+            for _ in 0..step % 3 {
+                r = (r * 1103515245 + 12345) % 2147483648
+                let a = r / 7 % (f.doc.text.len() + 1)
+                let b = if r / 64 % 3 == 0 { std.num.min(a + r / 128 % 40, f.doc.text.len()) } else { a }
+                f.doc.select(a, b)
+                let _ = f.doc.type_text(news[r / 1024 % 9])
+                if r / 4096 % 5 == 0 { let _ = f.doc.key(.Char { ch: 'z' }, ui.Mods { cmd: true }) }
+            }
+            r = (r * 1103515245 + 12345) % 2147483648
+            at.offset = (r / 64 % 9000).to_f32()
+            let g = if step > 25 { forgetful(f) } else { f.clone() }
+            let editor: Option<Edited> = if step % 4 == 0 { .Some(Edited { from: r / 512 % f.doc.blocks.len(), last: std.num.min(r / 512 % f.doc.blocks.len() + 1, f.doc.blocks.len() - 1) }) } else { .None }
+            let scroll = (f.plan_page(setting, editor, .None, at), g.plan_page(setting, editor, .None, at))
+            let drawn = [Drawn { ix: i, height: (20 + (i * r) % 90).to_f32() + 0.25 } for i in f.page.drawn[0].0..f.page.drawn[0].1]
+            let learned = (f.page.learn(drawn, at, true), g.page.learn(drawn, at, true))
+            let bad = unlike(f.page, g.page)
+            if bad.is_empty() && (scroll.0 != scroll.1 || learned.0 != learned.1) { bad = "scroll" }
+            if !bad.is_empty() { return "seed ${seed}, step ${step}: ${bad}" }
+        }
+    }
+    ""
+}
+
+test "a page fitted to an edit is as if it was compared as a whole" { assert fit_run(0, 60) == "" }
+test "a place on a long page is found whatever is skipped on the way" {
+    let p = Page { heights: [(1 + i * 37 % 50).to_f32() for i in 0..5 * CHUNK + 9] }
+    for i in 0..5 { p.totals.push(p.added(i * CHUNK, (i + 1) * CHUNK)) }
+    let slow = Page { heights: p.heights.clone() }
+    for editor in [Option<Edited>.None, .Some(Edited { from: 0, last: 3 }), .Some(Edited { from: 300, last: 900 }), .Some(Edited { from: CHUNK, last: CHUNK }), .Some(Edited { from: CHUNK - 1, last: CHUNK + 1 })] {
+        if editor is .Some(e) {
+            p.edited = .Some((e, 77.0))
+            slow.edited = p.edited
+        }
+        for at in 0..700 {
+            let y = (at * 53).to_f64()
+            assert p.find(5.0, editor) { _, end => end > y } == slow.find(5.0, editor) { _, end => end > y }
+            assert p.top_of(5.0, at * 2, editor) == slow.top_of(5.0, at * 2, editor)
+        }
+    }
+}
+test "changes too long ago to be remembered are found by comparing" {
+    let setting = Setting { width: 600.0, char_w: 8.0, scale: 1.0, plex: false, reading: false }
+    let at = Visible { top: 10.0, offset: 0.0, height: 500.0 }
+    let f = OpenFile { doc: barkdown.document.Document.new(std.text.join(["para ${i}" for i in 0..40], "\n\n")) }
+    let _ = f.plan_page(setting, .None, .None, at)
+    f.doc.select(0, 0)
+    let _ = f.doc.type_text("# a\n\n")
+    for _ in 0..20 {
+        let end = f.doc.text.len()
+        f.doc.select(end, end)
+        let _ = f.doc.type_text("x")
+    }
+    // Nothing was drawn, so all heights are guesses, as on a new page.
+    let g = OpenFile { doc: f.doc.clone() }
+    let _ = f.plan_page(setting, .None, .None, at)
+    let _ = g.plan_page(setting, .None, .None, at)
+    assert f.page.heights == g.page.heights && f.page.spaces == g.page.spaces
+}
+test "a height far down the page counts once it is drawn" {
+    let p = Page { heights: [1.0f32 for _ in 0..2 * CHUNK], measured: [false for _ in 0..2 * CHUNK], totals: [CHUNK.to_f64(), CHUNK.to_f64()] }
+    let _ = p.learn([Drawn { ix: CHUNK + 44, height: 11.0 }], Visible { top: 0.0, offset: 0.0, height: 500.0 }, true)
+    assert p.sum(0, 2 * CHUNK) == (2 * CHUNK + 10).to_f64()
+}

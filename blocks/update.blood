@@ -6,8 +6,8 @@
 namespace barkdown.blocks
 
 /// Turns the blocks of `old` into those of `new`, which has other text in place
-/// of `start..end`.
-pub fn update_blocks(mut blocks: Vec<Block>, old: str, new: str, start: u64, end: u64) {
+/// of `start..end`. Answers which of them stayed.
+pub fn update_blocks(mut blocks: Vec<Block>, old: str, new: str, start: u64, end: u64) -> Kept {
     let n = blocks.len()
     // The line of the edit may belong to the block above it now.
     let line = barkdown.source.line_start(old, start)
@@ -38,10 +38,21 @@ pub fn update_blocks(mut blocks: Vec<Block>, old: str, new: str, start: u64, end
             }
             out.append_move(move fresh)
             blocks = move out
-            return
+            return Kept { head: first, tail: n - next }
         }
     }
     blocks = parse_blocks(new)
+    Kept { head: 0, tail: 0 }
+}
+
+/// The last block starting at or before `at`, the first one if none does.
+pub fn block_at(blocks: Vec<Block>, at: u64) -> u64 {
+    let (lo, hi) = (0u64, blocks.len())
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if blocks[mid].start <= at { lo = mid + 1 } else { hi = mid }
+    }
+    std.num.max(lo, 1) - 1
 }
 
 /// Whether the parser starts anew at block `b`: after a blank line. Definitions
@@ -66,44 +77,4 @@ priv fn Shift.of(s: Shift, at: u64) -> u64 { at + s.more - s.less }
 priv fn Shift.block(s: Shift, mut b: Block) {
     b.start = s.of(b.start)
     b.end = s.of(b.end)
-    s.node(mut b.node)
-}
-
-priv fn Shift.node(s: Shift, mut node: Node) {
-    node = match move node {
-        .Heading { level, runs } => {
-            s.runs(mut runs)
-            .Heading { level, runs }
-        }
-        .Para { runs } => {
-            s.runs(mut runs)
-            .Para { runs }
-        }
-        .Code { text, lines, language } => .Code { text, lines: [s.of(at) for at in lines], language }
-        .Diagram { text, lines, language } => .Diagram { text, lines: [s.of(at) for at in lines], language }
-        .Raw { text, lines } => .Raw { text, lines: [s.of(at) for at in lines] }
-        .Rule => .Rule
-        .Quote { children } => {
-            for c in mut children { s.node(mut c) }
-            .Quote { children }
-        }
-        .List { ordered, start, items, tight } => {
-            for item in mut items { for c in mut item.children { s.node(mut c) } }
-            .List { ordered, start, items, tight }
-        }
-        .Table { rows, aligns } => {
-            for row in mut rows { for c in mut row {
-                c.start = s.of(c.start)
-                s.runs(mut c.runs)
-            } }
-            .Table { rows, aligns }
-        }
-    }
-}
-
-priv fn Shift.runs(s: Shift, mut runs: Vec<Run>) {
-    for r in mut runs {
-        r.src = md.Span { start: s.of(r.src.start), end: s.of(r.src.end) }
-        s.runs(mut r.alt)
-    }
 }

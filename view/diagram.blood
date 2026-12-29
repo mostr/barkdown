@@ -109,9 +109,9 @@ fn Pen.render_diagram(mut p: Pen, text: str, lines: Vec<u64>, language: str, at:
         }
     }
     let body = text.trim_end()
-    let from = lines.get(0) ?? p.app.file().doc.source_start(p.block)
+    let from = p.line_at(lines, 0)
     let rows = std.text.split(body, "\n")
-    let to = (lines.get(rows.len() - 1) ?? from) + rows[rows.len() - 1].len()
+    let to = (if rows.len() <= lines.len() { p.line_at(lines, rows.len() - 1) } else { from }) + rows[rows.len() - 1].len()
     p.rows.push(barkdown.layout.RenderedRow { x: at.x, y: at.y, w: at.width, h: size.h, inset, at: from, pieces: [barkdown.layout.Piece { text: body.clone(), src: md.Span { start: from, end: to }, w: size.w, whole: true }] })
     size.h
 }

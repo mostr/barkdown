@@ -14,7 +14,9 @@ priv fn parse_part(src: str, from: u64, to: u64) -> Vec<Block> {
     if from == 0 && head > 0 { out.push(raw_block(src, 0, head)) }
     let at = head
     md.parse_events(src[head..to], .Gfm, |batch, mut inlines| {
-        for b in move blocks_from_batch(Source { batch, shift: head }, mut inlines) {
+        for b in move blocks_from_batch(batch, mut inlines) {
+            b.start += head
+            b.end += head
             push_hidden(mut out, src, at, b.start)
             at = b.end
             out.push(move b)
@@ -38,8 +40,8 @@ priv fn push_hidden(mut out: Vec<Block>, src: str, from: u64, to: u64) {
 }
 
 priv fn raw_block(src: str, start: u64, end: u64) -> Block {
-    let lines: Vec<u64> = [start]
-    for i in start..end { if src.byte(i) == '\n' { lines.push(i + 1) } }
+    let lines: Vec<u64> = [0]
+    for i in start..end { if src.byte(i) == '\n' { lines.push(i + 1 - start) } }
     Block { start, end, node: .Raw { text: src[start..end].clone(), lines } }
 }
 
@@ -79,17 +81,18 @@ pub fn prose(src: str) -> Vec<md.Span> {
     let out: Vec<md.Span> = []
     let head = front_matter_end(src)
     md.parse_events(src[head..], .Gfm, |batch, mut _inlines| {
-        let source = Source { batch, shift: head }
         for ev in batch.events {
             match ev {
-                .Heading { text, .. } | .Para { text, .. } => out.push(source.place(text))
-                .Table { text, layout } => { for row in table_cells(batch, text, layout) { for cell in row { out.push(source.place(cell)) } } }
+                .Heading { text, .. } | .Para { text, .. } => out.push(moved(batch.source_span(text), head))
+                .Table { text, layout } => { for row in table_cells(batch, text, layout) { for cell in row { out.push(moved(batch.source_span(cell), head)) } } }
                 _ => ()
             }
         }
     })
     out
 }
+
+priv fn moved(span: md.Span, by: u64) -> md.Span { md.Span { start: span.start + by, end: span.end + by } }
 
 @derive(Copy)
 priv enum FrameKind { Quote, List, Item }
@@ -144,14 +147,15 @@ priv fn Builder.finish_all(mut b: Builder, count: u64, end: u64) {
     }
 }
 
-priv fn blocks_from_batch(source: Source, mut inlines: md.Inlines) -> Vec<Block> {
+priv fn blocks_from_batch(batch: md.Batch, mut inlines: md.Inlines) -> Vec<Block> {
     let b = Builder {}
-    let text = source.batch.text
+    let text = batch.text
     let last_end: u64 = 0
-    for i in 0..source.batch.events.len() {
-        let (start, end) = (source.shift + source.batch.sources[i].start, source.shift + source.batch.sources[i].end)
+    for i in 0..batch.events.len() {
+        let (start, end) = (batch.sources[i].start, batch.sources[i].end)
         last_end = end
-        match source.batch.events[i] {
+        let source = Source { batch, block: if b.open.is_empty() { start } else { b.start } }
+        match batch.events[i] {
             .Quote { count } => { for _ in 0..count { b.begin(Frame { kind: .Quote }, start) } }
             .EndQuote { count } | .EndList { count, .. } => b.finish_all(count, end)
             .Item { kind, position, task } => {

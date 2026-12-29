@@ -2,17 +2,18 @@
 /// text in order but not its place, so it is followed through the source.
 namespace barkdown.blocks
 
-/// What the parser reads, and how far on in the document that starts.
+/// What the parser reads, and where in it the top-level block starts that is
+/// being built.
 @derive(Copy)
-struct Source { batch: view md.Batch, shift: u64 }
+struct Source { batch: view md.Batch, block: u64 }
 
-/// Where the parsed text `span` is in the document.
+/// Where the parsed text `span` is in the block.
 fn Source.place(s: Source, span: md.Span) -> md.Span {
     let at = s.batch.source_span(span)
-    md.Span { start: s.shift + at.start, end: s.shift + at.end }
+    md.Span { start: at.start - s.block, end: at.end - s.block }
 }
 
-/// Where each line of the parsed text `span` starts in the document.
+/// Where each line of the parsed text `span` starts in the block.
 fn Source.lines(s: Source, span: md.Span) -> Vec<u64> {
     let out: Vec<u64> = []
     let at = span.start

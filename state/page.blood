@@ -14,6 +14,8 @@ priv const BEYOND: f64 = 1.0
 /// far too many: this many times the room at the most.
 priv const EXCESS: f64 = 3.0
 
+priv const CHUNK: u64 = 256
+
 /// What the heights of blocks depend on besides their text.
 @derive(Copy, Eq)
 pub struct Setting {
@@ -56,6 +58,8 @@ pub struct Page {
     spans: Vec<(u64, u64)> = []
     /// How tall each block is when rendered, with the space after it.
     heights: Vec<f32> = []
+    /// The sum of every `CHUNK` of them, to find a place without adding up all.
+    totals: Vec<f64> = []
     /// Whether it was drawn like that, or else is a guess.
     pub measured: Vec<bool> = []
     /// How much of each height is the space after it.
@@ -112,9 +116,10 @@ pub fn OpenFile.plan_page(mut f: OpenFile, setting: Setting, editor: Option<Edit
 priv fn Page.unchanged(p: Page, doc: barkdown.document.Document) -> (u64, u64) {
     let (n, old) = (doc.blocks.len(), p.spans.len())
     let most = std.num.min(n, old)
-    let head: u64 = 0
+    let kept = doc.kept_since(p.version)
+    let head = std.num.min(kept.head, most)
     while head < most && p.is_same(doc, head, head) { head += 1 }
-    let tail: u64 = 0
+    let tail = std.num.min(kept.tail, most - head)
     while tail < most - head && p.is_same(doc, old - 1 - tail, n - 1 - tail) { tail += 1 }
     (head, tail)
 }
@@ -131,9 +136,6 @@ priv fn Page.is_same(p: Page, doc: barkdown.document.Document, i: u64, k: u64) -
 priv fn Page.fit(mut p: Page, doc: barkdown.document.Document, setting: Setting, kept: Option<(u64, u64)>) {
     let (n, old) = (doc.blocks.len(), p.spans.len())
     let (head, tail) = kept ?? (0, 0)
-    let heights = Vec.with_capacity<f32>(n)
-    let measured = Vec.with_capacity<bool>(n)
-    let spaces = Vec.with_capacity<f32>(n)
     // Between two changes, a block with the same text is as tall, wherever it was.
     // A link or picture may look different once what it refers to changed.
     let redefined = false
@@ -143,20 +145,52 @@ priv fn Page.fit(mut p: Page, doc: barkdown.document.Document, setting: Setting,
     }
     let between = Map.new<str, u64>()
     if kept is .Some(_) { for k in head..old - tail { if p.measured[k] { between.insert(p.text[p.spans[k].0..p.spans[k].1].clone(), k) } } }
-    for i in 0..n {
+    // Blocks before `from` and from `to` on are the same, and have the same next to
+    // them. Others may only have the same text.
+    let (from, to) = (0u64, n)
+    if kept is .Some(_) && !redefined {
+        let same = doc.kept_since(p.version)
+        from = std.num.max(std.num.min(head, same.head), 1) - 1
+        to = n - std.num.min(tail, same.tail)
+    }
+    let heights: Vec<f32> = []
+    let measured: Vec<bool> = []
+    let spaces: Vec<f32> = []
+    for i in from..to {
         let was: Option<u64> = if kept is .None || redefined && doc.text[doc.blocks[i].start..doc.blocks[i].end].contains("[") { .None } else if i < head { .Some(i) } else if i >= n - tail { .Some(i + old - n) } else { try { .Some(between.get(doc.text[doc.blocks[i].start..doc.blocks[i].end])?) } catch { std.NotFound { .. } => .None } }
         let space = if i + 1 < n { barkdown.layout.space_between(doc.blocks[i].node, doc.blocks[i + 1].node, setting.scale) } else { barkdown.layout.SPACE * setting.scale }
         heights.push(if was is .Some(k) { p.heights[k] + (space - p.spaces[k]) } else { barkdown.layout.estimate(doc.blocks[i].node, setting.width, setting.scale, setting.char_w, !setting.reading && doc.takes_language(i)) + space })
         measured.push(if was is .Some(k) { p.measured[k] } else { false })
         spaces.push(space)
     }
-    p.heights = move heights
-    p.measured = move measured
-    p.spaces = move spaces
+    let gone = to + old - n
+    put(mut p.heights, from, gone, move heights)
+    put(mut p.measured, from, gone, move measured)
+    put(mut p.spaces, from, gone, move spaces)
     p.spans = [(b.start, b.end) for b in doc.blocks]
-    p.text = doc.text.clone()
+    p.text.clear()
+    p.text.push(doc.text)
     p.setting = .Some(setting)
     p.version = doc.version
+    p.totals = []
+    for i in 0..n / CHUNK { p.totals.push(p.added(i * CHUNK, (i + 1) * CHUNK)) }
+}
+
+/// Puts `new` in place of `from..to`.
+priv fn put<T: Copy>(mut v: Vec<T>, from: u64, to: u64, move new: Vec<T>) {
+    if to - from == new.len() {
+        let i = from
+        for x in move new {
+            v[i] = x
+            i += 1
+        }
+        return
+    }
+    let out = Vec.with_capacity<T>(v.len() - (to - from) + new.len())
+    for x in v[..from] { out.push(x.clone()) }
+    for x in move new { out.push(x) }
+    for x in v[to..] { out.push(x.clone()) }
+    v = move out
 }
 
 // --- Where blocks are ---------------------------------------------------------
@@ -170,18 +204,36 @@ priv fn Page.step(p: Page, i: u64, editor: Option<Edited>) -> (u64, f64) {
     (next, p.sum(i, next))
 }
 
-priv fn Page.sum(p: Page, from: u64, to: u64) -> f64 {
+fn Page.sum(p: Page, from: u64, to: u64) -> f64 {
+    let end = std.num.min(to, p.heights.len())
     let h: f64 = 0.0
-    for i in from..std.num.min(to, p.heights.len()) { h += p.heights[i].to_f64() }
+    let i = from
+    while i < end {
+        let next = std.num.min((i / CHUNK + 1) * CHUNK, end)
+        h += if next - i == CHUNK { p.totals[i / CHUNK] } else { p.added(i, next) }
+        i = next
+    }
+    h
+}
+
+fn Page.added(p: Page, from: u64, to: u64) -> f64 {
+    let h: f64 = 0.0
+    for i in from..to { h += p.heights[i].to_f64() }
     h
 }
 
 /// The first step that `is_it` says so of, from where it starts and ends; else
-/// the end of the text.
-priv fn Page.find(p: Page, top: f32, editor: Option<Edited>, is_it: |u64, f64| -> bool) -> (u64, f64) {
+/// the end of the text. It has to say so of all steps after that one, too.
+fn Page.find(p: Page, top: f32, editor: Option<Edited>, is_it: |u64, f64| -> bool) -> (u64, f64) {
     let y = top.to_f64()
     let i: u64 = 0
     while i < p.heights.len() {
+        let k = i / CHUNK
+        if i % CHUNK == 0 && k < p.totals.len() && !(editor is .Some(e) && e.from >= i && e.from < i + CHUNK) && !is_it(i + CHUNK, y + p.totals[k]) {
+            y += p.totals[k]
+            i += CHUNK
+            continue
+        }
         let (next, h) = p.step(i, editor)
         if is_it(next, y + h) { return (i, y) }
         y += h
@@ -191,7 +243,7 @@ priv fn Page.find(p: Page, top: f32, editor: Option<Edited>, is_it: |u64, f64| -
 }
 
 /// Where the step with block `k` starts.
-priv fn Page.top_of(p: Page, top: f32, k: u64, editor: Option<Edited>) -> (u64, f64) { p.find(top, editor) { next, _ => k < next } }
+fn Page.top_of(p: Page, top: f32, k: u64, editor: Option<Edited>) -> (u64, f64) { p.find(top, editor) { next, _ => k < next } }
 
 // --- What stays where it is ---------------------------------------------------
 
@@ -360,6 +412,7 @@ pub fn Page.learn(mut p: Page, drawn: Vec<Drawn>, at: Visible, settled: bool) ->
             p.edited = .Some((e, d.height))
             continue
         }
+        if d.ix / CHUNK < p.totals.len() { p.totals[d.ix / CHUNK] += d.height.to_f64() - p.heights[d.ix].to_f64() }
         p.heights[d.ix] = d.height
         p.measured[d.ix] = true
     }
