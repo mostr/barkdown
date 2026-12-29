@@ -1,0 +1,231 @@
+// In the namespace of the undo steps, to look into them.
+namespace barkdown.document
+
+/// How many bytes of text undo and redo hold on to.
+priv fn held(d: Document) -> u64 {
+    let n: u64 = 0
+    for steps in [d.history.undo.clone(), d.history.redo.clone()] {
+        for step in steps { for change in step.changes { for p in change { n += p.old.len() + p.new.len() } } }
+    }
+    n
+}
+
+test "a step of undo holds what changed, not the document" {
+    let filler = std.text.join(["line ${i}\n\n" for i in 0..2000], "")
+    let text = "${filler}a dog\n\n${filler}- [ ] a dog\n"
+    let d = Document.new(text)
+    let at = text.find("a dog") ?? 0
+    d.select(at, at)
+    for ch in ["x", "y", " ", "z"] { let _ = d.type_text(ch) }
+    d.replace([(0, 4), (text.len() + 3, text.len() + 4)], "new")
+    d.toggle_task(d.blocks.len() - 1, 0)
+    let now = d.text.clone()
+    assert held(d) > 0 && held(d) < 100
+    let cmd = ui.Mods { cmd: true }
+    for _ in 0..10 { let _ = d.key(.Char { ch: 'z' }, cmd) }
+    assert d.text == text && held(d) > 0 && held(d) < 100
+    for _ in 0..10 { let _ = d.key(.Char { ch: 'z' }, ui.Mods { cmd: true, shift: true }) }
+    assert d.text == now && now != text
+}
+test "formatting holds the marks, not what is between them" {
+    let text = "a\n\n${std.text.join(["```\ncode\n```\n\n" for _ in 0..1000], "")}b"
+    let d = Document.new(text)
+    let _ = d.enter(0, 0)
+    d.select_all()
+    let _ = d.key(.Char { ch: 'b' }, ui.Mods { cmd: true })
+    assert d.text.starts_with("**a**\n") && d.text.ends_with("\n**b**") && held(d) == 8
+    let _ = d.key(.Char { ch: 'z' }, ui.Mods { cmd: true })
+    assert d.text == text
+}
+test "deletes in a row are one change, whatever letters go" {
+    for (key, at) in [(ui.KeyIn.Delete, 0u64), (ui.KeyIn.Backspace, 200)] {
+        let text = "${std.text.join(["aabb" for _ in 0..50], "")}\n\nend"
+        let d = Document.new(text)
+        let _ = d.enter(0, at)
+        for _ in 0..100 { let _ = d.key(key, ui.Mods {}) }
+        let last = d.history.undo.len() - 1
+        assert last == 0 && d.history.undo[last].changes.len() == 1 && held(d) == 100
+        let _ = d.key(.Char { ch: 'z' }, ui.Mods { cmd: true })
+        assert d.text == text
+    }
+}
+test "a reload holds the lines that changed" {
+    provide { std.sys.MemFs } {
+        let filler = std.text.join(["line ${i}\n\n" for i in 0..2000], "")
+        std.sys.write_text("/a.md", "one\n\n${filler}two\n\n${filler}three\n")?
+        let d = Document.load("/a.md")?
+        let was = d.text.clone()
+        let now = "${std.text.join(["new ${i}\n" for i in 0..30], "")}one\n\n${filler}2\n\n${filler}"
+        std.sys.write_text("/a.md", now)?
+        let _ = d.check_file()
+        assert d.text == now && held(d) < 500
+        let _ = d.key(.Char { ch: 'z' }, ui.Mods { cmd: true })
+        assert d.text == was
+    }
+}
+test "taking a long change apart by lines leads to the same text" {
+    let lines = ["a\n", "b\n", "\n", "\n", "long line\n", "é\n", "ĩ\n", "c"]
+    let r: u64 = 7
+    for _ in 0..3000 {
+        let texts: Vec<str> = []
+        for _ in 0..2 {
+            let t = ""
+            r = (r * 1103515245 + 12345) % 2147483648
+            for _ in 0..r / 65536 % 30 {
+                r = (r * 1103515245 + 12345) % 2147483648
+                t.push(lines[r / 65536 % 8])
+            }
+            texts.push(move t)
+        }
+        let d = Document.new("x${texts[0]}")
+        let patches = by_lines(Patch { at: 1, old: texts[0].clone(), new: texts[1].clone() })
+        if patches.is_empty() {
+            assert texts[0] == texts[1]
+            continue
+        }
+        apply(mut d, patches)
+        assert d.text == "x${texts[1]}"
+        apply(mut d, inverse(patches))
+        assert d.text == "x${texts[0]}"
+    }
+}
+test "a letter that ends in the same byte as the one it replaces" {
+    let d = Document.new("é")
+    d.select(0, 2)
+    let _ = d.type_text("ĩ")
+    assert d.text == "ĩ"
+    let _ = d.key(.Char { ch: 'z' }, ui.Mods { cmd: true })
+    assert d.text == "é"
+    let _ = d.key(.Char { ch: 'z' }, ui.Mods { cmd: true, shift: true })
+    assert d.text == "ĩ"
+}
+test "formatting that brings back the same marks is no undo step" {
+    let d = Document.new("-    **1**#ara **b** ż")
+    let _ = d.enter(0, 0)
+    d.select(19, 20)
+    let _ = d.key(.Char { ch: 'b' }, ui.Mods { cmd: true })
+    assert d.text == "-    **1**#ara **b** ż" && d.history.undo.is_empty()
+}
+test "typing in two places by turns is one change of each" {
+    let text = "one\n\ntwo\n\nend"
+    let d = Document.new(text)
+    for i in 0..40 {
+        let _ = d.enter(i % 2, 3)
+        let _ = d.type_text("x")
+    }
+    let last = d.history.undo.len() - 1
+    assert last == 0 && d.history.undo[last].changes.len() == 1 && held(d) == 40
+    let _ = d.key(.Char { ch: 'z' }, ui.Mods { cmd: true })
+    assert d.text == text
+}
+test "changes taken into one lead to the same text, there and back" {
+    let r: u64 = 5
+    for _ in 0..3000 {
+        let d = Document.new("abcdefghijklmnopqrst")
+        let changes: Vec<Vec<Patch>> = []
+        for _ in 0..12 {
+            r = (r * 1103515245 + 12345) % 2147483648
+            let a = r / 65536 % (d.text.len() + 1)
+            let b = std.num.min(a + r / 1024 % 4, d.text.len())
+            let next: Vec<Patch> = [Patch { at: a, old: d.text[a..b].clone(), new: ["", "x", "yz", "abc"][r / 4096 % 4].clone() }]
+            apply(mut d, next)
+            add_change(mut changes, move next)
+        }
+        let again = Document.new("abcdefghijklmnopqrst")
+        for change in changes { apply(mut again, change) }
+        assert again.text == d.text
+        for i in 0..changes.len() { apply(mut again, inverse(changes[changes.len() - 1 - i])) }
+        assert again.text == "abcdefghijklmnopqrst"
+    }
+}
+test "a change of places far apart" {
+    let text = std.text.join(["here [x][r]\n\n${"line\n".repeat(1000)}\n" for _ in 0..12], "")
+    let d = Document.new("${text}[r]: /one\n")
+    let was = d.text.clone()
+    let patches: Vec<Patch> = [Patch { at: i * 5014, old: "here", new: "- ```" } for i in 0..12]
+    apply(mut d, patches)
+    assert d.text == was.replace("here", "- ```") && d.words() == Document.new(d.text).words() && d.blocks.len() == Document.new(d.text).blocks.len()
+    apply(mut d, inverse(patches))
+    assert d.text == was && d.blocks.len() == Document.new(was).blocks.len()
+}
+test "a reload holds the lines that changed, wherever they went" {
+    provide { std.sys.MemFs } {
+        let same = "# heading xyz\r".repeat(3000)
+        let lines = std.text.join(["# heading ${i}\n" for i in 0..3000], "")
+        let long = std.text.join(["# API v1 endpoint ${i}\nUse [client v1](doc.md) to ${"word ".repeat(40)}finish.\n" for i in 0..200], "")
+        for (old, new, most) in [(long.clone(), long.replace("v1", "v2"), 800u64), ("A\n\n${long.replace("to word", "word\nword")}B", "X\n\n${long.replace("to word", "word word")}Y", 1000), (long.clone(), "new\n\n${long.replace("v1", "v2")}", 806), ("A\r${same}B", "Z\r${same}Y", 10u64), ("${lines}B", "${"# x\n".repeat(2500)}${lines}Y", 10100), ("first\n${lines}B", "C\n${lines}first\n", 40), ("Summary\n\n${lines}${lines}", "${lines}${lines}Summary\n\n", 18)] {
+            std.sys.write_text("/a.md", old)?
+            let d = Document.load("/a.md")?
+            std.sys.write_text("/a.md", new)?
+            let _ = d.check_file()
+            assert d.text == new && held(d) <= most
+            let _ = d.key(.Char { ch: 'z' }, ui.Mods { cmd: true })
+            assert d.text == old
+        }
+    }
+}
+test "many changed lines hold only their other letters" {
+    let gap = "\n\n${"word word\n\n".repeat(5)}"
+    let cmd = ui.Mods { cmd: true }
+    for n in [149u64, 150, 400] {
+        let old = std.text.join(["## Endpoint ${i} v1" for i in 0..n], gap)
+        let new = old.replace("v1", "v2")
+        let d = Document.new(old)
+        d.select(0, old.len())
+        let _ = d.paste(new)
+        assert d.text == new && held(d) == 2 * n
+        let _ = d.key(.Char { ch: 'z' }, cmd)
+        assert d.text == old
+    }
+}
+test "a new line among changed ones leaves the others in pairs" {
+    let long = std.text.join(["## API ${i}\n${"word ".repeat(650)}v1\n\n" for i in 0..1000], "")
+    let short = std.text.join(["## Example ${i} v1\n${"text ".repeat(20)}v1\n" for i in 0..100], "")
+    let signs = std.text.join(["## 索引 ${i} v1\n" for i in 0..100], "")
+    for (old, new, most) in [
+        ("A\n\n${long}${short}B", "X\n\n${long}# Examples\n${short}Y", 2415u64),
+        ("A\n\n## 索引\n${signs}B", "X\n\n## 素材\n## 索引表\n${signs}Y", 217),
+        ("A\n\n# 木\n${signs.replace("## 索引", "# 木材")}B", "X\n\n# 雨\n# 木材\n${signs.replace("## 索引", "# 木材")}Y", 213),
+        ("A\n\n## Red\n${signs.replace("索引", "Red")}B", "X\n\n## Sun\n${signs.replace("索引", "Red")}Y", 210)
+    ] {
+        let sum: u64 = 0
+        for p in by_lines(Patch { at: 0, old: old.clone(), new: new.replace("v1", "v2") }) { sum += p.old.len() + p.new.len() }
+        assert sum <= most
+    }
+}
+test "a section in a paste with many other lines leaves those below as they are" {
+    let heads = std.text.join(["## Endpoint ${i} v1\n" for i in 0..200], "")
+    let part = "Use command ${"word ".repeat(20)} for it. ${"text ".repeat(40)}end.\n\n"
+    let parts = std.text.join(["## Resource ${i}\n${i} ${part}" for i in 0..300], "")
+    let more = "## Resource 1000\n1000 ${part}"
+    let old = "${heads}\n${parts}B"
+    let new = "${heads.replace("v1", "v2")}\n${more}${parts}Y"
+    for (a, b) in [(old.clone(), new.clone()), (new.clone(), old.clone())] {
+        let d = Document.new(a)
+        d.select(0, a.len())
+        let _ = d.paste(b)
+        assert d.text == b && held(d) <= 402 + more.len()
+        let _ = d.key(.Char { ch: 'z' }, ui.Mods { cmd: true })
+        assert d.text == a
+    }
+}
+test "a paste holds no patches for what stayed" {
+    let old = std.text.join(["${if i % 10 == 0 { "## Endpoint ${i} v1\n\n" } else { "" }}Use command ${i} ${"word ".repeat(9)}\n\n" for i in 0..2000], "").trim().clone()
+    let d = Document.new(old)
+    d.select(0, old.len())
+    let _ = d.paste(old.replace("v1\n", "v2\n"))
+    let step = d.history.undo[0].clone()
+    assert held(d) == 400 && step.changes.len() == 1 && step.changes[0].len() == 200
+}
+test "a line that moved in a paste takes nothing else along" {
+    let heads = std.text.join(["## Endpoint ${i} v1\n" for i in 0..150], "")
+    let part = std.text.join(["# heading ${i}\n" for i in 0..100], "").repeat(2)
+    let old = "${heads}Summary\n${part}${part.repeat(4)}B"
+    let new = "${heads.replace("v1", "v2")}${part}Summary\n${part.repeat(4)}Y"
+    for (a, b) in [(old.clone(), new.clone()), (new.clone(), old.clone())] {
+        let d = Document.new(a)
+        d.select(0, a.len())
+        let _ = d.paste(b)
+        assert d.text == b && held(d) == 318
+    }
+}

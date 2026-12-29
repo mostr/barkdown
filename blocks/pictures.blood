@@ -4,7 +4,7 @@ namespace barkdown.blocks
 /// The target of every picture, in order.
 pub fn picture_targets(blocks: Vec<Block>) -> Vec<str> {
     let out: Vec<str> = []
-    for b in blocks { from_node(b.node, mut out) }
+    for b in blocks { if b.pictures { from_node(b.node, mut out) } }
     out
 }
 

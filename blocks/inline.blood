@@ -2,17 +2,18 @@
 /// text in order but not its place, so it is followed through the source.
 namespace barkdown.blocks
 
-/// What the parser reads, and how far on in the document that starts.
+/// What the parser reads, and where in it the top-level block starts that is
+/// being built.
 @derive(Copy)
-struct Source { batch: view md.Batch, shift: u64 }
+struct Source { batch: view md.Batch, block: u64 }
 
-/// Where the parsed text `span` is in the document.
+/// Where the parsed text `span` is in the block.
 fn Source.place(s: Source, span: md.Span) -> md.Span {
     let at = s.batch.source_span(span)
-    md.Span { start: s.shift + at.start, end: s.shift + at.end }
+    md.Span { start: std.num.max(at.start, s.block) - s.block, end: std.num.max(at.end, s.block) - s.block }
 }
 
-/// Where each line of the parsed text `span` starts in the document.
+/// Where each line of the parsed text `span` starts in the block.
 fn Source.lines(s: Source, span: md.Span) -> Vec<u64> {
     let out: Vec<u64> = []
     let at = span.start
@@ -35,7 +36,8 @@ priv struct Follower {
     runs: Vec<Run> = []
 }
 
-priv fn inline_runs(mut inlines: md.Inlines, source: Source, span: md.Span) -> Vec<Run> {
+/// `told` is only room for text, always empty in between.
+priv fn inline_runs(mut inlines: md.Inlines, mut told: std.bytes.Bytes, source: Source, span: md.Span) -> Vec<Run> {
     let f = Follower { text: std.text.from_utf8_slice(span.slice(source.batch.text)) ?? "", base: span.start }
     let bold: u64 = 0
     let italic: u64 = 0
@@ -44,10 +46,16 @@ priv fn inline_runs(mut inlines: md.Inlines, source: Source, span: md.Span) -> V
     // Inside a picture all text is alt text. It stays the picture's own: where
     // `f.runs` and the source were when it began.
     let picture: Option<(str, u64, u64)> = .None
+    // Text comes in pieces. With a `[`, which ones depends on link definitions elsewhere.
+    let is_sure = std.bytes.find_byte(source.batch.text, span.start, span.end, '[') >= span.end
     inlines.parse(span.slice(source.batch.text)) { ev =>
         let style = RunStyle { bold: bold > 0, italic: italic > 0, strike: strike > 0, link: link is .Some(_) }
+        if !(ev is .Text { .. }) && told.len() > 0 {
+            f.push(source, told.view_of(), style, link, true)
+            told.clear()
+        }
         match ev {
-            .Text { text } => f.push(source, text, style, link, true)
+            .Text { text } => { if is_sure { f.push(source, text, style, link, true) } else { told.push_bytes(text) } }
             .Code { text } => {
                 let ticks = barkdown.source.run_len(f.text, f.at, f.text.len(), '`')
                 f.at += ticks
@@ -63,11 +71,11 @@ priv fn inline_runs(mut inlines: md.Inlines, source: Source, span: md.Span) -> V
             }
             .Open { tag } => {
                 match tag { .Em => italic += 1, .Strong => bold += 1, .Del => strike += 1 }
-                f.skip("*_~", if tag is .Em { 1 } else { 2 })
+                f.skip_mark(tag)
             }
             .Close { tag } => {
                 match tag { .Em => italic -= 1, .Strong => bold -= 1, .Del => strike -= 1 }
-                f.skip("*_~", if tag is .Em { 1 } else { 2 })
+                f.skip_mark(tag)
             }
             .Link { dest, .. } => {
                 link = .Some(std.text.from_utf8_slice(dest) ?? "")
@@ -92,15 +100,30 @@ priv fn inline_runs(mut inlines: md.Inlines, source: Source, span: md.Span) -> V
             }
         }
     }
+    if told.len() > 0 {
+        f.push(source, told.view_of(), RunStyle { bold: bold > 0, italic: italic > 0, strike: strike > 0, link: link is .Some(_) }, link, true)
+        told.clear()
+    }
     f.runs
 }
 
-priv fn Follower.place(f: Follower, source: Source, from: u64, to: u64) -> md.Span { source.place(md.Span { start: f.base + from, end: f.base + to }) }
+/// Never past the end of the text: what the parser read next is not told.
+priv fn Follower.place(f: Follower, source: Source, from: u64, to: u64) -> md.Span {
+    let end = f.text.len()
+    if from >= end && end > 0 {
+        let last = source.place(md.Span { start: f.base + end - 1, end: f.base + end }).end
+        return md.Span { start: last, end: last }
+    }
+    source.place(md.Span { start: f.base + from, end: f.base + std.num.min(to, end) })
+}
 
 /// Past up to `most` bytes of Markdown out of `marks`.
 priv fn Follower.skip(mut f: Follower, marks: str, most: u64) {
     for _ in 0..most { if f.at < f.text.len() && barkdown.source.is_one_of(f.text.byte(f.at), marks) { f.at += 1 } }
 }
+
+/// Past what begins or ends `tag`. Text is struck out by one `~`, too.
+priv fn Follower.skip_mark(mut f: Follower, tag: md.Tag) { match tag { .Em => f.skip("*_", 1), .Strong => f.skip("*_", 2), .Del => f.skip("~", 2) } }
 
 /// Past the `](target)` or `][label]` behind the text of a link or picture.
 priv fn Follower.skip_target(mut f: Follower) {
@@ -109,8 +132,21 @@ priv fn Follower.skip_target(mut f: Follower) {
     if f.text.byte(f.at) == '(' {
         f.at = barkdown.source.target_end(f.text, f.at)
     } else if f.text.byte(f.at) == '[' {
-        f.at = std.num.min(barkdown.source.closing_bracket(f.text, f.at, f.text.len()) + 1, f.text.len())
+        f.at = label_end(f.text, f.at)
     }
+}
+
+/// Behind the `[label]` or `[]` at `at`; `at` when it is none.
+priv fn label_end(text: str, at: u64) -> u64 {
+    let end = barkdown.source.closing_bracket(text, at, text.len())
+    if end >= text.len() || end > at + 1 && (std.text.skip_bytes(text, at + 1) { c => c == ' ' || c == '\t' || c == '\n' || c == '\r' }) >= end { return at }
+    // Another bracket in it would have to be escaped.
+    let i = at + 1
+    while i < end {
+        if text.byte(i) == '[' { return at }
+        i += if text.byte(i) == '\\' { 2 } else { 1 }
+    }
+    end + 1
 }
 
 /// How far on the next text is looked for, at the most. It is right there, or
@@ -126,6 +162,16 @@ priv fn Follower.push(mut f: Follower, source: Source, body: [u8], style: RunSty
     let end = std.num.min(f.at + FAR, f.text.len())
     while start < end && !follow(f.text, start, text, is_prose, mut steps) { start += 1 }
     if start >= end {
+        // Then word by word, so that not all of it is lost for one mark.
+        if is_prose && std.bytes.find_byte(body, 0, body.len(), ' ') + 1 < body.len() {
+            let from: u64 = 0
+            while from < body.len() {
+                let to = std.num.min(std.bytes.find_byte(body, from, body.len(), ' ') + 1, body.len())
+                f.push(source, body[from..to], style, dest, true)
+                from = to
+            }
+            return
+        }
         // Never so, as far as is known. Somewhere in the rest is good enough.
         return f.runs.push(Run { text, src: f.place(source, std.num.min(f.at, f.text.len()), f.text.len()), style, dest: dest.clone() })
     }
@@ -233,12 +279,12 @@ priv fn table_cells(batch: md.Batch, text: md.Span, layout: md.TableLayout) -> V
     out
 }
 
-priv fn table_node(mut inlines: md.Inlines, source: Source, text: md.Span, layout: md.TableLayout) -> Node {
+priv fn table_node(mut inlines: md.Inlines, mut told: std.bytes.Bytes, source: Source, text: md.Span, layout: md.TableLayout) -> Node {
     let rows: Vec<Vec<Cell>> = []
     for spans in table_cells(source.batch, text, layout) {
         let row: Vec<Cell> = []
         // An empty cell still holds its column.
-        for cell in spans { row.push(Cell { start: source.place(cell).start, runs: inline_runs(mut inlines, source, cell) }) }
+        for cell in spans { row.push(Cell { start: source.place(cell).start, runs: inline_runs(mut inlines, mut told, source, cell) }) }
         rows.push(move row)
     }
     Node.Table { rows, aligns: [c.align for c in source.batch.columns[layout.start..layout.end]] }

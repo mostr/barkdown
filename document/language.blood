@@ -35,7 +35,9 @@ pub fn Document.set_language(mut d: Document, language: str, typing: bool = fals
     let rest = word
     while rest < end && d.text.byte(rest) != ' ' { rest += 1 }
     if d.text[word..rest] == language { return }
-    as_step(mut d, if typing { .Language } else { .None }) { mut d => splice(mut d, at, if language.is_empty() { end } else { rest }, language) }
+    begin(mut d)
+    splice(mut d, at, if language.is_empty() { end } else { rest }, language)
+    record(mut d, if typing { .Language } else { .None })
     d.editor = .Some(Editor { sel, ..editor_on(d, ix, 0) })
 }
 
@@ -45,8 +47,8 @@ pub fn Document.take_back_fence(mut d: Document) {
     let .Some(e) = d.editor else { return }
     if !e.is_code() || !e.text.is_empty() { return }
     let (start, end) = (d.blocks[e.block].start, content_end(d, e.block))
-    as_step(mut d, .None) { mut d =>
-        splice(mut d, start, end, "``")
-        place(mut d, start + 2)
-    }
+    begin(mut d)
+    splice(mut d, start, end, "``")
+    place(mut d, start + 2)
+    record(mut d, .None)
 }

@@ -8,20 +8,51 @@ pub struct Document {
     /// Where the caret is; `.None` while just reading.
     pub editor: Option<Editor> = .None
     pub file: File = File {}
-    /// Counts parses, so others can tell when the text changed.
+    /// Counts changes of the text, so others can tell when there was one.
     pub version: u64 = 1
-    /// Whitespace-separated words in the text.
-    pub words: u64 = 0
     history: History = History {}
+    word_count: u64 = 0
+    /// What the last few changes left as it was, the newest last.
+    kept: Vec<barkdown.blocks.Kept> = []
 }
 
+/// How many changes `kept` goes back. The page is drawn after one or two.
+priv const RECENT: u64 = 16
+
 pub fn Document.new(text: str) -> Document {
-    Document { text: text.clone(), blocks: barkdown.blocks.parse_blocks(text), words: barkdown.source.word_count(text) }
+    Document { text: text.clone(), blocks: barkdown.blocks.parse_blocks(text), word_count: words_from(text, 0, text.len()) }
 }
 
 /// The block being edited.
 pub fn Document.focus(d: Document) -> Option<u64> {
     match d.editor { .Some(e) => .Some(e.block), .None => .None }
+}
+
+/// How many blocks at the start and at the end are surely as they were at `version`.
+pub fn Document.kept_since(d: Document, version: u64) -> barkdown.blocks.Kept {
+    let changes = d.version - std.num.min(version, d.version)
+    if changes > d.kept.len() { return barkdown.blocks.Kept { head: 0, tail: 0 } }
+    let out = barkdown.blocks.Kept { head: d.blocks.len(), tail: d.blocks.len() }
+    for k in d.kept[d.kept.len() - changes..] {
+        out.head = std.num.min(out.head, k.head)
+        out.tail = std.num.min(out.tail, k.tail)
+    }
+    out
+}
+
+/// Number of whitespace-separated words.
+pub fn Document.words(d: Document) -> u64 { d.word_count }
+
+/// How many words start in `from..to` of `text`, or as far as it goes.
+priv fn words_from(text: str, from: u64, to: u64) -> u64 {
+    let n: u64 = 0
+    let in_word = from > 0 && !std.text.is_ascii_space(text.byte(from - 1))
+    for i in from..std.num.min(to, text.len()) {
+        let blank = std.text.is_ascii_space(text.byte(i))
+        if !blank && !in_word { n += 1 }
+        in_word = !blank
+    }
+    n
 }
 
 /// Puts the caret into block `block`. An empty document takes block 0 as a
@@ -80,9 +111,11 @@ pub fn Document.toggle_task(mut d: Document, block: u64, task: u64) {
     let (start, end) = (d.blocks[block].start, d.blocks[block].end)
     let new = barkdown.blocks.toggle_task(d.text[start..end].clone(), task)
     if new == d.text[start..end] { return }
-    as_step(mut d, .None) { mut d => splice(mut d, start, end, new) }
+    begin(mut d)
+    splice(mut d, start, end, new)
     // A box keeps its length, so every offset still holds.
     if d.editor is .Some(e) { d.editor = .Some(editor_again(d, e)) }
+    record(mut d, .None)
 }
 
 /// Editor `e` over the same stretch of the text as it is now.
@@ -92,22 +125,43 @@ priv fn editor_again(d: Document, e: Editor) -> Editor {
 
 // --- The text and its blocks -------------------------------------------------
 
-/// Puts `new` in place of `start..end`, reading only the text around it again.
-priv fn change(mut d: Document, start: u64, end: u64, new: str) {
-    let text = "${d.text[0..start]}${new}${d.text[end..]}"
-    let (a, b) = (barkdown.source.line_start(d.text, start), barkdown.source.line_end(d.text, end))
-    d.words = d.words - barkdown.source.word_count(d.text[a..b]) + barkdown.source.word_count(text[a..b + text.len() - d.text.len()])
-    barkdown.blocks.update_blocks(mut d.blocks, d.text, text, start, end)
-    d.text = move text
+/// Places closer than this are one: that takes less than to parse around each.
+priv const APART: u64 = 4000
+
+/// Makes `change` and brings the blocks and the word count up to date. Every
+/// change of the text comes through here; `change` also notes it for undo.
+priv fn apply(mut d: Document, change: Vec<Patch>) {
+    let more: u64 = 0
+    for p in change { more += p.new.len() }
+    let out = ""
+    out.reserve(d.text.len() + more)
+    let places: Vec<barkdown.blocks.Place> = []
+    let at: u64 = 0
+    for p in change {
+        out.push(d.text[at..p.at])
+        let place = barkdown.blocks.Place { from: p.at, old_to: p.at + p.old.len(), new_from: out.len(), new_to: out.len() + p.new.len() }
+        if !places.is_empty() && p.at - at < APART {
+            let last = places.len() - 1
+            place.from = places[last].from
+            place.new_from = places[last].new_from
+            places[last] = place
+        } else { places.push(place) }
+        out.push(p.new)
+        at = p.at + p.old.len()
+    }
+    out.push(d.text[at..])
+    // The word after it may have been one with what went, or be with what came.
+    for p in places { d.word_count = d.word_count - words_from(d.text, p.from, p.old_to + 1) + words_from(out, p.new_from, p.new_to + 1) }
+    if d.kept.len() >= RECENT { d.kept.drop_front(1) }
+    d.kept.push(barkdown.blocks.update_places(mut d.blocks, d.text, out, places))
+    d.text = move out
     d.version += 1
 }
 
-/// The same as an edit: it can be undone and has to be saved.
-priv fn splice(mut d: Document, start: u64, end: u64, new: str) {
-    if d.text[start..end] == new { return }
-    note(mut d, start, end, new.len())
-    change(mut d, start, end, new)
+/// Puts `new` in place of `start..end`, as an edit that is to be saved.
+priv fn splice(mut d: Document, start: u64, end: u64, new: str, caret: u64 = 0) {
     d.file.dirty = true
+    replace_text(mut d, start, end, new, caret)
 }
 
 /// The editable stretch of block `ix`: the code lines of a closed fenced block
@@ -135,8 +189,7 @@ priv fn add_code_line(mut d: Document, ix: u64) {
     if !is_closed_fence(d, ix) { return }
     let inner = barkdown.source.line_end(d.text, d.blocks[ix].start) + 1
     if barkdown.source.line_start(d.text, content_end(d, ix)) > inner { return }
-    note(mut d, inner, inner, 1)
-    change(mut d, inner, inner, "\n")
+    replace_text(mut d, inner, inner, "\n")
 }
 
 /// Whether block `ix` is a fenced code block with its closing fence.
@@ -177,14 +230,7 @@ priv fn zone_end(d: Document, ix: u64) -> u64 {
 }
 
 /// The last block starting at or before `at` (the first one if none does).
-priv fn block_at(d: Document, at: u64) -> u64 {
-    let ix: u64 = 0
-    for i in 0..d.blocks.len() {
-        if d.blocks[i].start > at { break }
-        ix = i
-    }
-    ix
-}
+priv fn block_at(d: Document, at: u64) -> u64 { barkdown.blocks.block_at(d.blocks, at) }
 
 // --- The editor in the document ----------------------------------------------
 
@@ -201,14 +247,19 @@ priv fn sync(mut d: Document) {
     let .Some(e) = std.mem.replace(mut d.editor, .None) else { return }
     let start = std.num.min(e.start, d.text.len())
     let end = std.num.clamp(e.end, start, d.text.len())
-    let caret = start + e.sel.caret
     // Caret moves come through here too: only real edits are unsaved work.
     if d.text[start..end] != e.text {
-        splice(mut d, start, end, e.text)
+        splice(mut d, start, end, e.text, e.sel.caret)
     } else if e.has_selection() {
         d.editor = .Some(move e)
         return
     }
+    settle_editor(mut d, move e)
+}
+
+/// Puts `e`, whose text is in the document at its start, where its caret is now.
+priv fn settle_editor(mut d: Document, move e: Editor) {
+    let (start, caret) = (e.start, e.start + e.sel.caret)
     if still_fits(d, e, caret) {
         // It covers one block now, even if a selection spanned several.
         let area = if e.area is .Blocks { .. } { Area.Blocks { more: 0 } } else { e.area }

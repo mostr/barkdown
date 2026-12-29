@@ -4,24 +4,51 @@ namespace barkdown.blocks
 /// Parses `src` (GFM) into top-level blocks in source order. Front matter and
 /// source that renders to nothing (link definitions) come out as raw blocks,
 /// so every bit of the file can be seen and edited.
-pub fn parse_blocks(src: str) -> Vec<Block> { parse_part(src, 0, src.len()) }
+pub fn parse_blocks(src: str) -> Vec<Block> { parse_from(src, front_matter_end(src), "") }
 
-/// The blocks of `from..to`, as if there was no other text. Places are those in
-/// all of `src`.
-priv fn parse_part(src: str, from: u64, to: u64) -> Vec<Block> {
+/// Parses `src`, the first `head` bytes of which are front matter. The parser
+/// reads `lead` before the rest, for the link definitions in it. That ends with a
+/// blank line, and its blocks are left out.
+priv fn parse_from(src: str, head: u64, lead: str) -> Vec<Block> {
     let out: Vec<Block> = []
-    let head = if from == 0 { front_matter_end(src[..to]) } else { from }
-    if from == 0 && head > 0 { out.push(raw_block(src, 0, head)) }
+    // The parser never sees front matter, so nothing in it defines a link.
+    if head > 0 { out.push(Block { defines: false, ..raw_block(src, 0, head) }) }
+    if lead.is_empty() {
+        read(mut out, src, head, src[head..], head, 0)
+    } else {
+        // The parser drops this mark by itself only where its text begins.
+        let from = if src[head..].starts_with(BYTE_ORDER_MARK) { head + BYTE_ORDER_MARK.len() } else { head }
+        read(mut out, src, head, "${lead}${src[from..]}", from, lead.len())
+    }
+    out
+}
+
+const BYTE_ORDER_MARK: str = "\u{feff}"
+
+/// Adds the blocks of `text`, which from `skip` on is `src` from `from` on. What
+/// it leaves out of `src` after `head` becomes hidden blocks.
+priv fn read(mut out: Vec<Block>, src: str, head: u64, text: str, from: u64, skip: u64) {
     let at = head
-    md.parse_events(src[head..to], .Gfm, |batch, mut inlines| {
-        for b in move blocks_from_batch(Source { batch, shift: head }, mut inlines) {
+    // The next `[` from the block on: links, definitions and pictures all have one.
+    let mark = src.find_from("[", from) ?? src.len()
+    md.parse_events(text, .Gfm, |batch, mut inlines| {
+        for b in move blocks_from_batch(batch, mut inlines) {
+            if b.start < skip { continue }
+            b.start = b.start - skip + from
+            b.end = b.end - skip + from
+            if mark < b.start { mark = src.find_from("[", b.start) ?? src.len() }
+            if mark < b.end {
+                let holds = b.node is .Quote { .. } | .List { .. }
+                b.refers = holds || b.node is .Heading { .. } | .Para { .. } | .Table { .. }
+                b.defines = holds && src[b.start..b.end].contains("]:")
+                b.pictures = b.refers && src[b.start..b.end].contains("![")
+            }
             push_hidden(mut out, src, at, b.start)
             at = b.end
             out.push(move b)
         }
     })
-    push_hidden(mut out, src, at, to)
-    out
+    push_hidden(mut out, src, at, src.len())
 }
 
 /// Adds a raw block for the source in `from..to` unless it is all blank.
@@ -38,9 +65,9 @@ priv fn push_hidden(mut out: Vec<Block>, src: str, from: u64, to: u64) {
 }
 
 priv fn raw_block(src: str, start: u64, end: u64) -> Block {
-    let lines: Vec<u64> = [start]
-    for i in start..end { if src.byte(i) == '\n' { lines.push(i + 1) } }
-    Block { start, end, node: .Raw { text: src[start..end].clone(), lines } }
+    let lines: Vec<u64> = [0]
+    for i in start..end { if src.byte(i) == '\n' { lines.push(i + 1 - start) } }
+    Block { start, end, node: .Raw { text: src[start..end].clone(), lines }, hidden: true, defines: src[start..end].contains("]:") }
 }
 
 /// End of a YAML front matter block at the top of `src`, 0 without one. The
@@ -79,17 +106,18 @@ pub fn prose(src: str) -> Vec<md.Span> {
     let out: Vec<md.Span> = []
     let head = front_matter_end(src)
     md.parse_events(src[head..], .Gfm, |batch, mut _inlines| {
-        let source = Source { batch, shift: head }
         for ev in batch.events {
             match ev {
-                .Heading { text, .. } | .Para { text, .. } => out.push(source.place(text))
-                .Table { text, layout } => { for row in table_cells(batch, text, layout) { for cell in row { out.push(source.place(cell)) } } }
+                .Heading { text, .. } | .Para { text, .. } => out.push(moved(batch.source_span(text), head))
+                .Table { text, layout } => { for row in table_cells(batch, text, layout) { for cell in row { out.push(moved(batch.source_span(cell), head)) } } }
                 _ => ()
             }
         }
     })
     out
 }
+
+priv fn moved(span: md.Span, by: u64) -> md.Span { md.Span { start: span.start + by, end: span.end + by } }
 
 @derive(Copy)
 priv enum FrameKind { Quote, List, Item }
@@ -144,14 +172,16 @@ priv fn Builder.finish_all(mut b: Builder, count: u64, end: u64) {
     }
 }
 
-priv fn blocks_from_batch(source: Source, mut inlines: md.Inlines) -> Vec<Block> {
+priv fn blocks_from_batch(batch: md.Batch, mut inlines: md.Inlines) -> Vec<Block> {
     let b = Builder {}
-    let text = source.batch.text
+    let told = std.bytes.Bytes.new()
+    let text = batch.text
     let last_end: u64 = 0
-    for i in 0..source.batch.events.len() {
-        let (start, end) = (source.shift + source.batch.sources[i].start, source.shift + source.batch.sources[i].end)
+    for i in 0..batch.events.len() {
+        let (start, end) = (batch.sources[i].start, batch.sources[i].end)
         last_end = end
-        match source.batch.events[i] {
+        let source = Source { batch, block: if b.open.is_empty() { start } else { b.start } }
+        match batch.events[i] {
             .Quote { count } => { for _ in 0..count { b.begin(Frame { kind: .Quote }, start) } }
             .EndQuote { count } | .EndList { count, .. } => b.finish_all(count, end)
             .Item { kind, position, task } => {
@@ -162,8 +192,8 @@ priv fn blocks_from_batch(source: Source, mut inlines: md.Inlines) -> Vec<Block>
                 b.begin(Frame { kind: .Item, task: match task { .None => .None, .Unchecked => .Unchecked, .Checked => .Checked } }, start)
             }
             .EndItem => b.finish(end)
-            .Heading { level, text: span } => b.add(.Heading { level, runs: inline_runs(mut inlines, source, span) }, start, end)
-            .Para { text: span, .. } => b.add(.Para { runs: inline_runs(mut inlines, source, span) }, start, end)
+            .Heading { level, text: span } => b.add(.Heading { level, runs: inline_runs(mut inlines, mut told, source, span) }, start, end)
+            .Para { text: span, .. } => b.add(.Para { runs: inline_runs(mut inlines, mut told, source, span) }, start, end)
             .Rule => b.add(.Rule, start, end)
             .Code { text: span, info } => {
                 let body = std.text.from_utf8_slice(span.slice(text)) ?? ""
@@ -173,7 +203,7 @@ priv fn blocks_from_batch(source: Source, mut inlines: md.Inlines) -> Vec<Block>
                 b.add(if is_mermaid(language) { .Diagram { text: body, lines, language } } else { .Code { text: body, lines, language } }, start, end)
             }
             .Raw { text: span } => b.add(.Raw { text: std.text.from_utf8_slice(span.slice(text)) ?? "", lines: source.lines(span) }, start, end)
-            .Table { text: span, layout } => b.add(table_node(mut inlines, source, span, layout), start, end)
+            .Table { text: span, layout } => b.add(table_node(mut inlines, mut told, source, span, layout), start, end)
         }
     }
     // What is still open at the end of the text ends there.

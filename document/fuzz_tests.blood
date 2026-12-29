@@ -17,10 +17,8 @@ fn fault(m: barkdown.document.Document) -> str {
         if m.text[last..b.start].trim().len() > 0 { return "hidden source" }
         last = b.end
     }
-    // Edits only read a part of the text again.
-    let anew = barkdown.document.Document.new(m.text)
-    if m.blocks != anew.blocks { return "blocks differ from a full parse" }
-    if m.words != anew.words { return "words" }
+    if m.blocks != barkdown.blocks.parse_blocks(m.text) { return "blocks of another text" }
+    if m.words() != barkdown.document.Document.new(m.text).words() { return "words" }
     match m.editor {
         .Some(e) => {
             if e.sel.caret > e.text.len() || e.sel.anchor > e.text.len() { return "sel range" }

@@ -3,7 +3,7 @@
 namespace barkdown.document
 
 /// One change to the source: `del` bytes go at `at`, then `ins` comes in.
-priv struct MarkEdit {
+struct MarkEdit {
     at: u64
     del: u64 = 0
     ins: str = ""
@@ -25,9 +25,9 @@ priv struct Format {
 }
 
 /// Cmd+B / Cmd+I. Acts on the selection, else on the word at the caret, else
-/// opens an empty pair around the caret.
-pub fn Editor.toggle_mark(mut e: Editor, bold: bool) -> bool {
-    if e.is_code() { return false }
+/// opens an empty pair around the caret. Answers what it did to the text.
+pub fn Editor.toggle_mark(mut e: Editor, bold: bool) -> Vec<MarkEdit> {
+    if e.is_code() { return [] }
     let f = if bold { Format { kind: .Bold, mark: "**" } } else { Format { kind: .Italic, mark: "*" } }
     let (lo, hi) = if e.has_selection() { e.span() } else { word_around(e.text, e.sel.caret) }
     if lo == hi { return toggle_empty(mut e, f.mark) }
@@ -36,12 +36,12 @@ pub fn Editor.toggle_mark(mut e: Editor, bold: bool) -> bool {
         let (a, b) = trimmed(e.text, std.num.max(lo, s.start), std.num.min(hi, s.end))
         if a < b { parts.push(Part { lo: a, hi: b, pairs: barkdown.source.pairs_in(e.text, s.start, s.end) }) }
     }
-    if parts.is_empty() { return false }
+    if parts.is_empty() { return [] }
     // The marks come off only when all of the selection has them.
     let on = !parts.any({ p => !all_marked(e.text, p, f.kind) })
     let edits: Vec<MarkEdit> = []
     for p in parts { if on { unmark(e.text, p, f, mut edits) } else { mark_up(e.text, p, f, mut edits) } }
-    if edits.is_empty() { return false }
+    if edits.is_empty() { return [] }
     // Nested pairs report their edits out of order.
     edits.sort_by_key { d => d.at }
     if e.has_selection() {
@@ -55,29 +55,29 @@ pub fn Editor.toggle_mark(mut e: Editor, bold: bool) -> bool {
         e.text = spliced(e.text, edits)
         e.set_caret(caret, false)
     }
-    true
+    edits
 }
 
 /// The caret has no word: open an empty pair around it, or drop one.
-priv fn toggle_empty(mut e: Editor, mark: str) -> bool {
+priv fn toggle_empty(mut e: Editor, mark: str) -> Vec<MarkEdit> {
     let at = e.sel.caret
     let left = at - std.text.rskip_bytes(e.text, at) { b => b == '*' }
     let run = std.num.min(left, barkdown.source.run_len(e.text, at, e.text.len(), '*'))
     let k = mark.len()
     if if k == 2 { run >= 2 } else { run % 2 == 1 } {
         e.replace(at - k, at + k, "")
-        return true
+        return [MarkEdit { at: at - k, del: 2 * k }]
     }
     // Only in prose, behind the markers of its line. Where nothing is written yet
     // a letter shows what it would be.
     let (start, end) = (barkdown.source.line_start(e.text, at), barkdown.source.line_end(e.text, at))
     let body = barkdown.source.text_start(e.text, start, end)
-    if at < body && !e.text[start..end].trim().is_empty() { return false }
+    if at < body && !e.text[start..end].trim().is_empty() { return [] }
     let text = if e.text[body..end].trim().is_empty() { "${e.text[0..at]}x${e.text[at..]}" } else { e.text.clone() }
-    if !barkdown.blocks.prose(text).any({ s => at >= s.start && at <= barkdown.source.line_end(text, s.end) }) { return false }
+    if !barkdown.blocks.prose(text).any({ s => at >= s.start && at <= barkdown.source.line_end(text, s.end) }) { return [] }
     e.replace(at, at, "${mark}${mark}")
     e.set_caret(at + k, false)
-    true
+    [MarkEdit { at, ins: "${mark}${mark}" }]
 }
 
 /// Marks the part as one stretch, swallowing pairs of the same kind it touches

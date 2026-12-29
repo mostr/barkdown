@@ -1,0 +1,495 @@
+// After any edit the blocks are those of a parse of the whole text, and undo
+// goes through the same texts, though both only look at what changed.
+namespace barkdown.tests
+
+/// All there is to know of `blocks`.
+fn told(blocks: Vec<barkdown.blocks.Block>) -> str { std.text.join(["${b.start}..${b.end}${if b.hidden { " hidden" } else { "" }}${if b.defines { " defines" } else { "" }}${if b.pictures { " pictures" } else { "" }} ${told_node(b.node)}" for b in blocks], "\n") }
+
+fn told_node(node: barkdown.blocks.Node) -> str {
+    match node {
+        .Heading { level, runs } => "h${level} ${told_runs(runs)}"
+        .Para { runs } => "p ${told_runs(runs)}"
+        .Code { text, lines, language } => "code ${language} ${told_lines(lines)} ${text}"
+        .Diagram { text, lines, language } => "diagram ${language} ${told_lines(lines)} ${text}"
+        .Raw { text, lines } => "raw ${told_lines(lines)} ${text}"
+        .Rule => "rule"
+        .Quote { children } => "quote(${told_nodes(children)})"
+        .List { ordered, start, items, tight } => "list ${ordered} ${start} ${tight}(${std.text.join(["${std.text.show(i.task)} ${told_nodes(i.children)}" for i in items], "; ")})"
+        .Table { rows, aligns } => "table ${std.text.show(aligns)} ${std.text.join([std.text.join(["${c.start} ${told_runs(c.runs)}" for c in row], " | ") for row in rows], " / ")}"
+    }
+}
+fn told_nodes(nodes: Vec<barkdown.blocks.Node>) -> str { std.text.join([told_node(n) for n in nodes], ", ") }
+fn told_lines(lines: Vec<u64>) -> str { std.text.join(["${at}" for at in lines], ",") }
+fn told_runs(runs: Vec<barkdown.blocks.Run>) -> str {
+    std.text.join(["[${r.text}|${r.src.start}-${r.src.end}|${std.text.show(r.style)}|${r.dest ?? "-"}|${r.image ?? "-"}|${r.hard}|${told_runs(r.alt)}]" for r in runs], "")
+}
+
+/// Puts `new` in place of `from..to` of `text`. "" when the blocks come out as
+/// those of the whole text.
+fn update_fault(mut blocks: Vec<barkdown.blocks.Block>, text: str, from: u64, to: u64, new: str) -> str {
+    let now = "${text[0..from]}${new}${text[to..]}"
+    let kept = update_blocks(mut blocks, text, now, from, to, from + new.len())
+    let whole = barkdown.blocks.parse_blocks(now)
+    if told(blocks) == told(whole) && kept.head + kept.tail <= whole.len() { return "" }
+    let i: u64 = 0
+    while i < blocks.len() && i < whole.len() && told([blocks[i].clone()]) == told([whole[i].clone()]) { i += 1 }
+    let here = if i < blocks.len() { told([blocks[i].clone()]) } else { "nothing" }
+    let there = if i < whole.len() { told([whole[i].clone()]) } else { "nothing" }
+    "${here} not ${there} after ${from}..${to} -> ${std.text.show(new)} of ${std.text.show(text)}"
+}
+
+/// Puts `new` in place of the first `find` in `text`, checks the blocks and
+/// answers how many were made anew.
+fn redone(text: str, find: str, new: str) -> u64 {
+    let blocks = barkdown.blocks.parse_blocks(text)
+    let from = text.find(find) ?? text.len()
+    let to = from + find.len()
+    assert update_fault(mut blocks.clone(), text, from, to, new) == ""
+    let kept = update_blocks(mut blocks, text, "${text[0..from]}${new}${text[to..]}", from, to, from + new.len())
+    blocks.len() - kept.head - kept.tail
+}
+
+test "an edit parses only the blocks around it" {
+    let many = lines(50)
+    assert redone("${many}here\n\n${many}", "here", "there") <= 2
+    assert redone("${many}here\n\n${many}", "here", "a\n\nb") <= 3
+    assert redone("${many}- a\n\n- b\n\n${many}", "- b", "- bb") <= 2
+    // Links to definitions elsewhere do not make it more.
+    assert redone("${many}[here][r]\n\n${many}[r]: /one\n\n${many}", "here", "there") <= 2
+    assert redone("[r]: /one\n\n${many}[here][r]\n\n${many}", "here", "there") <= 2
+}
+test "blocks without blank lines between them are parsed one by one, too" {
+    for line in ["# a b\n", "# a\r", "***\n", "<!-- a -->\n", "```\na\n```\n", "# a\ntext\n", "a\n===\n", "> a\n- b\n", "a\n\n  b\n"] {
+        let many = std.text.join([line.clone() for _ in 0..200], "")
+        assert redone("${many}# here\n${many}", "here", "there") <= 5
+    }
+    // These may go on from the line above.
+    for text in ["a\n#b\n===\n", "x\n| a |\n|---|\n", "a\n---\n", "- a\n  ***\n", "a\n    ```\n"] {
+        for at in 0..text.len() { for new in ["", "x", "\n", "# ", "- ", "```\n"] {
+            let blocks = barkdown.blocks.parse_blocks("# h\n${text}")
+            assert update_fault(mut blocks, "# h\n${text}", 4 + at, 5 + at, new) == ""
+        } }
+    }
+}
+test "an edit that changes the blocks beside it" {
+    let text = "a\n\nb\n\n- c\n\n- d\n\n    e\n\nf\ng\n\n| h |\n|---|\n| i |\n\n> j\n\nk\n\n<!-- l -->\n\n```\nm\n```\n\nn\n"
+    for (find, new) in [
+        // Code and HTML that go on to the end, or no longer do.
+        ("b", "```"), ("b", "<!--"), ("```\n\n", "\n\n"), ("```\nm", "m"), ("-->", "")
+        // Lists that join, split or take in what follows.
+        ("b", "- b"), ("- d", "d"), ("- d", "1. d"), ("- c\n\n- d\n", "c\n"), ("f\ng", "      f\ng"), ("\n\n- d", "\n- d")
+        // Underlines, tables and quotes that the line above or below belongs to.
+        ("g", "==="), ("g", "---"), ("|---|", "---|---"), ("\n\n| h", "\n| h"), ("\n\n> j", "\n> j"), ("j\n\nk", "j\nk")
+        ("a\n", "---\na: b\n---\n"), ("a\n\nb", "ab")
+    ] {
+        let blocks = barkdown.blocks.parse_blocks(text)
+        let from = text.find(find) ?? text.len()
+        assert from < text.len() && update_fault(mut blocks, text, from, from + find.len(), new) == ""
+        // And back again.
+        let there = "${text[0..from]}${new}${text[from + find.len()..]}"
+        assert update_fault(mut blocks, there, from, from + new.len(), find) == ""
+    }
+}
+test "a changed link definition has only the blocks that use it read again" {
+    let many = lines(50)
+    let list = std.text.join(["[r${i}]: /${i} \"t\"\n" for i in 0..50], "")
+    let used = std.text.join(["[x][R${i}]\n\n" for i in 0..50], "")
+    assert redone("[here]: /one\n\n${many}[x][Here]\n\n${many}[t]: /two\n", "one", "other") <= 2
+    // With letters that are not ASCII, too, whatever other links there are.
+    let other = "See [\u{e9}](a.md).\n\n".repeat(50)
+    assert redone("[caf\u{e9}]: /one\n\n[x][CAF\u{c9}]\n\n${other}[t]: /two\n\nb\n", "one", "other") <= 2
+    // The first one of all.
+    assert redone("[r]: \n\n${many}[x][r]\n\n${many}", "[r]: ", "[r]: /x") <= 2
+    let text = "${list}\n${used}[s]: /s\n\n${many}[x][r]\n"
+    assert redone(text, "/7", "/seven") <= 2
+    // The name itself, and what makes the lines below a part of it.
+    for (find, new) in [("[r7]", "[r8]"), ("[r7]", "[r]"), ("/7 \"t\"", "/7 \"t"), ("/7", ""), ("[r7]: ", "")] { let _ = redone(text, find, new) }
+}
+test "a changed link definition reaches links everywhere" {
+    let text = "[x][r] far above\n\nb\n\n[r]: /one\n\n> [s]: /two\n\nc\n\n[y][s] and [z][r] far below\n"
+    for (find, new) in [("/one", "/other"), ("[r]: /one", "gone"), ("/two", "/2"), ("b\n", "[r]: /first\n"), ("c\n", "[t]: /three\n"), ("b", "b [r]"), ("far below", "[r] below")] {
+        let blocks = barkdown.blocks.parse_blocks(text)
+        let from = text.find(find) ?? text.len()
+        assert from < text.len() && update_fault(mut blocks, text, from, from + find.len(), new) == ""
+    }
+    // Definitions that mean something else without what is around them.
+    for text in ["\u{feff}[r]: /one\n\nb\n\n[x][r]\n", "- a\n\n    [r]: /one\n\nb\n\n[x][r]\n", "c\r- [r]: /one\n\nb\n\n[x][r]\n", "---\n[r]: /one\n---\n\nb\n\n[x][r]\n"] {
+        let blocks = barkdown.blocks.parse_blocks(text)
+        let from = text.find("[x]") ?? 0
+        assert update_fault(mut blocks, text, from, from, "new ") == ""
+    }
+}
+test "edits that random ones rarely make" {
+    for (text, from, to, new) in [
+        // What is above the edit becomes front matter.
+        ("---\nk: v\n# a\n# b\n", 17u64, 17u64, "---\n")
+        // The front matter goes, and its end becomes an underline.
+        ("---\n:\n\n#\nv\n---", 5, 6, "")
+        // Hidden source that was code comes to belong to a list, and the other way round.
+        ("-\n\n\t[r]:o", 0, 0, "* "), ("* -\n\n\t[r]:o", 0, 2, "")
+        // An indented list takes in what was code. Front matter defines nothing.
+        ("- a\n\n      [r]: /x\n\n[x][r]", 0, 0, " "), ("---\n[r]: /bad\n---\n\n [s]: /u\n\na\n\nb\n\n[x][r]", 41, 41, "!")
+        // Hidden source joins what is hidden above it, or a list what is below it.
+        ("[r]:x\n\n[t]:\nbad url\n\n[t]:\n/y", 12, 26, ""), ("-\n\n  [r]: /b\nnext", 0, 0, "* ")
+        // What is above an indented definition is read another way without its own context.
+        ("--\n-\n[r]: /bad\n---\n [s]: /u\n\n [\ns]:<pre>", 0, 0, "x"), ("# a\n[r]: /bad\n---\n [s]: /u\n\n [s]: /v\n\nb\n\n[x][s]", 47, 47, "!")
+        ("- # \n\n\n\t- a\n\n    [r]: /x\n\nb\n\nc\n\n[x][r]", 38, 38, "!"), ("\n- [\n\t~~~]:\n#\n  [r]:o", 0, 0, "[r]")
+        // A list goes on below a lone \\r, up to a definition or not.
+        ("- -\r\r    [r]: /x\n\n# h\n\n[x][r]", 29, 29, "!"), ("- a\n\n\r[r]:o", 6, 10, "- "), ("|\n\r[\n*q", 6, 6, "]:"), ("- ```\n\n \r[r]:>\r", 15, 15, "")
+        // Below a definition a rule is text, and a list may be.
+        ("[r]: /u\n\n---", 7, 8, ""), ("---\n[r]:\n---\n2) ", 8, 11, ""), ("-\n   [r]:x", 3, 3, " - []:\n\n\n")
+        // A table right below text would be code or a list without that.
+        ("|\n\t-||\n-|-\n", 11, 11, ""), ("v\n2) |>\n-|-\n", 12, 12, ""), ("# v\n2. abc | def\n--- | ---\n", 0, 0, "x")
+        ("- a\n\n\r[r]:o\n\n# h\n\n[s]: /u", 6, 10, "- "), ("-\n  - [r]\n\n  [r]:x", 18, 18, ":"), ("[r]:e\n    #\n- ", 13, 13, "")
+        ("#\r[\n\n[b]:e", 4, 7, "d"), ("[y]:w\nz\n\n[s]:> '\n'h", 18, 18, ""), ("a\n\n\u{feff}# b\n\nc\n\nd", 12, 12, "!"), ("a\n\n\u{feff}[r]: /x\n\nc\n\nd [r]", 20, 20, "!")
+        // Names of links that are the same without being written with the same letters.
+        ("[x][\u{212a}]\n\nb\n\n[s]: /u\n\n[k]: /x", 7, 7, "!"), ("[x][k]\n\nb\n\n[s]: /u\n\n[\u{212a}]: /x", 5, 5, " "), ("[x][Stra\u{df}e]\n\nb\n\n[s]: /u\n\n[STRASSE]: /x", 1, 1, "!"), ("[x][\u{1f0}]\n\nb\n\n[s]: /u\n\n[j\u{30c}]: /x", 1, 1, "!"), ("[x][\u{130}s]\n\nb\n\n[s]: /u\n\n[i\u{307}s]: /x", 1, 1, "!"), ("[x][CAF\u{c9}]\n\nb\n\n[s]: /u\n\n[caf\u{e9}]: /x", 33, 33, "y"), ("[x][ A\nb ]\n\nb\n\n[s]: /u\n\n[a B]: /x", 1, 1, "!")
+        ("~* [~*\n\nb\n\n", 11, 11, "[s]:u")
+        // A definition elsewhere makes the parser split text another way.
+        ("~*[]~*\n- a\n\n ", 12, 12, "[s]:u"), ("[r]:o\n~\n\n~* [~\n", 15, 15, "*")
+        // A definition that only the list above it would take in.
+        ("* ]:\n  <pre\n```\n```\n>\n  - b\n[r]:e", 0, 0, ""), ("\n\u{feff}[r]:o\n\n [r]:>", 17, 17, "")
+    ] {
+        let blocks = barkdown.blocks.parse_blocks(text)
+        assert update_fault(mut blocks, text, from, to, new) == ""
+    }
+}
+test "the word count follows every edit" {
+    for (case, typed, words) in [("on‸e two", " ", 3u64), ("one ‸two", "x", 2), ("one‸ two", "x", 2), ("one «two» three", " ", 2), ("one« »two", "", 1), ("‸", "a b", 2), ("one\n\n«two»", "2 3", 3)] {
+        assert barkdown.document.Document.new(after_typing(case, typed).replace("‸", "")).words() == words
+        let d = doc(case)
+        let _ = d.type_text(typed)
+        assert d.words() == words
+        undo(mut d)
+        assert d.words() == barkdown.document.Document.new(d.text).words()
+    }
+}
+test "undo goes past the line that an empty code block gets" {
+    let d = doc("a‸\n\n```\n```")
+    let _ = d.type_text("b")
+    let _ = d.enter(1, 0)
+    assert d.text == "ab\n\n```\n\n```"
+    let _ = d.type_text("c ")
+    undo(mut d)
+    assert d.text == "ab\n\n```\n\n```"
+    undo(mut d)
+    assert d.text == "a\n\n```\n```"
+    // It comes in again before the redo, which still leads to the same text.
+    let _ = d.enter(1, 0)
+    redo(mut d)
+    assert d.text == "ab\n\n```\n\n```"
+}
+
+const PARTS: [str; 78] = [
+    "a", "word ", "\n", "\n", "\n\n", "\n\n", "\n\n", "\n\n\n", " ", "  ", "    ", "\t", "# ", "## h\n", "- ", "- a\n", "  - b\n", "* ", "1. ", "2) x\n"
+    "- [ ] t\n", "> ", "> q\n", ">", "```\n", "```js\n", "~~~\n", "```mermaid\n", "===\n", "---\n", "***\n", "| a | b |\n", "|---|---|\n", "| 1 |  |\n", "|", "<div>\n"
+    "</div>\n", "<!-- ", "-->\n", "<pre>\n", "</pre>", "[r]", "[r]: /one\n", "[r]: /two\n", "[s]: <x> 'title\n", "'", "[", "]", "]: ", "[r][s]"
+    "![p](i.png)", "`", "*", "**", "\\", "\r\n", "\r", "ż", "\u{feff}", "&lt;", "      [r]: /x\n", " [s]: /u\n", "\n\n[x][r]\n\n", "[y][s]", "# h\r", "***\n", "# a\n# b\n", "<!-- c -->\n"
+    "[r]: /one\n[s]: /u \"t\"\n[y]: /v\n", "\n\n[y]: /w\n[r]: /z\n", "[Y]", "[r]: "
+    "2. a | b\n--- | ---\n", "x | y\n", "--- | ---\n", "[\u{df}][SS]", "~", "a ~*b c~ d"
+]
+
+fn some_parts(mut r: u64, most: u64) -> str { std.text.join([PARTS[roll(mut r) % 78].clone() for _ in 0..roll(mut r) % (most + 1)], "") }
+
+/// Random edits, each on what the ones before it left.
+fn update_run(from: u64, to: u64) -> str {
+    for seed in from..to {
+        let r = (seed * 104729 + 7) % 2147483648
+        let text = some_parts(mut r, 40)
+        if seed % 9 == 0 { text = "---\n${if seed % 2 == 0 { "k: v" } else { "[r]: /bad" }}\n---\n${text}" }
+        let blocks = barkdown.blocks.parse_blocks(text)
+        for _ in 0..12 {
+            let a = text.floor_char_boundary(roll(mut r) % (text.len() + 1))
+            let b = if roll(mut r) % 3 == 0 { text.floor_char_boundary(std.num.min(a + roll(mut r) % 12, text.len())) } else { a }
+            let new = some_parts(mut r, 3)
+            let bad = update_fault(mut blocks, text, a, b, new)
+            if !bad.is_empty() { return "seed ${seed}: ${bad}" }
+            text = "${text[0..a]}${new}${text[b..]}"
+        }
+    }
+    ""
+}
+
+test "random edits of random source leave the blocks of a whole parse (a)" { assert update_run(0, 1500) == "" }
+test "random edits of random source leave the blocks of a whole parse (b)" { assert update_run(1500, 3000) == "" }
+test "random edits of random source leave the blocks of a whole parse (c)" { assert update_run(3000, 4500) == "" }
+test "random edits of random source leave the blocks of a whole parse (d)" { assert update_run(4500, 6000) == "" }
+
+test "a definition elsewhere does not change how the text is taken apart" {
+    for last in ["a@b.c>[x]", "![![]()]()[hello]"] {
+        let text = "[z] /u\n\nb\n\nc\n\n${last}"
+        assert update_fault(mut barkdown.blocks.parse_blocks(text), text, 3, 3, ":") == ""
+    }
+}
+
+test "pictures are found in every kind of block" {
+    for text in ["# ![a](p.png)", "![a](p.png)", "> ![a](p.png)", "- ![a](p.png)", "| ![a](p.png) |\n|---|", "![a][r]\n\n[r]: p.png"] { assert barkdown.blocks.picture_targets(barkdown.blocks.parse_blocks(text)) == ["p.png"] }
+}
+test "names of links that fold to several letters" {
+    let known = [("\u{df}", "sS"), ("\u{1e9e}", "ss"), ("\u{130}", "i\u{307}"), ("O\u{fb03}ce", "office"), ("\u{1fc6}", "\u{3b7}\u{342}"), ("\u{1f80}", "\u{1f00}\u{3b9}"), ("\u{587}", "\u{565}\u{582}"), ("\u{149}", "\u{2bc}N")]
+    for (a, b) in known { for (def, used) in [(a.clone(), b.clone()), (b.clone(), a.clone())] {
+        let text = "[s]: /u\n\n[x][${used}]\n\nb\n\n[${def}]: /x\n"
+        let blocks = barkdown.blocks.parse_blocks(text)
+        // It is one name to the parser, and to an edit of either.
+        assert told(blocks).contains("/x|")
+        for find in ["[x]", "/x"] { assert update_fault(mut blocks.clone(), text, text.find(find) ?? 0, (text.find(find) ?? 0) + 1, "y") == "" }
+    } }
+}
+
+/// Random edits in several places at once.
+fn places_run(from: u64, to: u64) -> str {
+    for seed in from..to {
+        let r = (seed * 104729 + 7) % 2147483648
+        let text = some_parts(mut r, 60)
+        for _ in 0..4 {
+            let blocks = barkdown.blocks.parse_blocks(text)
+            let now = ""
+            let places: Vec<barkdown.blocks.Place> = []
+            let at: u64 = 0
+            for _ in 0..1 + roll(mut r) % 5 {
+                let a = text.floor_char_boundary(at + roll(mut r) % (text.len() / 3 + 1))
+                if a >= text.len() || a < at + 1 { continue }
+                let b = if roll(mut r) % 3 == 0 { text.floor_char_boundary(std.num.min(a + roll(mut r) % 12, text.len())) } else { a }
+                now.push(text[at..a])
+                let new = some_parts(mut r, 3)
+                places.push(barkdown.blocks.Place { from: a, old_to: b, new_from: now.len(), new_to: now.len() + new.len() })
+                now.push(new)
+                at = b
+            }
+            now.push(text[at..])
+            if places.is_empty() { continue }
+            let kept = barkdown.blocks.update_places(mut blocks, text, now, places)
+            let whole = barkdown.blocks.parse_blocks(now)
+            if told(blocks) != told(whole) || kept.head + kept.tail > whole.len() { return "seed ${seed}: ${told(blocks)} not ${told(whole)} for ${std.text.show(now)} of ${std.text.show(text)}" }
+            text = move now
+        }
+    }
+    ""
+}
+test "random edits in several places leave the blocks of a whole parse" { assert places_run(0, 3000) == "" }
+test "places far apart are updated on their own" {
+    let text = std.text.join(["# a\n\nhere\n\n${lines(20)}" for _ in 0..30], "")
+    let blocks = barkdown.blocks.parse_blocks(text)
+    let len = text.len() / 30
+    for new in ["there", "a\n\nb", "", "```"] {
+        let places: Vec<barkdown.blocks.Place> = [barkdown.blocks.Place { from: i * len + 5, old_to: i * len + 9, new_from: i * (len - 4 + new.len()) + 5, new_to: i * (len - 4 + new.len()) + 5 + new.len() } for i in 0..30]
+        let now = text.replace("here", new)
+        let many = blocks.clone()
+        let _ = barkdown.blocks.update_places(mut many, text, now, places)
+        assert told(many) == told(barkdown.blocks.parse_blocks(now))
+    }
+}
+
+/// An edit in one place.
+fn update_blocks(mut blocks: Vec<barkdown.blocks.Block>, old: str, new: str, from: u64, old_to: u64, new_to: u64) -> barkdown.blocks.Kept {
+    barkdown.blocks.update_places(mut blocks, old, new, [barkdown.blocks.Place { from, old_to, new_to, new_from: from }])
+}
+test "places next to links far from their definitions" {
+    let r: u64 = 11
+    let defs = ["[a]: /1\n", "[b]: /2 \"t\"\n", "[a]: /3\n", "[c d]: /4\n", "[e]:\n/5\n", "> [f]: /6\n\n", "- [g]: /7\n\n", "[B]: /8\n", "\n", "x\n\n"]
+    for _ in 0..400 {
+        let text = ""
+        let now = ""
+        let places: Vec<barkdown.blocks.Place> = []
+        for i in 0..6 {
+            let name = ["a", "b", "C D", "e", "f", "g", "no"][roll(mut r) % 7]
+            let head = "${["", "# ", "- ", "> "][roll(mut r) % 4]}see [it][${name}] "
+            text.push(head)
+            now.push(head)
+            places.push(barkdown.blocks.Place { from: text.len(), old_to: text.len() + 4, new_from: now.len(), new_to: now.len() + 5 })
+            let tail = std.text.join([defs[roll(mut r) % 10].clone() for _ in 0..roll(mut r) % 5], "")
+            text.push("mark\n\n```\ncode\n```\n\n${lines(3)}${tail}\n\n")
+            now.push("entry\n\n```\ncode\n```\n\n${lines(3)}${tail}\n\n")
+        }
+        let blocks = barkdown.blocks.parse_blocks(text)
+        let _ = barkdown.blocks.update_places(mut blocks, text, now, places)
+        assert told(blocks) == told(barkdown.blocks.parse_blocks(now))
+    }
+}
+test "a definition behind a byte order mark is looked up more than once" {
+    for (text, new) in [("\u{feff}[r]: o\n[y]: w\n[r]: z\n[r]", "\n"), ("\u{feff}[r]: o\n#\n\n[r]", "--"), ("\u{feff}[r]: s\n***\n[r]\n\ne", "x\n")] {
+        let blocks = barkdown.blocks.parse_blocks(text)
+        for i in 3..text.len() + 1 { assert update_fault(mut blocks.clone(), text, i, i, new) == "" }
+    }
+}
+test "hidden source next to hidden source of another place is one block" { assert places_run(1000940683, 1000940684) == "" }
+
+/// Random edits right above and right below a block.
+fn shared_run(from: u64, to: u64) -> str {
+    for seed in from..to {
+        let r = (seed * 104729 + 7) % 2147483648
+        let text = "${some_parts(mut r, 6)}\n\n${some_parts(mut r, 6)}"
+        let blocks = barkdown.blocks.parse_blocks(text)
+        if blocks.len() < 3 { continue }
+        let i = 1 + roll(mut r) % (blocks.len() - 2)
+        let a = text.floor_char_boundary(blocks[i - 1].start + roll(mut r) % (blocks[i].start - blocks[i - 1].start + 1))
+        let a_to = text.floor_char_boundary(std.num.min(a + roll(mut r) % 5, blocks[i].start))
+        let b = text.floor_char_boundary(std.num.min(blocks[i].end + roll(mut r) % 4, text.len()))
+        let b_to = text.floor_char_boundary(std.num.min(b + roll(mut r) % 5, text.len()))
+        if a_to < a || b < a_to || b_to < b { continue }
+        let one = if roll(mut r) % 3 == 0 { [" ", "   ", "\n", "\r", ""][roll(mut r) % 5].clone() } else { some_parts(mut r, 2) }
+        let two = if roll(mut r) % 3 == 0 { [" ", "-", "\n", "\r", ""][roll(mut r) % 5].clone() } else { some_parts(mut r, 2) }
+        let now = "${text[..a]}${one}${text[a_to..b]}${two}${text[b_to..]}"
+        let end = a + one.len()
+        let at = end + b - a_to
+        let _ = barkdown.blocks.update_places(mut blocks, text, now, [barkdown.blocks.Place { from: a, old_to: a_to, new_from: a, new_to: end }, barkdown.blocks.Place { from: b, old_to: b_to, new_from: at, new_to: at + two.len() }])
+        let whole = barkdown.blocks.parse_blocks(now)
+        if told(blocks) != told(whole) { return "seed ${seed}: ${told(blocks)} not ${told(whole)} for ${std.text.show(now)} of ${std.text.show(text)}" }
+    }
+    ""
+}
+test "random edits next to one block leave the blocks of a whole parse" { assert shared_run(0, 4000) == "" && shared_run(1703185327, 1703185328) == "" }
+test "a hidden block reaches up into what the edit above left blank" {
+    let text = "a\n\n> \r[x]:\n<!--a\n\n"
+    let now = "a\n\n   \r[x]:\n-a\n\n"
+    let blocks = barkdown.blocks.parse_blocks(text)
+    let _ = barkdown.blocks.update_places(mut blocks, text, now, [barkdown.blocks.Place { from: 3, old_to: 5, new_from: 3, new_to: 6 }, barkdown.blocks.Place { from: 11, old_to: 15, new_from: 12, new_to: 13 }])
+    assert told(blocks) == told(barkdown.blocks.parse_blocks(now))
+}
+test "a place that is read further than most takes the next one along" { assert places_run(2100322154, 2100322155) == "" }
+test "a definition below a list that is read with it counts as one below" {
+    for text in ["[s]\n- b\n\n [s]:u", "[s]\n\n1.\n [s]:u", "> \r[r]:o", "[a]: /1\n\n[a] [b]\n\n[b]: /2\n\n[a]: /3"] {
+        let blocks = barkdown.blocks.parse_blocks(text)
+        for i in 0..text.len() + 1 { for new in ["\n", "[s]\n", "[a]: /4\n", "x"] { assert update_fault(mut blocks.clone(), text, i, i, new) == "" } }
+    }
+}
+test "definitions of one name in and below what is read, for several places" {
+    let filler = "x\n\n```\ncode\n```\n\n${lines(3)}"
+    for middle in ["[a]: /1\n\n[b]: /2\n\n", "[a]: </1>\n[b]: </2>\n\n", "[a]: /3\n\n"] { for below in ["[a]: /3\n", "[a]: </3>\n[c]: </4>\n", "[c]: /4\n", "[a]: /1\n"] { for new in ["entry", "[a]: /9\n", ""] {
+        let part = "mark [a] [b] [c]\n\n${middle}[a] [c] end\n\n"
+        let text = "${part}${filler}${part}${filler}${below}"
+        let now = text.replace("mark", new)
+        let b = text.find_from("mark", 4) ?? 0
+        let shift = b - 4 + new.len()
+        let blocks = barkdown.blocks.parse_blocks(text)
+        let _ = barkdown.blocks.update_places(mut blocks, text, now, [barkdown.blocks.Place { from: 0, old_to: 4, new_from: 0, new_to: new.len() }, barkdown.blocks.Place { from: b, old_to: b + 4, new_from: shift, new_to: shift + new.len() }])
+        assert told(blocks) == told(barkdown.blocks.parse_blocks(now))
+    } } }
+}
+test "a source with more than one name does not bring another one in front" {
+    let text = "\n- [r]\n\n[r]:>\n>[s]:u\n[r]:o\n#\n[s]:\""
+    assert update_fault(mut barkdown.blocks.parse_blocks(text), text, 0, 0, "-") == ""
+}
+test "names that come along with one defined in and below what is read" {
+    let filler = "x\n\n```\ncode\n```\n\n${lines(3)}"
+    let sources = ["[a]: /1\n[b]: /2\n\n", "[a]: </1>\n[b]: </2>\n\n", "> [b]: /3\n> [c]: /4\n\n", "[c]: </5>\n[a]: </6>\n\n", "[c]: /7\n\n"]
+    for x in sources { for y in sources { for z in sources {
+        let text = "mark [a] [b] [c]\n\n${x}mid\n\n${y}${filler}mark [a] [b] [c]\n\n${filler}${z}"
+        let b = text.find_from("mark", 4) ?? 0
+        let now = text.replace("mark", "entry")
+        let blocks = barkdown.blocks.parse_blocks(text)
+        let _ = barkdown.blocks.update_places(mut blocks, text, now, [barkdown.blocks.Place { from: 0, old_to: 4, new_from: 0, new_to: 5 }, barkdown.blocks.Place { from: b, old_to: b + 4, new_from: b + 1, new_to: b + 6 }])
+        assert told(blocks) == told(barkdown.blocks.parse_blocks(now))
+    } } }
+}
+test "a list with definitions and an indented one below it are two sources" { assert places_run(3400458714, 3400458715) == "" && places_run(3400841433, 3400841434) == "" }
+test "all of the text is parsed when a part and the definitions for it are longer" {
+    let list = std.text.join(["- ${if j == 11 { "[id]: /id\n  " } else { "" }}Option ${j}. ${"word ".repeat(36)}text.\n" for j in 10..20], "")
+    let text = "${std.text.join(["## mark\n\n- Item [r${i}]\n${list}\n" for i in 0..100], "")}[id]: /id\n"
+    let blocks = barkdown.blocks.parse_blocks(text)
+    let now = text.replace("mark", "entry")
+    let places: Vec<barkdown.blocks.Place> = []
+    let at = text.find_from("mark", 0) ?? text.len()
+    while at < text.len() {
+        let to = at + places.len()
+        places.push(barkdown.blocks.Place { from: at, old_to: at + 4, new_from: to, new_to: to + 5 })
+        at = text.find_from("mark", at + 4) ?? text.len()
+    }
+    let kept = barkdown.blocks.update_places(mut blocks, text, now, places)
+    assert kept.head == 0 && kept.tail == 0
+    assert told(blocks) == told(barkdown.blocks.parse_blocks(now))
+}
+
+test "a definition is found after any marks in its line" {
+    let filler = "x\n\n```\ncode\n```\n\n${lines(3)}"
+    for d in ["[a]: /1", "   [a]: /1", "- [a]: /1", "> - 12) [a]: /1", "- [ ] [a]: /1", "- [x] [a]: /1", "\u{feff}[a]: /1", "> [a\n> ]: /1", "[z]: /z\n[a]: /1", "- text\n\n  [a]: /1", "+ * [a]: /1", "text [a]: /1", "- text\n  [a]: /1", "[\\[a]: /1", "[z\\]: a]: /1", "\\[a]: /1", "[a]:/1", "[a]:\t/1 \t", "[a]:\n/1 (t)", "[a]:\n/1 x", "[a]: </1 2>", "[a]: /1 \"t u\"", "[a]: /1 't\nu'", "[a]: /1 (t)", "[a]: /1\n\"t\" u", "[a]: /1 x", "- [a]: One two", "[a]: /1\\ x"] {
+        let text = "mark [a] [z\\]: a] [\\[a]\n\n${filler}mark [a]\n\n${filler}${d}\n"
+        for t in [text.clone(), "${d}\n\n${text}", text.replace("\n", "\r\n"), text.replace("\n", "\r")] {
+            let a = t.find_from("mark", 0) ?? 0
+            let b = t.find_from("mark", a + 4) ?? 0
+            let now = t.replace("mark", "entry")
+            let blocks = barkdown.blocks.parse_blocks(t)
+            let _ = barkdown.blocks.update_places(mut blocks, t, now, [barkdown.blocks.Place { from: a, old_to: a + 4, new_from: a, new_to: a + 5 }, barkdown.blocks.Place { from: b, old_to: b + 4, new_from: b + 1, new_to: b + 6 }])
+            assert told(blocks) == told(barkdown.blocks.parse_blocks(now))
+        }
+    }
+}
+test "definitions that are long are not read for one place after the other" {
+    // Whether that means all of the text is known by what is kept.
+    // Much of them and places far apart: all of the text is parsed.
+    for (count, used, n, gap, is_whole) in [(350u64, 350u64, 3u64, 1u64, false), (350, 350, 3, 2000, false), (350, 350, 12, 1, false), (1200, 600, 2, 1, false), (1200, 1200, 2, 1, true), (1200, 1200, 2, 2000, true), (1200, 5, 3, 2000, true)] {
+        let uses = std.text.join(["[doc${i * (count / used)}]" for i in 0..used], " ")
+        let filler = "x\n\n```\ncode\n```\n\n${"Some text.\n\n".repeat(gap)}"
+        let defs = std.text.join(["[doc${i}]: https://example.org/guide/page${i}\n" for i in 0..count], "")
+        let text = "${filler}${"mark ${uses}\n\n${filler}".repeat(n)}${defs}\n${filler}"
+        let places: Vec<barkdown.blocks.Place> = []
+        let at = text.find_from("mark", 0) ?? text.len()
+        while at < text.len() {
+            let to = at + places.len()
+            places.push(barkdown.blocks.Place { from: at, old_to: at + 4, new_from: to, new_to: to + 5 })
+            at = text.find_from("mark", at + 4) ?? text.len()
+        }
+        let now = text.replace("mark", "entry")
+        let blocks = barkdown.blocks.parse_blocks(text)
+        let kept = barkdown.blocks.update_places(mut blocks, text, now, places)
+        assert (kept.head == 0 && kept.tail == 0) == is_whole
+        assert told(blocks) == told(barkdown.blocks.parse_blocks(now))
+    }
+}
+test "all of the text is parsed when much of it may link to what changes" {
+    // Whether it is parsed is known by what is kept.
+    let rows = "```\n${"x".repeat(400)}\n```\n\n"
+    for (use, tail, gap, is_whole) in [("[b] text.\n\n${rows}[a]", "[a]: /1 \"mark\"\n", 300u64, true), ("[b] text.\n\n${rows}[b]", "[a]: /1 \"mark\"\n\n[a]\n", 300, false), ("[a]", "> mark\n>\n> [a]: /1\n", 3000, true), ("[a]", "[a]: /1 \"mark\"\n", 3000, true), ("[a]", "> [a]: /1\n\nmark\n", 3000, true), ("[a]", "[a]: /1\n\nmark\n", 3000, false), ("[a]", "> mark\n", 3000, false), ("[b]", "[a]: /1 \"mark\"\n", 3000, false), ("[b]", "> mark\n>\n> [a]: /1\n", 3000, false), ("[mark]", "[mark]: /1\n", 3000, true), ("[entry]", "[mark]: /1\n", 3000, true)] {
+        let filler = "x\n\n```\ncode\n```\n\n${"Some ${use} text.\n\n".repeat(gap)}"
+        // What is in the filler stays: only the first mark and the last change.
+        let head = "x\n\n```\ncode\n```\n\n"
+        let text = "${head}mark\n\n${filler}***\n\n${tail}\n***\n\n${filler}"
+        let a = text.find_from("mark", 0) ?? 0
+        let b = text.find_from("mark", head.len() + 4 + 2 + filler.len()) ?? 0
+        let now = "${text[..a]}entry${text[a + 4..b]}entry${text[b + 4..]}"
+        let blocks = barkdown.blocks.parse_blocks(text)
+        let kept = barkdown.blocks.update_places(mut blocks, text, now, [barkdown.blocks.Place { from: a, old_to: a + 4, new_from: a, new_to: a + 5 }, barkdown.blocks.Place { from: b, old_to: b + 4, new_from: b + 1, new_to: b + 6 }])
+        assert (kept.head == 0 && kept.tail == 0) == is_whole
+        assert told(blocks) == told(barkdown.blocks.parse_blocks(now))
+        // And back.
+        let _ = barkdown.blocks.update_places(mut blocks, now, text, [barkdown.blocks.Place { from: a, old_to: a + 5, new_from: a, new_to: a + 4 }, barkdown.blocks.Place { from: b + 1, old_to: b + 6, new_from: b, new_to: b + 4 }])
+        assert told(blocks) == told(barkdown.blocks.parse_blocks(text))
+    }
+}
+test "all of the text is parsed when what is left and what links to a change are more" {
+    // The mark above code joins it to a quote again, so a first attempt ends too early.
+    // Then all places left are read as one, up to the definition near the end. But not
+    // if there is a lot in between, for only one place.
+    for (n, uses, gap, is_whole) in [(300u64, 0u64, "", false), (300, 12, "", true), (1000, 12, "", false), (300, 60, "", true), (300, 60, "${"More text.\n\n".repeat(3000)}", false), (300, 600, "${"More text.\n\n".repeat(100)}", true)] {
+        let filler = "```\n${"x".repeat(if n == 1000 { 2000 } else { 400 })}\n```\n\nSome text.\n\n".repeat(n)
+        let code = ">\n> ```\n${"> ${"y".repeat(98)}\n".repeat(120)}> ```\n\n***\n\n${filler}"
+        let rest = "***\n\n${gap}${"[a] text.\n\n".repeat(uses)}***\n\nx\n"
+        let text = "x\n\n***\n\n> mark\n${code}[a]: /1 \"mark\"\n\n${rest}"
+        let old = "x\n\n***\n\nentry\n${code}[a]: /1 \"entry\"\n\n${rest}"
+        let a = old.find_from("entry", 0) ?? 0
+        let b = old.find_from("entry", a + 5) ?? 0
+        let blocks = barkdown.blocks.parse_blocks(old)
+        let kept = barkdown.blocks.update_places(mut blocks, old, text, [barkdown.blocks.Place { from: a, old_to: a + 5, new_from: a, new_to: a + 6 }, barkdown.blocks.Place { from: b, old_to: b + 5, new_from: b + 1, new_to: b + 5 }])
+        assert (kept.head == 0 && kept.tail == 0) == is_whole
+        assert told(blocks) == told(barkdown.blocks.parse_blocks(text))
+    }
+}
+
+test "many small places are read one by one after code that takes two attempts" {
+    // Code is long but quick to read, so it does not count for much. If all that is left
+    // were read as one, then with the definition that changes it would be the whole text.
+    let code = ">\n> ```\n${"> ${"y".repeat(98)}\n".repeat(120)}> ```\n\n***\n\n"
+    let table = "> |a|b|c|\n> |-|-|-|\n${"> |a|`b`|c|\n".repeat(150)}\n***\n\n"
+    let filler = "- one\n- [two](/2)\n\nSome text.\n\n".repeat(20)
+    let old = "x\n\n***\n\n${"entry\n\n${table}${filler}".repeat(3)}entry\n${code}[a]: /1 \"entry\"\n\n[a] text.\n\n${"```\n${"z".repeat(2000)}\n```\n\n".repeat(30)}${"entry\n\n${filler}".repeat(300)}x\n"
+    let text = old.replace("entry", "> mark")
+    let places: Vec<barkdown.blocks.Place> = []
+    for h in barkdown.document.matches(old, "entry", 1000) {
+        let new = h.0 + places.len()
+        places.push(barkdown.blocks.Place { from: h.0, old_to: h.1, new_from: new, new_to: new + 6 })
+    }
+    let blocks = barkdown.blocks.parse_blocks(old)
+    let kept = barkdown.blocks.update_places(mut blocks, old, text, places)
+    assert kept.head > 0 && kept.tail > 0
+    assert told(blocks) == told(barkdown.blocks.parse_blocks(text))
+}

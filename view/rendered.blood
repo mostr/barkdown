@@ -146,7 +146,7 @@ priv fn Pen.render_task_box(mut p: Pen, checked: bool, mut v: ui.View<Msg>) {
 fn Pen.render_runs(mut p: Pen, runs: Vec<barkdown.blocks.Run>, size: f32, at: Spot, mut v: ui.View<Msg>) -> f32 {
     let look = p.app.look()
     let text_h = barkdown.layout.line_height(size, look.scale, tight(look))
-    let pieces = barkdown.layout.run_pieces(p.without_missing_pictures(runs))
+    let pieces = barkdown.layout.run_pieces(p.without_missing_pictures(runs), p.block_start())
     for piece in mut pieces {
         if piece.hard { continue }
         piece.w = v.measure_text(piece.text, font_for(piece.style, look, size))
@@ -259,7 +259,7 @@ priv fn Pen.render_raw(mut p: Pen, text: str, lines: Vec<u64>, at: Spot, mut v: 
 }
 
 /// Draws source rows in one plain ink and returns their height. `lines` is where
-/// each source line starts in the document.
+/// each source line starts in the block.
 priv fn Pen.render_rows(mut p: Pen, move rows: Vec<barkdown.layout.SourceRow>, lines: Vec<u64>, ink: ui.Color, at: Spot, mut v: ui.View<Msg>) -> f32 {
     let end: f32 = 0.0
     // The next source line, and where the text of the row is in the document.
@@ -268,7 +268,7 @@ priv fn Pen.render_rows(mut p: Pen, move rows: Vec<barkdown.layout.SourceRow>, l
     for i in 0..rows.len() {
         let wraps = barkdown.layout.is_soft_wrap(rows, i)
         if !wraps {
-            from = lines.get(line) ?? p.app.file().doc.source_start(p.block)
+            from = p.line_at(lines, line)
             line += 1
         }
         let r = rows[i].placed_at(from)
@@ -291,6 +291,12 @@ priv fn Pen.render_rows(mut p: Pen, move rows: Vec<barkdown.layout.SourceRow>, l
     }
     end
 }
+
+/// Where the block starts in the document: positions in its node count from there.
+fn Pen.block_start(p: Pen) -> u64 { p.app.file().doc.blocks[p.block].start }
+
+/// Where source line `k` of a code block starts in the document.
+fn Pen.line_at(p: Pen, lines: Vec<u64>, k: u64) -> u64 { if k < lines.len() { p.block_start() + lines[k] } else { p.app.file().doc.source_start(p.block) } }
 
 /// Code in colours: one text for each stretch in the same one, spaces included.
 priv fn render_tones(pieces: Vec<barkdown.layout.Piece>, size: f32, look: barkdown.state.Look, mut v: ui.View<Msg>) {

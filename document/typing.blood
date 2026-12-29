@@ -26,13 +26,16 @@ pub fn Document.paste(mut d: Document, text: str) -> bool {
 
 /// Runs `change` on the editor as one undo step.
 priv fn edit(mut d: Document, streak: Streak, change: |Document, mut Editor| -> bool) -> bool {
-    as_step(mut d, streak) { mut d =>
-        let .Some(e) = std.mem.replace(mut d.editor, .None) else { return false }
-        let changed = change(d, mut e)
-        d.editor = .Some(move e)
-        if changed { sync(mut d) }
-        changed
+    begin(mut d)
+    let .Some(e) = std.mem.replace(mut d.editor, .None) else {
+        record(mut d, streak)
+        return false
     }
+    let changed = change(d, mut e)
+    d.editor = .Some(move e)
+    if changed { sync(mut d) }
+    record(mut d, streak)
+    changed
 }
 
 /// Applies one key press.
@@ -42,8 +45,11 @@ pub fn Document.key(mut d: Document, key: ui.KeyIn, mods: ui.Mods) -> Outcome {
         .Redo => return step_history(mut d, false)
         _ => ()
     }
+    begin(mut d)
+    let outcome = apply_key(mut d, key, mods)
     let deletes = mods == (ui.Mods {}) && (key is .Backspace || key is .Delete)
-    as_step(mut d, if deletes { .Delete } else { .None }) { mut d => apply_key(mut d, key, mods) }
+    record(mut d, if deletes { .Delete } else { .None })
+    outcome
 }
 
 priv fn apply_key(mut d: Document, key: ui.KeyIn, mods: ui.Mods) -> Outcome {
@@ -91,11 +97,22 @@ priv fn apply_key(mut d: Document, key: ui.KeyIn, mods: ui.Mods) -> Outcome {
 /// Cmd+B / Cmd+I, keeping what was selected selected.
 priv fn format(mut d: Document, bold: bool) -> Outcome {
     let .Some(e) = std.mem.replace(mut d.editor, .None) else { return .None }
-    let changed = e.toggle_mark(bold)
+    let was = e.text.clone()
+    let edits = e.toggle_mark(bold)
+    if edits.is_empty() {
+        d.editor = .Some(move e)
+        return .None
+    }
     let sel = (e.start + e.sel.anchor, e.start + e.sel.caret)
-    d.editor = .Some(move e)
-    if !changed { return .None }
-    sync(mut d)
+    if e.text != was && e.end <= d.text.len() && d.text[e.start..e.end] == was {
+        d.file.dirty = true
+        change(mut d, [Patch { at: e.start + m.at, old: was[m.at..m.at + m.del].clone(), new: m.ins.clone() } for m in edits])
+        settle_editor(mut d, move e)
+    } else {
+        // The same marks came back, or it is a fresh line, not in the document yet.
+        d.editor = .Some(move e)
+        sync(mut d)
+    }
     if sel.0 != sel.1 { d.select(sel.0, sel.1) }
     .Changed
 }

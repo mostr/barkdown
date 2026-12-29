@@ -27,7 +27,7 @@ fn Pen.render_table(mut p: Pen, rows: Vec<Vec<barkdown.blocks.Cell>>, aligns: Ve
                             tallest = std.num.max(tallest, p.render_runs(runs, barkdown.layout.BODY_PT * look.scale, spot, mut v))
                         } else {
                             v.spacer("e", .Fill, .Fixed(line_h))
-                            p.rows.push(barkdown.layout.RenderedRow { x: x + cell_left(ci), y: y + barkdown.layout.CELL_PAD_Y, w: widths[ci] - cell_left(ci) - CELL_PAD_X, h: line_h, at: rows[ri][std.num.min(ci, rows[ri].len() - 1)].start, is_void: true })
+                            p.rows.push(barkdown.layout.RenderedRow { x: x + cell_left(ci), y: y + barkdown.layout.CELL_PAD_Y, w: widths[ci] - cell_left(ci) - CELL_PAD_X, h: line_h, at: p.block_start() + rows[ri][std.num.min(ci, rows[ri].len() - 1)].start, is_void: true })
                         }
                         if ci > 0 { p.rows[from].follows = .Cell }
                     }

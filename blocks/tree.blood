@@ -42,14 +42,15 @@ pub struct Item {
     pub children: Vec<Node> = []
 }
 
-/// One cell of a table; `start` is where it is in the source.
+/// One cell of a table; `start` is where it is in the block.
 @derive(Eq)
 pub struct Cell {
     pub start: u64
     pub runs: Vec<Run> = []
 }
 
-/// Every position is an offset in the document.
+/// Every position is an offset in the top-level block, so that the block can move
+/// in the document as it is.
 @derive(Eq)
 pub enum Node {
     Heading { level: u64, runs: Vec<Run> }
@@ -80,4 +81,12 @@ pub struct Block {
     pub start: u64
     pub end: u64
     pub node: Node
+    /// Source that the parser said nothing about, see `push_hidden`.
+    hidden: bool = false
+    /// It may hold link definitions, which links anywhere can use.
+    defines: bool = false
+    /// It may hold links that a definition elsewhere is for.
+    refers: bool = false
+    /// It may hold pictures.
+    pictures: bool = false
 }

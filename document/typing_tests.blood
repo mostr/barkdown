@@ -191,3 +191,16 @@ test "ticking a task box ticks that one" {
     e.toggle_task(0, 0)
     assert e.text.ends_with("- [x] b")
 }
+
+test "typing with nothing to type in ends the undo step" {
+    let d = barkdown.document.Document.new("one\n\ntwo")
+    let _ = d.enter(0, 0)
+    let _ = d.type_text("X")
+    d.editor = .None
+    let _ = d.type_text(" ")
+    let _ = d.enter(1, 0)
+    let _ = d.type_text("Y")
+    assert d.text == "Xone\n\nYtwo"
+    undo(mut d)
+    assert d.text == "Xone\n\ntwo"
+}

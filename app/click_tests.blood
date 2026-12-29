@@ -1,0 +1,15 @@
+// Clicks land where the word is, whatever marks are before it.
+namespace barkdown.tests
+
+test "a click on a word behind marks puts the caret there" {
+    for (text, word) in [
+        ("Run ~*.txt files~ today.", "files"), ("Run ~*.txt files~ today.", "*.txt"), ("one [r][ two three\n\n[r]: /x", "three"), ("Try ~*[r][*a~ again today.\n\n[r]: /x", "again"), ("a [r][b [c] d] e f\n\n[r]: /x", "f"), ("a [r][ ] e f\n\n[r]: /x", "f"), ("See [me][\u{c}]*]* again today.\n\n[\u{c}]: /u", "again"), ("a [r][ *]* f\n\n[r]: /x", "f"), ("a [b][R] e f\n\n[r]: /x", "f"), ("Run ~*.txt files~", "files"), ("~b~*c d* e", "c"), ("a ~b~ c ~~d e~~ f", "f"), ("a ~b~ c ~~d e~~ f", "e"),
+        ("one \\*two &amp; three", "three"), ("*a* **b c** `d e` f g", "g"), ("[a b][r] c d\n\n[r]: /x", "d")
+    ] {
+        let d = open(text)
+        assert click_word(mut d, word).starts_with(word)
+    }
+    // Not at the bracket of the label.
+    let d = open("See [me][\u{c}]*]* again.\n\n[\u{c}]: /u")
+    assert click_word(mut d, "]").starts_with("]* again")
+}
