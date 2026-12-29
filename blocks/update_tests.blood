@@ -412,3 +412,6 @@ test "a change here and there leaves the blocks between as they are" {
     let found = barkdown.blocks.places(old, new, 0, old.len(), new.len())
     assert found.len() == 2 && found[0].end - found[0].start < 10 && found[1].end - found[1].start < 10
 }
+test "pictures are found in every kind of block" {
+    for text in ["# ![a](p.png)", "![a](p.png)", "> ![a](p.png)", "- ![a](p.png)", "| ![a](p.png) |\n|---|", "![a][r]\n\n[r]: p.png"] { assert barkdown.blocks.picture_targets(barkdown.blocks.parse_blocks(text)) == ["p.png"] }
+}
