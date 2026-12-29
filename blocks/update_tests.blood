@@ -406,6 +406,34 @@ fn places_found(from: u64, to: u64) -> str {
     ""
 }
 test "the places where two texts differ make one of the other" { assert places_found(0, 3000) == "" }
+test "a definition that moves past another of its name" {
+    let one = "x\n\n[r]: /one\n\nm\n\nn\n\n[r]: /two\n\no\n\np\n\nq\n\ns\n\n[x][r]\n"
+    let other = "x\n\nm\n\nn\n\n[r]: /two\n\no\n\np\n\n[r]: /one\n\nq\n\ns\n\n[x][r]\n"
+    assert is_updated(one, other) && is_updated(other, one)
+}
+/// Whether the blocks of `old` become those of `new` by way of the places where they differ.
+fn is_updated(old: str, new: str) -> bool {
+    let blocks = barkdown.blocks.parse_blocks(old)
+    let _ = barkdown.blocks.update_blocks(mut blocks, old, new, barkdown.blocks.places(old, new, 0, old.len(), new.len()))
+    blocks == barkdown.blocks.parse_blocks(new)
+}
+/// Moves blocks to other places, most of all definitions of the same few names.
+fn moves_run(from: u64, to: u64) -> str fails { std.NotFound } {
+    let pool = ["a", "b c", "# d", "- e", "[r]: /1", "[r]: /2", "[s]: /3", "> [r]: /4", "[x][r]", "- [y][s]"]
+    for seed in from..to {
+        let r = (seed * 104729 + 7) % 2147483648
+        let parts: Vec<str> = [pool[roll(mut r) % 10].clone() for _ in 0..10 + roll(mut r) % 40]
+        let old = std.text.join(parts, "\n\n")
+        for _ in 0..1 + roll(mut r) % 3 {
+            let part = parts.remove(roll(mut r) % parts.len())?
+            parts.insert(roll(mut r) % (parts.len() + 1), move part)?
+        }
+        let new = std.text.join(parts, "\n\n")
+        if !is_updated(old, new) { return "seed ${seed}: ${std.text.show(new)} from ${std.text.show(old)}" }
+    }
+    ""
+}
+test "blocks that move leave the blocks of a whole parse" { assert moves_run(0, 3000)? == "" }
 test "a change here and there leaves the blocks between as they are" {
     let old = std.text.join(["# h${i}\n\nword\n\n${lines(20)}" for i in 0..10], "")
     let new = old.replace("# h3\n", "# other\n\nmore\n").replace("# h8\n", "")

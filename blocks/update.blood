@@ -15,10 +15,10 @@ priv struct Piece { place: Place, first: u64, next: u64, fresh: Vec<Block> = [] 
 /// from top to bottom. Answers which of them stayed.
 pub fn update_blocks(mut blocks: Vec<Block>, old: str, new: str, places: Vec<Place>) -> Kept {
     if places.is_empty() { return Kept { head: blocks.len(), tail: 0 } }
-    if reread(blocks, old, new, places) is .Some((pieces, before, after)) {
+    if reread(blocks, old, new, places) is .Some((pieces, changed)) {
         let kept = Kept { head: pieces[0].first, tail: blocks.len() - pieces[pieces.len() - 1].next }
         put_in(mut blocks, move pieces)
-        if before == after || redefine(mut blocks, new, "${before}${after}") { return kept }
+        if changed.is_empty() || redefine(mut blocks, new, changed) { return kept }
     }
     blocks = parse_blocks(new)
     Kept { head: 0, tail: 0 }
@@ -30,9 +30,10 @@ pub fn block_at(blocks: Vec<Block>, at: u64) -> u64 { std.num.max(std.slice.part
 /// Whether to read all of `text` rather than this much of it.
 priv fn is_most(bytes: u64, text: str) -> bool { bytes > text.len() / 2 + 1000 }
 
-/// Parses `new` around `places`. Along with it come the definitions that were there
-/// and those that are now. None when that does not come to blocks that stayed.
-priv fn reread(blocks: Vec<Block>, old: str, new: str, places: Vec<Place>) -> Option<(Vec<Piece>, str, str)> {
+/// Parses `new` around `places`. Along with it come the definitions that are
+/// other ones now, as they were and as they are. None when that does not come to
+/// blocks that stayed.
+priv fn reread(blocks: Vec<Block>, old: str, new: str, places: Vec<Place>) -> Option<(Vec<Piece>, str)> {
     let pieces: Vec<Piece> = []
     let head = front_matter_end(new)
     for place in places {
@@ -46,7 +47,7 @@ priv fn reread(blocks: Vec<Block>, old: str, new: str, places: Vec<Place>) -> Op
         } else { pieces.push(Piece { place, first, next }) }
     }
     let lead: Option<str> = .None
-    let (before, after) = ("", "")
+    let changed = ""
     let bytes: u64 = 0
     for p in pieces { bytes += reach(blocks, old, p).1 - reach(blocks, old, p).0 }
     if is_most(bytes, old) { return .None }
@@ -68,11 +69,12 @@ priv fn reread(blocks: Vec<Block>, old: str, new: str, places: Vec<Place>) -> Op
             if fresh[k].node != blocks[p.next].node { return .None }
             fresh.truncate(k)
         }
-        before.push(definitions(blocks[p.first..p.next], old)?)
-        after.push(definitions(fresh, new)?)
+        // Of two with one name the first counts, so one that only moves matters too.
+        let (was, is_now) = (definitions(blocks[p.first..p.next], old)?, definitions(fresh, new)?)
+        if was != is_now { changed.push("${was}${is_now}") }
         pieces[i].fresh = move fresh
     }
-    .Some((pieces, before, after))
+    .Some((pieces, changed))
 }
 
 /// The part of the new text to parse for `p`.
