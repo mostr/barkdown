@@ -14,16 +14,13 @@ priv fn parse_part(src: str, from: u64, to: u64, lead: str) -> Vec<Block> {
     // The parser never sees front matter, so nothing in it defines a link.
     if from == 0 && head > 0 { out.push(Block { defines: false, ..raw_block(src, 0, head) }) }
     let at = head
-    // The next `[`: links and definitions all have one, most blocks none.
-    let mark = src.find_from("[", head) ?? src.len()
-    let joined = if lead.is_empty() { "" } else { "${lead}${src[head..to]}" }
-    md.parse_events(if lead.is_empty() { src[head..to] } else { joined }, .Gfm, |batch, mut inlines| {
+    md.parse_events("${lead}${src[head..to]}", .Gfm, |batch, mut inlines| {
         for b in move blocks_from_batch(batch, mut inlines) {
             if b.start < lead.len() { continue }
             b.start = b.start - lead.len() + head
             b.end = b.end - lead.len() + head
-            if mark < b.start { mark = src.find_from("[", b.start) ?? src.len() }
-            if mark < b.end {
+            // Links and definitions all have one, most blocks none.
+            if src[b.start..b.end].contains("[") {
                 let holds = b.node is .Quote { .. } | .List { .. }
                 b.refers = holds || b.node is .Heading { .. } | .Para { .. } | .Table { .. }
                 b.defines = holds && src[b.start..b.end].contains("]:")
@@ -160,7 +157,6 @@ priv fn Builder.finish_all(mut b: Builder, count: u64, end: u64) {
 
 priv fn blocks_from_batch(batch: md.Batch, mut inlines: md.Inlines) -> Vec<Block> {
     let b = Builder {}
-    let told = std.bytes.Bytes.new()
     let text = batch.text
     let last_end: u64 = 0
     for i in 0..batch.events.len() {
@@ -178,8 +174,8 @@ priv fn blocks_from_batch(batch: md.Batch, mut inlines: md.Inlines) -> Vec<Block
                 b.begin(Frame { kind: .Item, task: match task { .None => .None, .Unchecked => .Unchecked, .Checked => .Checked } }, start)
             }
             .EndItem => b.finish(end)
-            .Heading { level, text: span } => b.add(.Heading { level, runs: inline_runs(mut inlines, mut told, source, span) }, start, end)
-            .Para { text: span, .. } => b.add(.Para { runs: inline_runs(mut inlines, mut told, source, span) }, start, end)
+            .Heading { level, text: span } => b.add(.Heading { level, runs: inline_runs(mut inlines, source, span) }, start, end)
+            .Para { text: span, .. } => b.add(.Para { runs: inline_runs(mut inlines, source, span) }, start, end)
             .Rule => b.add(.Rule, start, end)
             .Code { text: span, info } => {
                 let body = std.text.from_utf8_slice(span.slice(text)) ?? ""
@@ -189,7 +185,7 @@ priv fn blocks_from_batch(batch: md.Batch, mut inlines: md.Inlines) -> Vec<Block
                 b.add(if is_mermaid(language) { .Diagram { text: body, lines, language } } else { .Code { text: body, lines, language } }, start, end)
             }
             .Raw { text: span } => b.add(.Raw { text: std.text.from_utf8_slice(span.slice(text)) ?? "", lines: source.lines(span) }, start, end)
-            .Table { text: span, layout } => b.add(table_node(mut inlines, mut told, source, span, layout), start, end)
+            .Table { text: span, layout } => b.add(table_node(mut inlines, source, span, layout), start, end)
         }
     }
     // What is still open at the end of the text ends there.

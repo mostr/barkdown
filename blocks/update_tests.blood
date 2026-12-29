@@ -30,9 +30,9 @@ fn update_fault(mut blocks: Vec<barkdown.blocks.Block>, text: str, from: u64, to
     let now = "${text[0..from]}${new}${text[to..]}"
     let kept = update_blocks(mut blocks, text, now, from, to, from + new.len())
     let whole = barkdown.blocks.parse_blocks(now)
-    if told(blocks) == told(whole) && kept.head + kept.tail <= whole.len() { return "" }
+    if blocks == whole && kept.head + kept.tail <= whole.len() { return "" }
     let i: u64 = 0
-    while i < blocks.len() && i < whole.len() && told([blocks[i].clone()]) == told([whole[i].clone()]) { i += 1 }
+    while i < blocks.len() && i < whole.len() && blocks[i] == whole[i] { i += 1 }
     let here = if i < blocks.len() { told([blocks[i].clone()]) } else { "nothing" }
     let there = if i < whole.len() { told([whole[i].clone()]) } else { "nothing" }
     "${here} not ${there} after ${from}..${to} -> ${std.text.show(new)} of ${std.text.show(text)}"
