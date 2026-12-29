@@ -75,7 +75,8 @@ pub fn is_mermaid(language: str) -> bool { std.text.lower(language) == "mermaid"
 /// Whether the node is written as a code block.
 pub fn Node.is_code(n: Node) -> bool { n is .Code { .. } | .Diagram { .. } }
 
-/// How many blocks at the start and at the end an edit left as they were.
+/// How many blocks at the start and at the end have the same source after an edit.
+/// Their nodes differ only where a link definition changed.
 @derive(Copy, Eq, Show)
 pub struct Kept { pub head: u64, pub tail: u64 }
 
@@ -86,7 +87,7 @@ pub struct Block {
     pub end: u64
     pub node: Node
     /// It may hold definitions, which links anywhere can use.
-    defines: bool = false
+    pub defines: bool = false
     /// It may hold links that a definition elsewhere is for.
     refers: bool = false
 }

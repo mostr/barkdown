@@ -92,3 +92,17 @@ test "a height far down the page counts once it is drawn" {
     let _ = p.learn([Drawn { ix: CHUNK + 44, height: 11.0 }], Visible { top: 0.0, offset: 0.0, height: 500.0 }, true)
     assert p.sum(0, 2 * CHUNK) == (2 * CHUNK + 10).to_f64()
 }
+test "a picture is as tall as before only while its definition stays" {
+    let setting = Setting { width: 600.0, char_w: 8.0, scale: 1.0, plex: false, reading: false }
+    let at = Visible { top: 10.0, offset: 0.0, height: 500.0 }
+    for name in ["[a b]", "[a\nb]"] { for (find, is_kept) in [("/x.png", false), ("last", true)] {
+        let f = OpenFile { doc: barkdown.document.Document.new("![pic][a b]\n\n${std.text.join(["para ${i}" for i in 0..40], "\n\n")}\n\n${name}: /x.png\n\nlast\n") }
+        let _ = f.plan_page(setting, .None, .None, at)
+        let _ = f.page.learn([Drawn { ix: 0, height: 300.0 }], at, true)
+        let from = f.doc.text.find(find) ?? 0
+        f.doc.select(from, from + find.len())
+        let _ = f.doc.type_text("/yy.png")
+        let _ = f.plan_page(setting, .None, .None, at)
+        assert f.page.measured[0] == is_kept
+    } }
+}
