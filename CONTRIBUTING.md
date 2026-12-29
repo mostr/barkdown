@@ -37,7 +37,7 @@ Each folder is one namespace (`barkdown.<folder>`). A module only uses the ones 
 | Module | What it knows |
 |---|---|
 | `source` | Raw Markdown text: lines, line markers, inline pairs, links |
-| `blocks` | The parsed document, through the `md` package. Every run of text knows its place in the source |
+| `blocks` | The parsed document, through the `md` package. Every run of text knows its place in its block, and the block its place in the source |
 | `paths` | File paths, files on disk, and what link targets mean |
 | `config` | The settings, the commands and their shortcuts, and the config file |
 | `document` | The document: its text, the editor on one block, typing, moving, undo, find, its file |
