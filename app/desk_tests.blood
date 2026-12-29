@@ -25,9 +25,12 @@ fn redraw(mut d: Desk) {
     for _ in 0..8 {
         let before = scrolled(d)
         draw_once(mut d)
-        if scrolled(d) == before && !barkdown.app.has_run_out(d.w, d.app) { return }
+        if scrolled(d) == before && !barkdown.app.has_run_out(d.w, d.app) && !barkdown.app.place_thumb(mut d.w, mut d.app) { return paint(mut d) }
     }
 }
+
+/// Paints where the thumb of the scrollbar was moved to after the draw.
+fn paint(mut d: Desk) { let _ = d.w.step_with(d.app, mut d.sh, ui.OutlineText {}, barkdown.view.draw) }
 
 /// What one draw shows, with the page scrolled to where that puts it.
 fn draw_once(mut d: Desk) {

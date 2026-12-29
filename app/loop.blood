@@ -1,7 +1,8 @@
 /// The window loop: draws, routes input, and does what follows from it.
 namespace barkdown.app
 
-/// How often to look whether another program changed the file.
+/// How often to look whether another program changed the file, though nobody
+/// touches the window.
 priv const LOOK_EVERY_NS: u64 = 1_000_000_000
 
 priv const NOTHING: (u64, u64, str) = (std.u64.MAX, 0, "")
@@ -15,6 +16,8 @@ struct Turn {
     /// The window has the keyboard.
     focused: bool = false
     looked_at: u64 = 0
+    /// What had the keyboard before the input that is being handled.
+    typing: Option<Typing> = .None
     /// What the pictures were last gathered for: a file, its text and its place.
     pictured: (u64, u64, str) = NOTHING
     /// Those still to load, the next one last.
@@ -24,13 +27,18 @@ struct Turn {
 priv fn run(move app: barkdown.state.App, name: [u8]) -> u8 needs { Mac, ui.WindowHost, std.sys.Fs, ui.desktop.Host } {
     let r = ui.app.Runner.open<ui.app.Main, barkdown.view.Msg>()
     defer r.close()
-    // Notice what other programs do while nobody touches the window.
-    r.set_idle_wait_ms(LOOK_EVERY_NS / 1_000_000)
     let t = Turn {}
     let whole = true
     defer { if !whole { r.abort_turn() } }
     while !r.should_exit() && !app.quit {
         whole = false
+        let wish = barkdown.state.Wish.of_bits(Mac.scrollbar_wish())
+        if wish != app.scrollbar.wish {
+            app.scrollbar.wish = wish
+            redraw(mut r)
+        }
+        // Wake up in time to hide the scrollbar.
+        r.set_idle_wait_ms(sleep_ms(app.scrollbar.rest(ui.WindowHost.now_ns())))
         show_window(mut r, app)
         if !t.has_window {
             t.has_window = load_fonts(mut r, mut app)
@@ -56,6 +64,10 @@ priv fn run(move app: barkdown.state.App, name: [u8]) -> u8 needs { Mac, ui.Wind
     let _ = save_settings(mut app, true)
     0
 }
+
+/// How long the loop may sleep, in milliseconds: until the scrollbar has to hide,
+/// in `rest`, or it is time to look at the file.
+fn sleep_ms(rest: Option<u64>) -> u64 { std.num.min(rest ?? LOOK_EVERY_NS, LOOK_EVERY_NS) / 1_000_000 + 1 }
 
 fn show_window(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, app: barkdown.state.App) needs { ui.WindowHost } {
     r.sh.clear()
@@ -99,6 +111,7 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.
             .Draw { slot } => {
                 if move r.take_slot(slot) is .Some(lease) {
                     defer r.restore_slot(slot, move lease)
+                    if lease.session.scene.draft.is_probe && lease.session.scene.focused() != barkdown.view.scrollbar_id() { t.typing = typing_in(lease.session.scene, app) }
                     draw_page(mut lease.session.scene, mut app)
                 }
                 t.laid_out = true
@@ -106,7 +119,12 @@ fn pump(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.
             }
             .On { slot, msg } => {
                 let cmds = r.begin_on_any(slot)
+                let is_press = msg is .Scrollbar(.Press { .. } | .Other)
                 on(mut app, move msg, mut cmds)
+                if is_press && t.typing is .Some(typing) && slot is .Some(ix) && move r.take_slot(ix) is .Some(lease) {
+                    defer r.restore_slot(ix, move lease)
+                    give_back(mut lease.session.scene, mut app, typing)
+                }
                 t.laid_out = false
                 step = r.end_on_any(slot, move cmds)
             }
@@ -135,6 +153,9 @@ fn finish_turn(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: ba
         if is_waiting && t.laid_out { after_input(mut lease.session.scene, mut app) }
         note_shown(lease.session.scene, mut app)
         run_out = has_run_out(lease.session.scene, app)
+        // After a wheel step, before that is painted.
+        if place_thumb(mut lease.session.scene, mut app) { run_out = true }
+        show_thumb(mut lease.session.scene, mut app, ui.WindowHost.now_ns())
     }
     if is_waiting || run_out { redraw(mut r) }
     let now = ui.WindowHost.now_ns()
