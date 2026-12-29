@@ -16,6 +16,7 @@ pub fn RunStyle.is_mono(s: RunStyle) -> bool { s.code || s.mono }
 
 /// A stretch of text in one style, and the source it was written as. The two are
 /// as long, unless the source spells one character differently: `&lt;`, `\\*`.
+@derive(Eq)
 pub struct Run {
     pub text: str
     pub src: md.Span = md.Span { start: 0, end: 0 }
@@ -35,18 +36,21 @@ pub fn Run.is_plain(r: Run) -> bool { r.image is .None && !r.hard && r.src.len()
 @derive(Copy, Eq, Show)
 pub enum Task { None, Unchecked, Checked }
 
+@derive(Eq)
 pub struct Item {
     pub task: Task = .None
     pub children: Vec<Node> = []
 }
 
 /// One cell of a table; `start` is where it is in the source.
+@derive(Eq)
 pub struct Cell {
     pub start: u64
     pub runs: Vec<Run> = []
 }
 
 /// Every position is an offset in the document.
+@derive(Eq)
 pub enum Node {
     Heading { level: u64, runs: Vec<Run> }
     Para { runs: Vec<Run> }
@@ -71,6 +75,7 @@ pub fn is_mermaid(language: str) -> bool { std.text.lower(language) == "mermaid"
 pub fn Node.is_code(n: Node) -> bool { n is .Code { .. } | .Diagram { .. } }
 
 /// One top-level block: its raw half-open byte span in the document and its render node.
+@derive(Eq)
 pub struct Block {
     pub start: u64
     pub end: u64

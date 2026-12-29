@@ -135,13 +135,12 @@ priv fn file_text(d: Document) -> str { if d.file.crlf { d.text.replace("\n", "\
 
 /// Replaces the text with the file's, as an edit that undo takes back.
 priv fn follow(mut d: Document, raw: str) {
-    let before = snapshot(d)
-    let caret = before.caret
-    d.text = barkdown.source.unix_lines_if_all(raw)
+    let caret = place_of(d).caret
+    as_step(mut d, .None) { mut d =>
+        splice(mut d, 0, d.text.len(), barkdown.source.unix_lines_if_all(raw))
+        if d.editor is .Some(_) { place(mut d, d.text.floor_char_boundary(caret)) }
+    }
     d.file.crlf = barkdown.source.is_all_crlf(raw)
-    reparse(mut d)
-    if d.editor is .Some(_) { place(mut d, d.text.floor_char_boundary(caret)) }
-    record(mut d, move before, .None)
     d.file.reloads += 1
     d.file.epoch = d.file.reloads
     settle(mut d, raw.clone())

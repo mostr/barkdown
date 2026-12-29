@@ -10,28 +10,18 @@ pub struct Document {
     pub file: File = File {}
     /// Counts parses, so others can tell when the text changed.
     pub version: u64 = 1
+    /// Whitespace-separated words in the text.
+    pub words: u64 = 0
     history: History = History {}
 }
 
 pub fn Document.new(text: str) -> Document {
-    Document { text: text.clone(), blocks: barkdown.blocks.parse_blocks(text) }
+    Document { text: text.clone(), blocks: barkdown.blocks.parse_blocks(text), words: barkdown.source.word_count(text) }
 }
 
 /// The block being edited.
 pub fn Document.focus(d: Document) -> Option<u64> {
     match d.editor { .Some(e) => .Some(e.block), .None => .None }
-}
-
-/// Number of whitespace-separated words.
-pub fn Document.words(d: Document) -> u64 {
-    let n: u64 = 0
-    let in_word = false
-    for i in 0..d.text.len() {
-        let blank = std.text.is_ascii_space(d.text.byte(i))
-        if !blank && !in_word { n += 1 }
-        in_word = !blank
-    }
-    n
 }
 
 /// Puts the caret into block `block`. An empty document takes block 0 as a
@@ -87,14 +77,12 @@ pub fn Document.compose(mut d: Document, text: str, caret: u64) {
 /// Ticks or unticks the `task`-th task box of `block`.
 pub fn Document.toggle_task(mut d: Document, block: u64, task: u64) {
     if block >= d.blocks.len() { return }
-    let before = snapshot(d)
     let (start, end) = (d.blocks[block].start, d.blocks[block].end)
     let new = barkdown.blocks.toggle_task(d.text[start..end].clone(), task)
     if new == d.text[start..end] { return }
-    splice(mut d, start, end, new)
+    as_step(mut d, .None) { mut d => splice(mut d, start, end, new) }
     // A box keeps its length, so every offset still holds.
     if d.editor is .Some(e) { d.editor = .Some(editor_again(d, e)) }
-    record(mut d, move before, .None)
 }
 
 /// Editor `e` over the same stretch of the text as it is now.
@@ -104,16 +92,22 @@ priv fn editor_again(d: Document, e: Editor) -> Editor {
 
 // --- The text and its blocks -------------------------------------------------
 
-priv fn reparse(mut d: Document) {
+/// Puts `new` in place of `start..end`, reading only the text around it again.
+priv fn change(mut d: Document, start: u64, end: u64, new: str) {
+    let text = "${d.text[0..start]}${new}${d.text[end..]}"
+    let (a, b) = (barkdown.source.line_start(d.text, start), barkdown.source.line_end(d.text, end))
+    d.words = d.words - barkdown.source.word_count(d.text[a..b]) + barkdown.source.word_count(text[a..b + text.len() - d.text.len()])
+    barkdown.blocks.update_blocks(mut d.blocks, d.text, text, start, end)
+    d.text = move text
     d.version += 1
-    d.blocks = barkdown.blocks.parse_blocks(d.text)
 }
 
-/// Puts `new` in place of `start..end` and re-parses.
+/// The same as an edit: it can be undone and has to be saved.
 priv fn splice(mut d: Document, start: u64, end: u64, new: str) {
-    d.text = "${d.text[0..start]}${new}${d.text[end..]}"
+    if d.text[start..end] == new { return }
+    note(mut d, start, end, new.len())
+    change(mut d, start, end, new)
     d.file.dirty = true
-    reparse(mut d)
 }
 
 /// The editable stretch of block `ix`: the code lines of a closed fenced block
@@ -135,13 +129,14 @@ priv fn editor_on(d: Document, ix: u64, caret: u64) -> Editor {
     Editor.new(ix, a, d.text[a..b].clone(), caret, if is_closed_fence(d, ix) { .Code } else { .Blocks { more: 0 } })
 }
 
-/// A fence pair with nothing between gets an empty code line to type on.
+/// A fence pair with nothing between gets an empty code line to type on. On its
+/// own that is no edit.
 priv fn add_code_line(mut d: Document, ix: u64) {
     if !is_closed_fence(d, ix) { return }
     let inner = barkdown.source.line_end(d.text, d.blocks[ix].start) + 1
     if barkdown.source.line_start(d.text, content_end(d, ix)) > inner { return }
-    d.text = "${d.text[0..inner]}\n${d.text[inner..]}"
-    reparse(mut d)
+    note(mut d, inner, inner, 1)
+    change(mut d, inner, inner, "\n")
 }
 
 /// Whether block `ix` is a fenced code block with its closing fence.

@@ -47,3 +47,35 @@ test "moving the caret is no unsaved change" {
     press(mut d, .Right)
     assert !d.file.dirty
 }
+test "a line that clicking into empty code adds breaks neither undo nor redo" {
+    let d = doc("one‸\n\n```\n```\n\ntwo")
+    for ch in ["!", " ", "?"] { let _ = d.type_text(ch) }
+    undo(mut d)
+    d.enter_end()
+    let _ = d.enter(1, 0)
+    assert d.text == "one! \n\n```\n\n```\n\ntwo"
+    redo(mut d)
+    assert d.text == "one! ?\n\n```\n```\n\ntwo"
+    for _ in 0..3 { undo(mut d) }
+    assert d.text == "one\n\n```\n```\n\ntwo"
+}
+test "one step takes back edits far apart that belong together" {
+    let d = doc("a b\n\nmiddle\n\nc d‸")
+    press(mut d, .Backspace)
+    let _ = d.enter(0, 3)
+    press(mut d, .Backspace)
+    assert d.text == "a \n\nmiddle\n\nc "
+    undo(mut d)
+    assert d.text == "a b\n\nmiddle\n\nc d"
+    redo(mut d)
+    assert d.text == "a \n\nmiddle\n\nc "
+}
+test "a Backspace that changes nothing leaves what can be redone" {
+    let d = doc("a\r‸- b")
+    let _ = d.type_text("x")
+    undo(mut d)
+    press(mut d, .Backspace)
+    assert d.text == "a\r- b"
+    redo(mut d)
+    assert d.text == "a\rx- b"
+}

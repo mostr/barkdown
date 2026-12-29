@@ -4,19 +4,23 @@ namespace barkdown.blocks
 /// Parses `src` (GFM) into top-level blocks in source order. Front matter and
 /// source that renders to nothing (link definitions) come out as raw blocks,
 /// so every bit of the file can be seen and edited.
-pub fn parse_blocks(src: str) -> Vec<Block> {
+pub fn parse_blocks(src: str) -> Vec<Block> { parse_part(src, 0, src.len()) }
+
+/// The blocks of `from..to`, as if there was no other text. Places are those in
+/// all of `src`.
+priv fn parse_part(src: str, from: u64, to: u64) -> Vec<Block> {
     let out: Vec<Block> = []
-    let head = front_matter_end(src)
-    if head > 0 { out.push(raw_block(src, 0, head)) }
+    let head = if from == 0 { front_matter_end(src[..to]) } else { from }
+    if from == 0 && head > 0 { out.push(raw_block(src, 0, head)) }
     let at = head
-    md.parse_events(src[head..], .Gfm, |batch, mut inlines| {
+    md.parse_events(src[head..to], .Gfm, |batch, mut inlines| {
         for b in move blocks_from_batch(Source { batch, shift: head }, mut inlines) {
             push_hidden(mut out, src, at, b.start)
             at = b.end
             out.push(move b)
         }
     })
-    push_hidden(mut out, src, at, src.len())
+    push_hidden(mut out, src, at, to)
     out
 }
 

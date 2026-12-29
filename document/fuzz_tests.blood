@@ -17,6 +17,10 @@ fn fault(m: barkdown.document.Document) -> str {
         if m.text[last..b.start].trim().len() > 0 { return "hidden source" }
         last = b.end
     }
+    // Edits only read a part of the text again.
+    let anew = barkdown.document.Document.new(m.text)
+    if m.blocks != anew.blocks { return "blocks differ from a full parse" }
+    if m.words != anew.words { return "words" }
     match m.editor {
         .Some(e) => {
             if e.sel.caret > e.text.len() || e.sel.anchor > e.text.len() { return "sel range" }
@@ -140,3 +144,43 @@ fn mark_run(from: u64, to: u64) -> str {
 test "formatting random source changes nothing but marks (a)" { assert mark_run(0, 5000) == "" }
 
 test "formatting random source changes nothing but marks (b)" { assert mark_run(5000, 10000) == "" }
+
+const PIECES: [str; 24] = [
+    "para **b** ż", "# T", "- a\n- b", "- a\n\n- b\n\n  more", "1. a\n2. b", "> q\n> r", "```js\nx\n\ny\n```", "```", "~~~", "    indented", "| a | b |\n|---|---|\n| 1 | [r] |"
+    "a [r] and ![p][r]", "[r]: http://e.com", "> [r]: http://q.com", "<div>\nx\n</div>", "<!--", "-->", "---", "===", "---\nkey: v\n---", "[r", "]: x", "&lt; \\* ![a *b*](c.png)", "- [ ] t"
+]
+
+const JOINTS: [str; 6] = ["\n\n", "\n\n", "\n\n", "\n", "\n \n", "\r\n\r\n"]
+
+/// Replaces random stretches of random documents, and takes it all back.
+fn replaced(from: u64, to: u64) -> str {
+    for seed in from..to {
+        let r = seed * 7919 + 43
+        let start = ""
+        for _ in 0..(4 + roll(mut r) % 12) {
+            start.push(PIECES[roll(mut r) % 24])
+            start.push(JOINTS[roll(mut r) % 6])
+        }
+        let d = barkdown.document.Document.new(start)
+        for _ in 0..6 {
+            let a = d.text.floor_char_boundary(roll(mut r) % (d.text.len() + 1))
+            let b = d.text.floor_char_boundary(std.num.min(a + (if roll(mut r) % 3 == 0 { roll(mut r) % 30 } else { 0 }), d.text.len()))
+            let new = match roll(mut r) % 4 { 0 => "", 1 => "\n", 2 => TYPED[roll(mut r) % 14], _ => PIECES[roll(mut r) % 24] }
+            let before = d.text.clone()
+            d.select(a, b)
+            let _ = d.paste(new)
+            let bad = fault(d)
+            if bad.len() > 0 { return "seed ${seed}: ${bad}: ${before.replace("\n", "\\n")} -> ${d.text.replace("\n", "\\n")}" }
+        }
+        for _ in 0..8 {
+            undo(mut d)
+            let bad = fault(d)
+            if bad.len() > 0 { return "seed ${seed}: ${bad} after undo: ${d.text.replace("\n", "\\n")}" }
+        }
+    }
+    ""
+}
+
+test "blocks stay as a full parse has them, whatever is replaced (a)" { assert replaced(0, 1000) == "" }
+
+test "blocks stay as a full parse has them, whatever is replaced (b)" { assert replaced(1000, 2000) == "" }
