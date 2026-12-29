@@ -27,14 +27,17 @@ pub fn update_blocks(mut blocks: Vec<Block>, old: str, new: str, start: u64, end
         let count = if next == n { Option.Some(fresh.len()) } else { fresh.find_index({ b => b.start == by.of(blocks[next].start) }) }
         if count is .Some(k) {
             fresh.truncate(k)
+            // Growing bit by bit on every key press would take far more memory.
+            let out = Vec.with_capacity<Block>(n + k)
             let i: u64 = 0
             for b in move std.mem.take(mut blocks) {
-                if i == next { blocks.append_move(std.mem.take(mut fresh)) }
+                if i == next { out.append_move(std.mem.take(mut fresh)) }
                 if i >= next { by.block(mut b) }
-                if i < first || i >= next { blocks.push(move b) }
+                if i < first || i >= next { out.push(move b) }
                 i += 1
             }
-            blocks.append_move(move fresh)
+            out.append_move(move fresh)
+            blocks = move out
             return
         }
     }
