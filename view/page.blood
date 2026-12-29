@@ -24,8 +24,11 @@ priv fn page_number(f: barkdown.state.OpenFile) -> u64 {
 /// Block `ix`, edited or rendered: both forms share the id.
 pub fn block_id(ix: u64) -> ui.Id { column_id().index(ix) }
 
+/// The editor of the empty lines between two blocks.
+pub fn gap_editor_id() -> ui.Id { column_id().child("gap") }
+
 /// The node around the focused editor.
-pub fn editor_id(e: barkdown.document.Editor) -> ui.Id { if e.is_gap() { column_id().child("gap") } else { block_id(e.block) } }
+pub fn editor_id(e: barkdown.document.Editor) -> ui.Id { if e.is_gap() { gap_editor_id() } else { block_id(e.block) } }
 
 /// The caret's line inside the node `around` the editor.
 pub fn caret_id(around: ui.Id) -> ui.Id { around.child("ed").child("caret").child("at") }
@@ -126,7 +129,9 @@ priv fn bind_keys(app: barkdown.state.App, mut v: ui.View<Msg>) {
         v.key(.Up, cmd, Msg.Travel(barkdown.state.Travel { by: .All, down: false }))
         v.key(.Down, cmd, Msg.Travel(barkdown.state.Travel { by: .All, down: true }))
     }
-    v.key(.Escape, ui.Mods {}, if app.leaving is .Some(_) { Msg.StayOpen } else if app.file().language_field() is .Some(_) { Msg.Language(.Close) } else if app.file().find is .Some(_) { Msg.Find(.Close) } else if app.is_reading() { Msg.Read(.Nothing) } else { Msg.Edit(.Blur) })
+    // A page that is not on disk is for writing: there Escape only leaves the block.
+    let leave = if app.is_reading() { Msg.Read(.Nothing) } else if app.file().doc.file.path is .Some(_) { Msg.Do(.ToggleReading) } else { Msg.Edit(.Blur) }
+    v.key(.Escape, ui.Mods {}, if app.leaving is .Some(_) { Msg.StayOpen } else if app.file().language_field() is .Some(_) { Msg.Language(.Close) } else if app.file().find is .Some(_) { Msg.Find(.Close) } else { leave })
     if app.file().find is .Some(_) {
         v.key(.Char { ch: 'g' }, cmd, Msg.Find(.Step { forward: true }))
         v.key(.Char { ch: 'g' }, cmd_shift, Msg.Find(.Step { forward: false }))
@@ -175,7 +180,12 @@ priv fn draw_blocks(app: barkdown.state.App, width: f32, top: f32, mut drawn: Ve
     v.col_ix(0, ui.Box { w: .Fill, h: .Fixed(64.0) }) { mut v =>
         v.text("hint", if app.is_reading() { "Nothing to read yet" } else { "Start writing…" }, v.style(ui.Style { color: .Some(faint(app.look().light)) }))
     }
-    v.on_input(|move ev| if ev.kind is .Down { .. } { .Send(Msg.Edit(.Focus { block: 0, at: 0 })) } else { .Pass })
+    let reading = app.is_reading()
+    v.on_input(|move ev| match ev.kind {
+        .Down { clicks, .. } if reading => if clicks == 2 { .Send(Msg.Write { block: 0, at: 0 }) } else { .Pass }
+        .Down { .. } => .Send(Msg.Edit(.Focus { block: 0, at: 0 }))
+        _ => .Pass
+    })
     pages
 }
 

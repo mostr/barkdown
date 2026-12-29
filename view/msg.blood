@@ -10,6 +10,9 @@ pub enum Msg {
     /// Only while the page is edited, or only while it is read.
     Edit(EditMsg)
     Read(ReadMsg)
+    /// Double-click on the finished page: writing goes on at document offset `at`,
+    /// which is in `block`.
+    Write { block: u64, at: u64 }
     Find(FindMsg)
     Language(LanguageMsg)
     /// Moves the page, not the caret.
@@ -74,8 +77,6 @@ pub enum EditMsg {
 pub enum ReadMsg {
     From { at: u64, x: f32, y: f32 }
     To { at: u64, x: f32, y: f32 }
-    Word { at: u64 }
-    Block { at: u64 }
     All
     Nothing
 }

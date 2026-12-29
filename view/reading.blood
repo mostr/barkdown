@@ -30,8 +30,12 @@ priv fn reading_reply(app: barkdown.state.App, pages: Vec<PageBlock>, margin: f3
             if !(button is .Left) { return .Take }
             let at = offset_in(doc, page, left, ev.y)
             if ev.mods.shift { return .Send(Msg.Read(.To { at, x: ev.rect.x + ev.x, y: ev.rect.y + ev.y })) }
-            if clicks == 2 { return .Send(Msg.Read(.Word { at })) }
-            .Send(if clicks > 2 { Msg.Read(.Block { at }) } else { Msg.Read(.From { at, x: ev.x, y: ev.y }) })
+            // The first click left the caret here, unless its link led elsewhere.
+            let is_double = clicks > 1 && !has_selection(doc) && doc.focus() == .Some(page.ix)
+            if !is_double { return .Send(Msg.Read(.From { at, x: ev.x, y: ev.y })) }
+            // The first click has opened it.
+            if link is .Some(_) { return .Take }
+            .Send(Msg.Write { block: page.ix, at })
         }
         .Move if app.file().dragging => {
             if app.file().pressed is .Some((x, y)) && (ev.x - x).abs() < SHAKE && (ev.y - y).abs() < SHAKE { return .Take }

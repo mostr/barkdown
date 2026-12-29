@@ -131,8 +131,7 @@ fn finish_turn(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: ba
     let run_out = false
     if r.find_slot(ui.app.MAIN) is .Some(slot) && move r.take_slot(slot) is .Some(lease) {
         defer r.restore_slot(slot, move lease)
-        // The sidebar's edge shows that it can be dragged.
-        let _ = lease.sh.set_cursor(if lease.session.scene.hovered() == barkdown.view.grip_id() { .ResizeEW } else { .Default })
+        let _ = lease.sh.set_cursor(pointer_over(lease.session.scene, app))
         if is_waiting && t.laid_out { after_input(mut lease.session.scene, mut app) }
         note_shown(lease.session.scene, mut app)
         run_out = has_run_out(lease.session.scene, app)
@@ -152,6 +151,21 @@ fn finish_turn(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: ba
         t.laid_out = false
         redraw(mut r)
     }
+}
+
+/// What the pointer looks like where it is now.
+pub fn pointer_over(w: ui.Scene<barkdown.view.Msg>, app: barkdown.state.App) -> ui.PointerCursor {
+    let over = w.hovered()
+    // The sidebar's edge shows that it can be dragged.
+    if over == barkdown.view.grip_id() { return .ResizeEW }
+    if app.is_reading() { return .Default }
+    // Right after reading, nothing is hovered until the pointer moves.
+    if over.is_none() {
+        return if w.rect_of(barkdown.view.scroll_id()) is .Some(r) && r.contains(w.eph.pointer_x, w.eph.pointer_y) { .Text } else { .Default }
+    }
+    // An empty page has nothing drawn, but its first block is there to click.
+    let is_text = over == barkdown.view.scroll_id() || over == barkdown.view.gap_editor_id() || over == barkdown.view.block_id(0) || app.file().page.drawn_one({ ix => barkdown.view.block_id(ix) == over }) is .Some(_)
+    if is_text { .Text } else { .Default }
 }
 
 /// Draws again right away instead of waiting for the next event.
