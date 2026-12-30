@@ -217,7 +217,7 @@ priv fn redefine(mut blocks: Vec<Block>, text: str, changed: str) -> bool {
         if !is_user { continue }
         // Right below other text it may be something else than on its own, and a list
         // may go on in definitions below it.
-        if i > 0 && starts_anew(blocks[i], text) is .None || blocks[i].node is .List { .. } && i + 1 < blocks.len() && blocks[i + 1].node is .Raw { .. } { return false }
+        if (i > 0 || text.byte(blocks[i].start) == 239) && starts_anew(blocks[i], text) is .None || blocks[i].node is .List { .. } && i + 1 < blocks.len() && blocks[i + 1].node is .Raw { .. } { return false }
         let line = barkdown.source.line_start(text, blocks[i].start)
         users.push((i, part.len() + blocks[i].start - line))
         part.push(text[line..blocks[i].end])
