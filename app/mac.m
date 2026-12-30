@@ -300,6 +300,9 @@ void barkdown_extend_menu(void) {
     static BarkdownMenu *target;
     NSMenu *menu = NSApp.mainMenu.itemArray.firstObject.submenu;
     if (!menu) return;
+    // `ui` takes the title of the first window for the app's name, and that has
+    // a file in it: "Quit notes.md — Barkdown".
+    for (NSMenuItem *item in menu.itemArray) item.title = [item.title stringByReplacingOccurrencesOfString:menu.title withString:@"Barkdown"];
     target = [BarkdownMenu new];
     NSInteger at = 0;
     [menu insertItemWithTitle:@"About Barkdown" action:@selector(orderFrontStandardAboutPanel:) keyEquivalent:@"" atIndex:at++].target = NSApp;
