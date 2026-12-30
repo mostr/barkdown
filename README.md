@@ -6,7 +6,7 @@
 
 **A one-pane Markdown editor for macOS, written in [Blood](https://blood-lang.org).**
 
-https://github.com/user-attachments/assets/ebabb517-d736-4bb4-ab6d-e38f8f473711
+https://github.com/user-attachments/assets/03e68680-e13a-46b9-85b2-715c75ac7ad5
 
 </div>
 
@@ -140,12 +140,6 @@ A shortcut is `cmd`, `ctrl`, `opt` and `shift` with a character, `f1` to `f12`, 
 Nothing in the file can keep Barkdown from starting: a wrong line is named at the bottom of the window and its setting keeps the default.
 
 </details>
-
-## Not there yet
-
-Code has no colours, and Mermaid diagrams show as code.
-
-**Planned:** colours in code and Mermaid diagrams.
 
 ## Contributing
 
