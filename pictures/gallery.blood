@@ -39,8 +39,9 @@ pub fn missing(loaded: Vec<Picture>, shown: Vec<str>) -> Vec<str> {
 /// Every picture file the document shows, once each.
 pub fn shown(blocks: Vec<barkdown.blocks.Block>, doc_path: Option<str>) -> Vec<str> {
     let out: Vec<str> = []
+    let seen = Set.new<str>()
     for target in barkdown.blocks.picture_targets(blocks) {
-        if barkdown.paths.file_target(doc_path, target) is .Some(path) && !out.contains(path) { out.push(path) }
+        if barkdown.paths.file_target(doc_path, target) is .Some(path) && seen.insert(path.clone()) { out.push(path) }
     }
     out
 }

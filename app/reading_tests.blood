@@ -180,6 +180,11 @@ test "a drag goes on through headings, lists, code and tables" {
     drag(mut d, "second", "1")
     assert copied(mut d) == "second x\n\nif a\n\n  b c\n\nk\tv\n1"
 }
+test "empty cells are copied, too, wherever the table is" {
+    let d = reading("An introductory paragraph with more than fifty characters.\n\n| a | b |\n|---|---|\n|  | x |\n| y |  |")
+    drag(mut d, "a", "y")
+    assert copied(mut d) == "a\tb\n\tx\ny"
+}
 test "wrapped lines are copied as one, wherever they broke" {
     let text = "word ".repeat(60).trim_end()
     let d = reading("${text}\n\n```\n${"abcdefghi ".repeat(20).trim_end()}\n```")

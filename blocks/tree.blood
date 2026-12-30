@@ -42,14 +42,15 @@ pub struct Item {
     pub children: Vec<Node> = []
 }
 
-/// One cell of a table; `start` is where it is in the source.
+/// One cell of a table; `start` is where it is in the block.
 @derive(Eq)
 pub struct Cell {
     pub start: u64
     pub runs: Vec<Run> = []
 }
 
-/// Every position is an offset in the document.
+/// Every position is an offset in the top-level block, so that the block can move
+/// in the document as it is.
 @derive(Eq)
 pub enum Node {
     Heading { level: u64, runs: Vec<Run> }
@@ -73,6 +74,10 @@ pub fn is_mermaid(language: str) -> bool { std.text.lower(language) == "mermaid"
 
 /// Whether the node is written as a code block.
 pub fn Node.is_code(n: Node) -> bool { n is .Code { .. } | .Diagram { .. } }
+
+/// How many blocks at the start and at the end an edit left as they were.
+@derive(Copy, Eq, Show)
+pub struct Kept { pub head: u64, pub tail: u64 }
 
 /// One top-level block: its raw half-open byte span in the document and its render node.
 @derive(Eq)

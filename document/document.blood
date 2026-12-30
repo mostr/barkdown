@@ -8,12 +8,17 @@ pub struct Document {
     /// Where the caret is; `.None` while just reading.
     pub editor: Option<Editor> = .None
     pub file: File = File {}
-    /// Counts parses, so others can tell when the text changed.
+    /// Counts changes of the text, so others can tell when there was one.
     pub version: u64 = 1
     /// Whitespace-separated words in the text.
     pub words: u64 = 0
     history: History = History {}
+    /// What the last few changes left as it was, the newest last.
+    kept: Vec<barkdown.blocks.Kept> = []
 }
+
+/// How many changes `kept` goes back. The page is drawn after one or two.
+priv const RECENT: u64 = 16
 
 pub fn Document.new(text: str) -> Document {
     Document { text: text.clone(), blocks: barkdown.blocks.parse_blocks(text), words: barkdown.source.word_count(text) }
@@ -22,6 +27,18 @@ pub fn Document.new(text: str) -> Document {
 /// The block being edited.
 pub fn Document.focus(d: Document) -> Option<u64> {
     match d.editor { .Some(e) => .Some(e.block), .None => .None }
+}
+
+/// How many blocks at the start and at the end have the same source as at `version`.
+pub fn Document.kept_since(d: Document, version: u64) -> barkdown.blocks.Kept {
+    let none = barkdown.blocks.Kept { head: 0, tail: 0 }
+    if version > d.version || d.version - version > d.kept.len() { return none }
+    let out = barkdown.blocks.Kept { head: d.blocks.len(), tail: d.blocks.len() }
+    for k in d.kept[d.kept.len() - (d.version - version)..] {
+        out.head = std.num.min(out.head, k.head)
+        out.tail = std.num.min(out.tail, k.tail)
+    }
+    out
 }
 
 /// Puts the caret into block `block`. An empty document takes block 0 as a
@@ -97,7 +114,8 @@ priv fn change(mut d: Document, start: u64, end: u64, new: str) {
     let text = "${d.text[0..start]}${new}${d.text[end..]}"
     let (a, b) = (barkdown.source.line_start(d.text, start), barkdown.source.line_end(d.text, end))
     d.words = d.words - barkdown.source.word_count(d.text[a..b]) + barkdown.source.word_count(text[a..b + text.len() - d.text.len()])
-    barkdown.blocks.update_blocks(mut d.blocks, d.text, text, start, end)
+    if d.kept.len() >= RECENT { d.kept.drop_front(1) }
+    d.kept.push(barkdown.blocks.update_blocks(mut d.blocks, d.text, text, start, end))
     d.text = move text
     d.version += 1
 }
@@ -177,14 +195,7 @@ priv fn zone_end(d: Document, ix: u64) -> u64 {
 }
 
 /// The last block starting at or before `at` (the first one if none does).
-priv fn block_at(d: Document, at: u64) -> u64 {
-    let ix: u64 = 0
-    for i in 0..d.blocks.len() {
-        if d.blocks[i].start > at { break }
-        ix = i
-    }
-    ix
-}
+priv fn block_at(d: Document, at: u64) -> u64 { barkdown.blocks.block_at(d.blocks, at) }
 
 // --- The editor in the document ----------------------------------------------
 
