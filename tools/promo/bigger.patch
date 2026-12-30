@@ -1,0 +1,14 @@
+diff --git a/app/loop.blood b/app/loop.blood
+index 6d5f18c..c4760bf 100644
+--- a/app/loop.blood
++++ b/app/loop.blood
+@@ -44,6 +44,9 @@ priv fn run(move app: barkdown.state.App, name: [u8]) -> u8 needs { Mac, ui.Wind
+             t.has_window = load_fonts(mut r, mut app)
+             if t.has_window {
+                 Mac.place_window(name)
++                r.with_window(ui.app.MAIN) { mut sh =>
++                    let _ = sh.set_ui_scale(1714)
++                }
+                 Mac.act_on_double_click()
+                 Mac.accept_drops()
+                 Mac.show_icon()
