@@ -63,11 +63,29 @@ pub fn location(home: str, xdg: str) -> str {
     std.path.join(dir, "barkdown/config")
 }
 
-/// Reads the config at `path`. Without one everything has its default.
+/// What a look at the config file found.
+pub enum Found {
+    Missing
+    /// Why nothing in it can be used.
+    Unusable(str)
+    /// Maybe with `problems` in single lines.
+    Settings(Config)
+}
+
+/// Reads the config at `path`.
+pub fn read(path: str) -> Found needs { std.sys.Fs } {
+    try { Found.Settings(parse(std.sys.Fs.read_text(path)?)) } catch {
+        std.Malformed { .. } => Found.Unusable("The config file is not text: ${path}")
+        std.sys.IoError { .. } => if std.sys.Fs.exists(path) ?? true { Found.Unusable("The config file cannot be read: ${path}") } else { Found.Missing }
+    }
+}
+
+/// The config to start with. Without a usable one everything has its default.
 pub fn load(path: str) -> Config needs { std.sys.Fs } {
-    try { parse(std.sys.Fs.read_text(path)?) } catch {
-        std.Malformed { .. } => Config { problems: ["The config file is not text: ${path}"] }
-        std.sys.IoError { .. } => if std.sys.Fs.exists(path) ?? true { Config { problems: ["The config file cannot be read: ${path}"] } } else { Config {} }
+    match move read(path) {
+        .Missing => Config {}
+        .Unusable(why) => Config { problems: [why] }
+        .Settings(c) => c
     }
 }
 

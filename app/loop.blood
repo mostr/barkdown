@@ -39,12 +39,15 @@ priv fn run(move app: barkdown.state.App, name: [u8]) -> u8 needs { Mac, ui.Wind
                 Mac.act_on_double_click()
                 Mac.accept_drops()
                 Mac.show_icon()
+                Mac.add_settings_menu()
             }
         }
         let is_gone = pump(mut r, mut app, mut t)
         if !is_gone {
+            // First of all: the next key should find the settings reloaded.
+            take_menu(mut app)
             finish_turn(mut r, mut app, mut t)
-            if open_handed(mut app) {
+            if open_settings(mut app) || open_handed(mut app) {
                 t.laid_out = false
                 redraw(mut r)
             }
@@ -55,6 +58,20 @@ priv fn run(move app: barkdown.state.App, name: [u8]) -> u8 needs { Mac, ui.Wind
     if !app.quit { save_on_exit(mut app) }
     let _ = save_settings(mut app, true)
     0
+}
+
+/// Queues what was chosen in the app menu.
+priv fn take_menu(mut app: barkdown.state.App) needs { Mac } {
+    if Mac.settings_chosen() { app.queue(.EditSettings) }
+    if Mac.reload_chosen() { app.queue(.ReloadSettings) }
+}
+
+/// Hands the config file to a text editor when that was asked for. True when
+/// there is something to tell.
+priv fn open_settings(mut app: barkdown.state.App) -> bool needs { Mac } {
+    if !std.mem.replace(mut app.edit_settings, false) { return false }
+    app.status = if Mac.edit_text(std.bytes.of_str(app.settings_file.path)) { "Settings opened in a text editor" } else { "Could not open ${app.settings_file.path}" }
+    true
 }
 
 fn show_window(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, app: barkdown.state.App) needs { ui.WindowHost } {

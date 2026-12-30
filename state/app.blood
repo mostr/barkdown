@@ -11,6 +11,8 @@ pub struct App {
     /// Every setting as it is now.
     pub config: barkdown.config.Config = barkdown.config.Config {}
     pub settings_file: barkdown.config.SettingsFile = barkdown.config.SettingsFile {}
+    /// The config file is ready to be opened in a text editor, which the loop does.
+    pub edit_settings: bool = false
     /// Which of the bundled fonts are registered; others stand in for them.
     pub has_plex: bool = false
     pub has_literata: bool = false
@@ -58,6 +60,9 @@ pub enum Work {
     FollowLink(str)
     Close
     Quit
+    /// The config file: open it for the user, take over what it says now.
+    EditSettings
+    ReloadSettings
     /// The answers to the question about unsaved text.
     SaveFirst
     DropText
@@ -84,6 +89,8 @@ pub fn App.has_tabs(app: App) -> bool { app.config.tabs && app.files.len() > 1 }
 pub fn App.configure(mut app: App, move config: barkdown.config.Config, path: str = "") {
     app.settings_file = barkdown.config.SettingsFile.new(path, config)
     app.config = move config
+    // What was overruled is no longer what shows.
+    app.overruled_at = .None
 }
 
 /// Shows or hides the sidebar. Doing that and at once taking it back leaves it

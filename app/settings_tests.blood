@@ -156,3 +156,247 @@ test "a line added to a file with Windows line ends has one too" {
     assert barkdown.config.with_setting("a = 1\r\ntabs = on", ("zoom", "85"), "100") == "a = 1\r\ntabs = on\r\nzoom = 85\r\n"
     assert barkdown.config.with_setting("# theme = dark\nfontx = 1\nfont=", ("font", "serif"), "mono") == "# theme = dark\nfontx = 1\nfont= serif"
 }
+/// Does what the loop does for an item of the app menu.
+fn choose(mut d: Desk, move work: barkdown.state.Work) needs { std.sys.Fs, ui.desktop.Host } {
+    d.app.queue(move work)
+    for job in move std.mem.take(mut d.app.work) { barkdown.app.perform(mut d.app, job) }
+    settle(mut d)
+}
+fn footer_status(d: Desk) -> str { text_of(d, ui.key("root").child("footer").child("status")) }
+
+test "Settings… makes a config file that changes nothing, once" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let d = next_session()
+        choose(mut d, .EditSettings)
+        assert d.app.edit_settings
+        let made = config_text()
+        assert made.contains("\n#   theme: dark or light\n") && made.contains("\n#   autosave: on or off\n")
+        let e = next_session()
+        assert e.app.config.problems.is_empty() && footer_says(e) == footer_says(next_session())
+        // What the user has in it stays, and so does a file that is no text.
+        for text in ["", "theme = light\n# mine\n"] {
+            write_config(text)?
+            choose(mut next_session(), .EditSettings)
+            assert config_text() == text
+        }
+        std.sys.Fs.write(CONFIG, [0xffu8, 0xfe, 0x00])?
+        let f = next_session()
+        foot(mut f, "theme")
+        choose(mut f, .EditSettings)
+        assert f.app.edit_settings && std.sys.Fs.read(CONFIG)?.len() == 3
+    }
+}
+test "Settings… shows what was just changed in the window" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        write_config("theme = dark\n")?
+        let d = next_session()
+        foot(mut d, "theme")
+        choose(mut d, .EditSettings)
+        assert config_text() == "theme = light\n"
+    }
+}
+test "Settings… says when there can be no config file" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let d = open_in(showing("text"), 1000.0, 700.0)
+        for edit in [true, false] {
+            choose(mut d, if edit { .EditSettings } else { .ReloadSettings })
+            assert !d.app.edit_settings && footer_status(d).contains("No home folder")
+        }
+        // Where its folder should be is a file.
+        std.sys.write_text("/h", "x")?
+        let e = next_session()
+        choose(mut e, .EditSettings)
+        assert !e.app.edit_settings && e.app.status.contains("Could not create")
+    }
+}
+test "Reload Configuration applies the file and leaves the open texts alone" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        write_config("theme = dark\n")?
+        write("/d/a.md", "on disk")?
+        let d = next_session()
+        d.app.has_literata = true
+        barkdown.app.open_all(mut d.app, ["/d/a.md"])
+        d.app.set_reading(false)
+        settle(mut d)
+        click_block(mut d, 0)
+        say(mut d, "my ")
+        let before = (d.app.file().doc.text.clone(), d.app.file().doc.selection(), d.app.active)
+        write_config("theme = light\nfont = serif\nwidth = narrow\nzoom = 130\nmode = read\nsidebar = on\nsidebar_width = 312\ntabs = on\nautosave = off\ntoggle_theme = cmd+t\n")?
+        choose(mut d, .ReloadSettings)
+        assert footer_says(d) == "edit light serif narrow 130%" && footer_status(d) == "Reloaded"
+        let c = d.app.config
+        assert c.tabs && !c.autosave && c.reading && c.sidebar == .Some(true) && c.sidebar_width == .Some(312)
+        // The edit is there, not saved, and typing and undo go on.
+        assert before == (d.app.file().doc.text.clone(), d.app.file().doc.selection(), d.app.active)
+        assert d.app.file().doc.file.dirty && std.sys.Fs.read_text("/d/a.md")? == "on disk"
+        say(mut d, "own ")
+        assert d.app.file().doc.text.contains("my own ")
+        for _ in 0..4 { if d.app.file().doc.file.dirty { undo(mut d.app.files[d.app.active].doc) } }
+        assert d.app.file().doc.text == "on disk"
+        // The new shortcut works, the old one does not.
+        hit(mut d, .Char { ch: 'l' }, CMD_SHIFT)
+        assert d.app.config.light
+        hit(mut d, .Char { ch: 't' }, CMD)
+        assert !d.app.config.light
+        // Only that change is written.
+        let _ = barkdown.app.save_settings(mut d.app)
+        assert config_text().starts_with("theme = dark\nfont = serif\n") && config_text().ends_with("toggle_theme = cmd+t\n")
+    }
+}
+test "Reload Configuration names what is wrong until that is fixed" {
+    let bar = ui.key("root").child("problem")
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        write_config("theme = dark\n")?
+        let d = next_session()
+        write_config("theme = light\nzoom = 900\nnonsense\n")?
+        choose(mut d, .ReloadSettings)
+        assert footer_says(d) == "edit light mono auto 100%" && footer_status(d) == "Reloaded, but 2 lines are wrong"
+        assert text_of(d, bar.child("what")).contains("line 2")
+        write_config("theme = light\nzoom = 85\n")?
+        choose(mut d, .ReloadSettings)
+        assert footer_says(d) == "edit light mono auto 85%" && footer_status(d) == "Reloaded" && !is_drawn(d, bar)
+    }
+}
+test "Reload Configuration keeps the settings when there is no usable file" {
+    let bar = ui.key("root").child("problem")
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        write_config("theme = light\nzoom = 130\n")?
+        let d = next_session()
+        std.sys.Fs.write(CONFIG, [0xffu8, 0xfe, 0x00])?
+        choose(mut d, .ReloadSettings)
+        assert footer_says(d) == "edit light mono auto 130%" && footer_status(d) == "Not reloaded"
+        assert text_of(d, bar.child("what")).contains("not text")
+        std.sys.Fs.remove(CONFIG)?
+        choose(mut d, .ReloadSettings)
+        assert footer_says(d) == "edit light mono auto 130%" && footer_status(d).contains("No config file")
+        assert config_text() == "none"
+    }
+}
+test "Reload Configuration keeps what was just changed in the window" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        write_config("theme = dark\n")?
+        let d = next_session()
+        foot(mut d, "font")
+        write_config("theme = light\n")?
+        choose(mut d, .ReloadSettings)
+        assert footer_says(d) == "edit light serif auto 100%" && config_text() == "theme = light\nfont = serif\n"
+    }
+}
+test "what the footer says about the config file fits next to the word count" {
+    for (w, says) in [(820.0f32, "No config file yet, see Settings…"), (820.0, "Reloaded, but 12 lines are wrong"), (820.0, "Settings opened in a text editor"), (640.0, "Not reloaded")] {
+        let d = open_in(showing("one two"), w, 600.0)
+        d.app.status = says.clone()
+        redraw(mut d)
+        assert footer_status(d) == says && is_drawn(d, ui.key("root").child("footer").child("words"))
+    }
+}
+test "Settings… keeps its shortcut" {
+    provide { std.sys.MemFs } {
+        write_config("find = cmd+,\nreplace = cmd+shift+,\n")?
+        let c = next_session().app.config
+        assert c.problems.len() == 1 && c.problems[0].contains("cmd+, is needed")
+    }
+}
+
+/// A disk where another program writes the config file just before Barkdown does.
+layer Rival: std.sys.Fs needs { std.sys.Fs } {
+    fn make_dir_all(path: str) fails { std.sys.IoError } {
+        std.sys.Fs.make_dir_all(path)?
+        if path == "/h/.config/barkdown" { std.sys.write_text(CONFIG, "# theirs\n")? }
+    }
+    ..
+}
+test "Settings… opens a config file that another program makes in the same moment" {
+    provide { std.sys.MemFs, Rival, ui.desktop.Host.Memory } {
+        let d = next_session()
+        choose(mut d, .EditSettings)
+        assert d.app.edit_settings && config_text() == "# theirs\n"
+    }
+}
+/// A disk that is full after a few characters.
+layer Full: std.sys.Fs needs { std.sys.Fs } {
+    fn write_all(fd: std.os.Fd, bytes: [u8]) fails { std.sys.IoError } {
+        std.sys.Fs.write_all(fd, bytes[0..4])?
+        fail std.sys.IoError { kind: .Other { code: 28 }, path: CONFIG }
+    }
+    ..
+}
+layer RivalWhenFull: std.sys.Fs needs { std.sys.Fs } {
+    fn write_all(fd: std.os.Fd, bytes: [u8]) fails { std.sys.IoError } {
+        std.sys.Fs.write_all(fd, bytes[0..4])?
+        std.sys.write_text(CONFIG, "zoom = 150\n")?
+        fail std.sys.IoError { kind: .Other { code: 28 }, path: CONFIG }
+    }
+    ..
+}
+test "Settings… leaves no half of a config file on a full disk" {
+    provide { std.sys.MemFs, Full, ui.desktop.Host.Memory } {
+        let d = next_session()
+        choose(mut d, .EditSettings)
+        assert !d.app.edit_settings && d.app.status.contains("Could not create") && config_text() == "none"
+        assert std.sys.Fs.list("/h/.config/barkdown")?.is_empty()
+    }
+    // Nor does it take away one that another program makes meanwhile.
+    provide { std.sys.MemFs, RivalWhenFull, ui.desktop.Host.Memory } {
+        let d = next_session()
+        choose(mut d, .EditSettings)
+        assert !d.app.edit_settings && config_text() == "zoom = 150\n"
+    }
+}
+test "Reload Configuration resets nothing when the file was deleted, whoever is faster" {
+    // The window loop saves about once a second: before the click, or after it.
+    for saved_first in [true, false] {
+        provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+            write_config("theme = light\nzoom = 130\nautosave = off\nnonsense\n")?
+            let d = next_session()
+            foot(mut d, "measure")
+            std.sys.Fs.remove(CONFIG)?
+            if saved_first { let _ = barkdown.app.save_settings(mut d.app) }
+            choose(mut d, .ReloadSettings)
+            assert (footer_status(d) == "Reloaded") == saved_first && d.app.config.problems.is_empty()
+            let _ = barkdown.app.save_settings(mut d.app)
+            choose(mut d, .ReloadSettings)
+            assert footer_status(d) == "Reloaded"
+            for app in [d, next_session()] { assert footer_says(app) == "edit light mono narrow 130%" && !app.app.config.autosave }
+        }
+    }
+}
+test "Settings… makes the whole file also after a change, with the settings as they are" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let d = next_session()
+        foot(mut d, "theme")
+        choose(mut d, .EditSettings)
+        assert config_text().contains("\n#   zoom: a number") && config_text().ends_with("\n\ntheme = light\n")
+        std.sys.Fs.remove(CONFIG)?
+        choose(mut d, .EditSettings)
+        choose(mut d, .ReloadSettings)
+        assert footer_says(d) == "edit light mono auto 100%"
+    }
+}
+/// A disk where the config file can only be read.
+layer ReadOnly: std.sys.Fs needs { std.sys.Fs } {
+    fn open(path: str, how: std.sys.OpenHow) -> std.os.Fd fails { std.sys.IoError } {
+        if path == CONFIG && how != .Read { std.sys.Fs.make_dir_all("${CONFIG}/no")? }
+        std.sys.Fs.open(path, how)?
+    }
+    ..
+}
+test "Reload Configuration says when a change made in the window is lost" {
+    provide { std.sys.MemFs } {
+        write_config("theme = dark\n")?
+        // The loop may have tried to save before the click.
+        for tried in [true, false] {
+            provide { ReadOnly, ui.desktop.Host.Memory } {
+                let app = showing("text")
+                app.configure(barkdown.config.load(CONFIG), CONFIG)
+                let d = open_in(move app, 740.0, 700.0)
+                foot(mut d, "theme")
+                if tried { assert barkdown.app.save_settings(mut d.app) }
+                choose(mut d, .ReloadSettings)
+                assert footer_says(d) == "edit dark mono auto 100%" && footer_status(d) == "Reloaded"
+                assert text_of(d, ui.key("root").child("problem").child("what")).contains("last change was undone")
+                assert config_text() == "theme = dark\n"
+            }
+        }
+    }
+}

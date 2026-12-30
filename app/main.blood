@@ -37,6 +37,13 @@ extern service Mac {
     fn place_window(name: [u8]) = "barkdown_place_window"
     /// Files dropped on the window come in like those of another launch.
     fn accept_drops() = "barkdown_accept_drops"
+    /// Opens the file at `path` in the user's text editor. False when there is none.
+    fn edit_text(path: [u8]) -> bool = "barkdown_edit_text"
+    /// Puts the two items for the config file into the app menu.
+    fn add_settings_menu() = "barkdown_add_settings_menu"
+    /// Whether the item was chosen since the last time.
+    fn settings_chosen() -> bool = "barkdown_settings_chosen"
+    fn reload_chosen() -> bool = "barkdown_reload_chosen"
     fn act_on_double_click() = "barkdown_title_bar_double_click"
 }
 

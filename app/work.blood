@@ -12,6 +12,8 @@ pub fn perform(mut app: barkdown.state.App, job: barkdown.state.Job) needs { std
         .Quit => return leave(mut app, .None)
         .SaveFirst => return save_asked(mut app)
         .DropText => return drop_asked(mut app)
+        .EditSettings => return edit_settings(mut app)
+        .ReloadSettings => return reload_settings(mut app)
         .Save | .SaveAs | .KeepMine | .LoadTheirs | .FollowLink(_) => ()
     }
     // The file may have been closed since.
@@ -123,6 +125,64 @@ pub fn save_settings(mut app: barkdown.state.App, leaving: bool = false) -> bool
     if app.settings_file.keep(app.config, leaving) { return false }
     app.status = "Settings not saved: ${barkdown.paths.short_folder(app.settings_file.path, app.home)} cannot be written"
     true
+}
+
+priv const NO_SETTINGS: str = "No home folder for a config file"
+
+/// Has the config file opened in a text editor. Without one there will be one.
+priv fn edit_settings(mut app: barkdown.state.App) needs { std.sys.Fs } {
+    if app.settings_file.path.is_empty() {
+        app.status = NO_SETTINGS
+        return
+    }
+    try { app.settings_file.create(app.config)? } catch {
+        std.sys.IoError { .. } => {
+            app.status = "Could not create ${app.settings_file.path}"
+            return
+        }
+    }
+    // It should say what was just changed in the window. If it cannot, the user
+    // has all the more reason to look into it.
+    let _ = save_settings(mut app, true)
+    app.edit_settings = true
+}
+
+/// Takes over what the config file says now, like a new start would, but the
+/// open files stay as they are. A file that cannot be used changes nothing.
+priv fn reload_settings(mut app: barkdown.state.App) needs { std.sys.Fs } {
+    let path = app.settings_file.path.clone()
+    if path.is_empty() {
+        app.status = NO_SETTINGS
+        return
+    }
+    // What was just changed in the window may not be in the file yet, or could not
+    // be written before. A file that is gone is not made again here.
+    let lost = (std.sys.Fs.exists(path) ?? true) && save_settings(mut app, true)
+    match move barkdown.config.read(path) {
+        .Missing => {
+            app.config.problems = []
+            app.status = "No config file yet, see Settings…"
+        }
+        .Unusable(why) => {
+            app.config.problems = [why]
+            app.status = "Not reloaded"
+        }
+        .Settings(c) => {
+            let wrong = c.problems.len()
+            if lost {
+                let all: Vec<str> = ["Your last change was undone: the config file cannot be written"]
+                for p in c.problems { all.push(p.clone()) }
+                c.problems = move all
+            }
+            app.configure(move c, path)
+            app.status = match wrong {
+                0 => "Reloaded"
+                1 => "Reloaded, but 1 line is wrong"
+                n => "Reloaded, but ${n} lines are wrong"
+            }
+            app.check_font()
+        }
+    }
 }
 
 /// Says something in the footer, with the file's name when it is not the one on

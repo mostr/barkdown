@@ -1,4 +1,6 @@
 #import <AppKit/AppKit.h>
+#import <CoreServices/CoreServices.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #include <crt_externs.h>
 #include <fcntl.h>
 #include <limits.h>
@@ -79,13 +81,17 @@ void barkdown_show_icon(void) {
 static NSMutableData *handed;
 static bool was_called;
 
+// The loop sleeps until something happens in the window.
+static void wake_loop(void) {
+    [NSApp postEvent:[NSEvent otherEventWithType:NSEventTypeApplicationDefined location:NSZeroPoint modifierFlags:0
+        timestamp:0 windowNumber:0 context:nil subtype:0 data1:0 data2:0] atStart:NO];
+}
+
 static void take_in(NSData *paths) {
     if (!handed) handed = [NSMutableData data];
     if (paths) [handed appendData:paths];
     was_called = true;
-    // The loop sleeps until something happens in the window.
-    [NSApp postEvent:[NSEvent otherEventWithType:NSEventTypeApplicationDefined location:NSZeroPoint modifierFlags:0
-        timestamp:0 windowNumber:0 context:nil subtype:0 data1:0 data2:0] atStart:NO];
+    wake_loop();
 }
 
 static NSData *packed(NSArray<NSURL *> *files) {
@@ -237,6 +243,59 @@ void barkdown_title_bar_double_click(void) {
         }
     }
 }
+
+// Opens a file in the app the user has for plain text. The config file has no
+// extension to choose one by. False when it could not be started.
+bool barkdown_edit_text(const uint8_t *path, size_t len) {
+    @autoreleasepool {
+        NSString *name = [[NSString alloc] initWithBytes:path length:len encoding:NSUTF8StringEncoding];
+        if (!name) return false;
+        NSWorkspace *apps = NSWorkspace.sharedWorkspace;
+        NSURL *editor = [apps URLForApplicationToOpenContentType:UTTypePlainText];
+        // Here the comments would show as headings.
+        if (!editor || [[NSBundle bundleWithURL:editor].bundleIdentifier isEqualToString:@"local.barkdown.editor"]) {
+            editor = [apps URLForApplicationWithBundleIdentifier:@"com.apple.TextEdit"];
+        }
+        if (!editor) return false;
+        NSArray *files = @[[NSURL fileURLWithPath:name isDirectory:NO]];
+        LSLaunchURLSpec how = { .appURL = (__bridge CFURLRef)editor, .itemURLs = (__bridge CFArrayRef)files, .launchFlags = kLSLaunchDefaults };
+        return LSOpenFromURLSpec(&how, NULL) == noErr;
+    }
+}
+
+// --- The config file in the app menu --------------------------------------------
+
+static bool settings_chosen, reload_chosen;
+
+@interface BarkdownSettings : NSObject <NSMenuItemValidation>
+@end
+@implementation BarkdownSettings
+- (void)edit:(id)sender { (void)sender; settings_chosen = true; wake_loop(); }
+- (void)reload:(id)sender { (void)sender; reload_chosen = true; wake_loop(); }
+// While a file dialog is open the loop waits for that.
+- (BOOL)validateMenuItem:(NSMenuItem *)item { (void)item; return !NSApp.modalWindow; }
+@end
+
+// The menu is the one `ui` makes, so these go into it, right above Hide, with a
+// divider below them. Whatever else is in the menu stays as it is.
+void barkdown_add_settings_menu(void) {
+    static BarkdownSettings *target;
+    NSMenu *menu = [NSApp.mainMenu itemAtIndex:0].submenu;
+    if (target || !menu) return;
+    target = [BarkdownSettings new];
+    NSUInteger hide = [menu.itemArray indexOfObjectPassingTest:^BOOL(NSMenuItem *item, NSUInteger i, BOOL *stop) {
+        (void)i; (void)stop;
+        return item.action == @selector(hide:);
+    }];
+    NSInteger at = hide == NSNotFound ? 0 : (NSInteger)hide;
+    NSMenuItem *edit = [menu insertItemWithTitle:@"Settings…" action:@selector(edit:) keyEquivalent:@"," atIndex:at];
+    NSMenuItem *reload = [menu insertItemWithTitle:@"Reload Configuration" action:@selector(reload:) keyEquivalent:@"" atIndex:at + 1];
+    edit.target = reload.target = target;
+    [menu insertItem:NSMenuItem.separatorItem atIndex:at + 2];
+}
+
+bool barkdown_settings_chosen(void) { bool was = settings_chosen; settings_chosen = false; return was; }
+bool barkdown_reload_chosen(void) { bool was = reload_chosen; reload_chosen = false; return was; }
 
 // --- Where the window is ------------------------------------------------------
 

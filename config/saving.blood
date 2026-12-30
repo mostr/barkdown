@@ -31,11 +31,14 @@ pub fn SettingsFile.keep(mut f: SettingsFile, c: Config, leaving: bool) -> bool 
 }
 
 priv fn SettingsFile.write(f: SettingsFile, now: Vec<str>) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
-    let old = if std.sys.Fs.exists(f.path)? { std.sys.Fs.read_text(f.path)? } else { "" }
+    // A file that is gone is made again with everything that was in it: with just
+    // the change, reading it would reset the rest.
+    let is_gone = !(std.sys.Fs.exists(f.path)?)
+    let old = if is_gone { "" } else { std.sys.Fs.read_text(f.path)? }
     let new = old.clone()
     let standard = values(Config {})
     for i in 0..now.len() {
-        if now[i] != f.saved[i] { new = with_setting(new, (SETTINGS[i].0.clone(), now[i].clone()), standard[i]) }
+        if is_gone || now[i] != f.saved[i] { new = with_setting(new, (SETTINGS[i].0.clone(), now[i].clone()), standard[i]) }
     }
     if new == old { return }
     std.sys.Fs.make_dir_all(std.path.parent(f.path) ?? "/")?
@@ -46,6 +49,42 @@ priv fn SettingsFile.write(f: SettingsFile, now: Vec<str>) needs { std.sys.Fs } 
 priv fn values(c: Config) -> Vec<str> { [c.value(SETTINGS[i].0) for i in 0..SETTINGS.len()] }
 
 priv const HEADER: str = "# Barkdown keeps the settings here that you change in its window. Lines and\n# comments of your own stay as they are.\n\n"
+
+/// Makes a config file for the user to write in, unless one is there: that one is
+/// never touched.
+pub fn SettingsFile.create(f: SettingsFile, c: Config) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let real = std.sys.Fs.resolve(f.path) ?? f.path.clone()
+    if std.sys.Fs.exists(real)? { return }
+    std.sys.Fs.make_dir_all(std.path.parent(real) ?? "/")?
+    // Written beside it and put there when it is whole, which fails if another
+    // program was faster. So nothing at `real` is ever replaced or removed.
+    let (process, seed) = std.sys.Fs.temp_seed(real)
+    let draft = "${real}.${process}-${seed}"
+    let file = std.sys.Fs.open(draft, .CreateNew)?
+    let written = try std.sys.Fs.write_all(file, std.bytes.of_str(template(c)))
+    let closed = try std.sys.Fs.close(move file)
+    if written is .Err(_) || closed is .Err(_) {
+        std.sys.Fs.remove(draft)?
+        written?
+        closed?
+    }
+    let placed = try std.sys.Fs.link_os(std.path.OsPath.from_str(draft), std.path.OsPath.from_str(real))
+    std.sys.Fs.remove(draft)?
+    if placed is .Err(_) && std.sys.Fs.exists(real)? { return }
+    placed?
+}
+
+/// What can be set, as comments, and below that the settings of `c` that are not
+/// the default. The comments do not look like settings: of two lines the last
+/// counts, so one that is made of a comment up here could be overruled.
+priv fn template(c: Config) -> str {
+    let out = "${HEADER}# Write one a line, like zoom = 120. What there is:\n#\n"
+    for (name, allowed) in SETTINGS { out.push("#   ${name}: ${allowed}\n") }
+    out.push("\n")
+    let (now, standard) = (values(c), values(Config {}))
+    for i in 0..now.len() { out = with_setting(out, (SETTINGS[i].0.clone(), now[i].clone()), standard[i]) }
+    out
+}
 
 /// `text` with `setting`, a name and its value, in it. One that is not in there
 /// and has its `standard` value is not worth a line.

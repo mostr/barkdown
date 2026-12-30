@@ -97,7 +97,9 @@ Good to know:
 
 ## Settings
 
-They are in `~/.config/barkdown/config`, or `$XDG_CONFIG_HOME/barkdown/config`, which is read when Barkdown starts. What you change in the window is written there; your own lines and comments stay as they are. One `name = value` a line, `#` starts a comment:
+They are in `~/.config/barkdown/config`, or `$XDG_CONFIG_HOME/barkdown/config`, which is read when Barkdown starts. **Settings…** (⌘,) in the Barkdown menu, next to the Apple menu, opens the file in your text editor, and makes one that lists the general settings if there is none. Save it there and choose **Reload Configuration** in the same menu: the new settings apply at once, and open files stay as they are.
+
+What you change in the window is written there too; your own lines and comments stay as they are. One `name = value` a line, `#` starts a comment:
 
 ```ini
 font = serif
@@ -132,7 +134,7 @@ zoom_reset = none          # no shortcut
 
 A shortcut is `cmd`, `ctrl`, `opt` and `shift` with a character, `f1` to `f12`, `plus`, or `tab`, `enter`, `escape`, `space`, `backspace`, `delete`, `home`, `end`, `pageup`, `pagedown`, `left`, `right`, `up`, `down`. Keys that type, edit or belong to macOS cannot be taken, and two commands cannot share one.
 
-Nothing in the file can keep Barkdown from starting: a wrong line is named at the bottom of the window and its setting keeps the default.
+Nothing in the file can keep Barkdown from starting: a wrong line is named at the bottom of the window and its setting keeps the default. The same goes for reloading. A file that cannot be read at all changes nothing then.
 
 </details>
 
