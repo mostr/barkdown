@@ -40,6 +40,8 @@ pub struct Config {
     pub sidebar_width: Option<u64> = .None
     /// Edits are saved when the user moves on to another file or another app.
     pub autosave: bool = true
+    /// Asks GitHub once a day whether there is a newer version.
+    pub check_updates: bool = true
     pub shortcuts: Vec<Shortcut> = default_shortcuts()
     /// What was wrong in the file, one sentence each.
     pub problems: Vec<str> = []
@@ -90,7 +92,7 @@ pub fn parse(text: str) -> Config {
 
 /// The settings and what each can be, in the order they are added to the file.
 /// A new one also has its field in `Config`, and its line in `set` and `value`.
-priv const SETTINGS: [(str, str); 9] = [
+priv const SETTINGS: [(str, str); 10] = [
     ("theme", "dark or light")
     ("font", "mono or serif")
     ("width", "auto, narrow, wide or full")
@@ -100,6 +102,7 @@ priv const SETTINGS: [(str, str); 9] = [
     ("sidebar_width", "a number from 100 to 2000")
     ("tabs", "on or off")
     ("autosave", "on or off")
+    ("check_updates", "on or off")
 ]
 
 /// Sets one of these; `.None` when it cannot be `value`.
@@ -115,6 +118,7 @@ priv fn Config.set(mut c: Config, name: str, value: str) -> Option<()> {
         "sidebar_width" => c.sidebar_width = .Some(number(value, MIN_SIDEBAR, MAX_SIDEBAR)?)
         "tabs" => c.tabs = is_on(word)?
         "autosave" => c.autosave = is_on(word)?
+        "check_updates" => c.check_updates = is_on(word)?
         _ => return .None
     }
     .Some(())
@@ -132,6 +136,7 @@ pub fn Config.value(c: Config, name: str) -> str {
         "sidebar_width" => if c.sidebar_width is .Some(w) { "${w}" } else { "" }
         "tabs" => on_off(c.tabs)
         "autosave" => on_off(c.autosave)
+        "check_updates" => on_off(c.check_updates)
         _ => ""
     }
 }

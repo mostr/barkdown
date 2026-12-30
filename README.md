@@ -50,6 +50,10 @@ xattr -dr com.apple.quarantine /Applications/Barkdown.app
 
 Only do this for an app you trust. If you would rather not, [build it yourself](CONTRIBUTING.md#build-and-test): what you build is not blocked.
 
+### Updates
+
+Once a day Barkdown asks GitHub whether there is a newer version, and says so in a bar at the bottom of the window. **Download** opens the release page; you replace the app yourself. GitHub sees your address and the version you have, as with any download, and nothing about your files. `check_updates = off` turns that off, and **Barkdown → Check for Updates…** still looks when you want.
+
 ### Open Markdown files with it
 
 Right-click a Markdown file in Finder and choose **Open With → Barkdown**. To make it the usual one, choose **Get Info**, pick Barkdown under **Open with** and click **Change All…**.
@@ -120,6 +124,7 @@ zoom_reset = none          # no shortcut
 | `zoom` | `100` | 70 to 200 percent |
 | `mode` | `read` | how a file you open starts: `read` or `edit`. A blank page always starts in edit. Switching an opened file, with Cmd+E or otherwise, is remembered |
 | `autosave` | `on` | `off` saves only with Cmd+S |
+| `check_updates` | `on` | `off` never looks for a newer version by itself |
 | `next_file`, `previous_file` | `ctrl+tab`, `ctrl+shift+tab` | |
 | `new_file`, `open_file`, `close_file` | `cmd+n`, `cmd+o`, `cmd+w` | |
 | `save`, `save_as` | `cmd+s`, `cmd+shift+s` | |

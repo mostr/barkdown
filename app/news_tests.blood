@@ -1,0 +1,49 @@
+// A newer Barkdown: who hears about it, and when.
+namespace barkdown.tests
+
+/// Barkdown 0.9.0 after it heard that `latest` is the newest release.
+fn hearing(latest: str, asked: bool) -> Desk {
+    let app = showing("text")
+    app.news.current = "0.9.0"
+    if asked { app.ask_for_news() }
+    app.hear_latest(latest)
+    open_in(move app, 900.0, 600.0)
+}
+fn news_bar() -> ui.Id { ui.key("root").child("news") }
+
+test "a newer version is offered, asked for or not" {
+    for asked in [false, true] {
+        for latest in ["v0.9.1", "v0.10.0", "v1.0.0"] {
+            let d = hearing(latest, asked)
+            assert text_of(d, news_bar().child("what")) == "Barkdown ${latest[1..]} is out. You have 0.9.0."
+            assert footer(d) == ""
+        }
+    }
+}
+test "nothing new is said only to a user who asked" {
+    for (latest, answer) in [("v0.9.0", "Barkdown 0.9.0 is the newest version"), ("v0.8.12", "Barkdown 0.9.0 is the newest version"), ("", "Could not check for updates"), ("nightly", "Could not check for updates"), ("v1.0", "Could not check for updates")] {
+        let quiet = hearing(latest, false)
+        assert !is_drawn(quiet, news_bar()) && footer(quiet) == ""
+        let d = hearing(latest, true)
+        assert !is_drawn(d, news_bar()) && footer(d) == answer
+        // The next check is one of Barkdown's own again.
+        d.app.status = ""
+        d.app.hear_latest(latest)
+        assert d.app.status == ""
+    }
+}
+test "Download opens the release page, Later only puts the bar away" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        for key in ["get", "later"] {
+            let d = hearing("v1.0.0", false)
+            click(mut d, news_bar().child(key))
+            assert !is_drawn(d, news_bar())
+            let work = [job.work.clone() for job in d.app.work]
+            assert work == if key == "get" { [barkdown.state.Work.FollowLink("https://github.com/mostr/barkdown/releases/latest")] } else { [] }
+            // The next check brings it back.
+            d.app.hear_latest("v1.0.0")
+            redraw(mut d)
+            assert is_drawn(d, news_bar())
+        }
+    }
+}

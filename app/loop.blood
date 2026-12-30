@@ -47,12 +47,14 @@ priv fn run(move app: barkdown.state.App, name: [u8]) -> u8 needs { Mac, ui.Wind
                 Mac.act_on_double_click()
                 Mac.accept_drops()
                 Mac.show_icon()
+                Mac.extend_menu()
             }
         }
         let is_gone = pump(mut r, mut app, mut t)
         if !is_gone {
             finish_turn(mut r, mut app, mut t)
-            if open_handed(mut app) {
+            let has_news = follow_news(mut app)
+            if open_handed(mut app) || has_news {
                 t.laid_out = false
                 redraw(mut r)
             }

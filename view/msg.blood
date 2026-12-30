@@ -35,6 +35,10 @@ pub enum Msg {
     StayOpen
     /// The user has read the first problem with the config.
     DismissProblem
+    /// Not now: a newer version can wait.
+    DismissNews
+    /// To where the newer version can be downloaded.
+    GetNews
 }
 
 @derive(Eq, Show)

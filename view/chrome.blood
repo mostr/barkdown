@@ -77,6 +77,18 @@ priv fn draw_conflict(look: barkdown.state.Look, mut v: ui.View<Msg>) {
     }
 }
 
+/// There is a newer Barkdown.
+priv fn draw_news(app: barkdown.state.App, mut v: ui.View<Msg>) {
+    let look = app.look()
+    v.row("news", bar_box(look, mut v)) { mut v =>
+        let action = action_style(look, mut v)
+        v.text("what", "Barkdown ${app.news.newer} is out. You have ${app.news.current}.", v.style(ui.Style { color: .Some(paper(look.light)), font: bar_font(look, STATUS_PT) }))
+        v.space()
+        button("get", "Download", Msg.GetNews, action, mut v)
+        button("later", "Later", Msg.DismissNews, action, mut v)
+    }
+}
+
 /// A word that sends `msg` when clicked.
 priv fn button(key: str, label: str, move msg: Msg, style: ui.StyleId, mut v: ui.View<Msg>) {
     v.text(key, label, style)
