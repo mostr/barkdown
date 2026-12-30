@@ -1,0 +1,221 @@
+/// The scrollbar of the page: how tall its thumb is, where that stands, and where
+/// the page goes when it is dragged. All of it follows from the scroll offset and
+/// the heights of the blocks, of which many are guesses.
+namespace barkdown.state
+
+/// Kept free above and below the thumb at the ends of the page.
+pub const THUMB_INSET: f32 = 3.0
+/// However long the text is, the thumb stays easy to take hold of.
+priv const THUMB_LEAST: f32 = 36.0
+
+pub struct Scrollbar {
+    /// How tall the thumb is drawn; 0 while there is no scrollbar.
+    pub thumb: f32 = 0.0
+    /// The height of the visible part when the thumb was last put in its place.
+    pub height: f32 = 0.0
+    pub held: Option<Held> = .None
+    pub wish: Wish = Wish {}
+    pub showing: Showing = .Shown
+    /// When there was last a reason to show it.
+    pub active_at: u64 = 0
+    /// There was a reason to show it for as long as that lasts, such as the pointer.
+    pub kept: bool = false
+    /// The file and its scroll offset, as last seen.
+    pub seen: Option<(u64, f32)> = .None
+}
+
+/// What the user has chosen for all apps in System Settings.
+@derive(Copy, Eq, Show)
+pub struct Wish {
+    /// Scrollbars never hide.
+    pub always: bool = true
+    /// Less motion: it goes at once instead of fading.
+    pub still: bool = false
+    pub contrast: bool = false
+}
+
+/// From what `Mac.scrollbar_wish` gives.
+pub fn Wish.of_bits(bits: u32) -> Wish { Wish { always: bits & 1 != 0, still: bits & 2 != 0, contrast: bits & 4 != 0 } }
+
+@derive(Copy, Eq, Show)
+pub enum Showing {
+    Shown
+    Fading { since: u64 }
+    Hidden
+}
+
+/// How long it stays once there is no more reason to show it, and how long it
+/// takes to fade.
+pub const IDLE_NS: u64 = 900_000_000
+pub const FADE_NS: u64 = 250_000_000
+
+/// Shows it from now on, or goes on hiding it. The pointer is `over` it, or not.
+/// True when `showing` changed.
+pub fn Scrollbar.look_again(mut s: Scrollbar, now: u64, seen: (u64, f32), over: bool) -> bool {
+    let keep = over || s.held is .Some(_) || s.wish.always
+    // The time starts once the last reason is gone.
+    if keep || s.kept || s.seen != .Some(seen) { s.active_at = now }
+    s.kept = keep
+    s.seen = .Some(seen)
+    let was = s.showing
+    s.showing = if now < s.active_at + IDLE_NS { .Shown } else {
+        match was {
+            .Shown => if s.wish.still { .Hidden } else { .Fading { since: now } }
+            .Fading { since } => if !s.wish.still && now < since + FADE_NS { was } else { .Hidden }
+            .Hidden => .Hidden
+        }
+    }
+    s.showing != was
+}
+
+/// The page went from offset `from` to `to` without anything on screen moving,
+/// which is no reason to show the scrollbar.
+pub fn Scrollbar.shift(mut s: Scrollbar, from: f32, to: f32) {
+    if s.seen is .Some((file, offset)) { s.seen = .Some((file, if offset == from { to } else { offset + (to - from) })) }
+}
+
+/// How long until `look_again` has something to do though nothing happens.
+pub fn Scrollbar.rest(s: Scrollbar, now: u64) -> Option<u64> {
+    if s.thumb <= 0.0 || s.kept { return .None }
+    let until = match s.showing {
+        .Shown => s.active_at + IDLE_NS
+        .Fading { since } => since + FADE_NS
+        .Hidden => return .None
+    }
+    .Some(if until > now { until - now } else { 0 })
+}
+
+/// Finds out what a new press took hold of. Beside the thumb, its middle comes to
+/// the pointer; just taking hold of it moves nothing.
+pub fn Scrollbar.take_hold(mut s: Scrollbar, r: Range) {
+    let .Some(held) = s.held else { return }
+    let .Some(y) = held.pressed else { return }
+    let top = r.thumb_top(s.thumb)
+    let is_on_thumb = y >= top && y <= top + s.thumb
+    s.held = .Some(Held {
+        pressed: .None
+        followed: if is_on_thumb { y } else { std.f32.INFINITY }
+        grip: if is_on_thumb { y - top } else { s.thumb / 2.0 }
+        anchor: if is_on_thumb { .Some(Anchor { top, offset: r.offset, most: r.most }) } else { .None }
+        offset: r.offset, ..held
+    })
+}
+
+/// Takes over how tall the thumb should be. A held one stays as it is: it could
+/// shrink away from under the pointer.
+pub fn Scrollbar.resize(mut s: Scrollbar, thumb: f32) {
+    if s.held is .None || s.thumb <= 0.0 || thumb <= 0.0 { s.thumb = thumb }
+}
+
+/// The page is at `r.offset` for another reason than a scroll: better guesses about
+/// the heights, or room made above the text. The held thumb stays, and stands for
+/// this place from now on.
+pub fn Scrollbar.settle(mut s: Scrollbar, r: Range) {
+    let .Some(held) = s.held else { return }
+    let .Some(anchor) = held.anchor else {
+        s.held = .Some(Held { offset: r.offset, ..held })
+        return
+    }
+    let top = r.within(held.y - held.grip, s.thumb)
+    // Only for a real change: a new anchor each time would let the page drift.
+    let slack = std.num.max(0.5, r.most * 0.0000005)
+    let is_same = (r.most - anchor.most).abs() <= slack && (r.offset - r.offset_from(anchor, top, s.thumb)).abs() <= slack
+    // An end of the track stands for that end of the page and for no other place.
+    let is_off_end = top <= THUMB_INSET && r.offset > slack || top >= THUMB_INSET + r.travel(s.thumb) && r.offset < r.most - slack
+    let now: Option<Anchor> = if is_off_end { .None } else if is_same { .Some(anchor) } else { .Some(Anchor { top, offset: r.offset, most: r.most }) }
+    s.held = .Some(Held { offset: r.offset, anchor: now, ..held })
+}
+
+/// Something else scrolled the page, such as the wheel: until the next move the
+/// thumb is where the page is, not where it is held.
+pub fn Scrollbar.notice_scroll(mut s: Scrollbar, offset: f32) {
+    if s.held is .Some(held) && held.offset != offset { s.held = .Some(Held { offset, anchor: .None, ..held }) }
+}
+
+/// A press on the scrollbar that goes on, in points from its upper end.
+@derive(Copy)
+pub struct Held {
+    pub file: u64
+    /// Where the pointer is now.
+    pub y: f32
+    /// Where a press was that `take_hold` has yet to look at: that needs the page as
+    /// it is after everything that came before the press.
+    pub pressed: Option<f32> = .None
+    /// Where the pointer was when the page was last put there.
+    pub followed: f32 = 0.0
+    /// How far below the top of the thumb it holds it.
+    pub grip: f32 = 0.0
+    /// Which place on the page the thumb stands for, while it is where it is held.
+    pub anchor: Option<Anchor> = .None
+    /// The offset and the height of the visible part, as last seen.
+    pub offset: f32 = 0.0
+    pub height: f32 = 0.0
+    /// The button is up: the page still has to go there.
+    pub released: bool = false
+}
+
+/// With the thumb at `top` the page is at `offset`. Between there and the ends it
+/// moves evenly, so the same place of the thumb always is the same place on the
+/// page, though the guesses about the heights were corrected on the way.
+@derive(Copy)
+pub struct Anchor {
+    pub top: f32
+    pub offset: f32
+    pub most: f32
+}
+
+/// How far the page can be scrolled.
+@derive(Copy)
+pub struct Range {
+    pub offset: f32 = 0.0
+    pub most: f32 = 0.0
+    /// The height of the visible part.
+    pub height: f32 = 0.0
+    /// The text itself goes on below the visible part, not only the empty space
+    /// under it.
+    pub overflows: bool = false
+}
+
+pub fn Page.range(p: Page, at: Visible) -> Range {
+    let n = p.heights.len()
+    let editor: Option<Edited> = if p.edited is .Some((e, _)) { .Some(e) } else { .None }
+    let end = p.top_of(at.top, n, editor).1
+    let space: f32 = if n > 0 { p.spaces[n - 1] } else { 0.0 }
+    Range { offset: at.offset, most: std.num.max((end + at.beyond.to_f64()).to_f32(), 0.0), height: at.height, overflows: n > 0 && end - space.to_f64() > at.height.to_f64() + 0.5 }
+}
+
+/// How tall the thumb should be: its share of the track is the share of the page
+/// that is visible.
+pub fn Range.thumb(r: Range) -> f32 {
+    let track = r.height - 2.0 * THUMB_INSET
+    if !r.overflows || track <= 0.0 { return 0.0 }
+    std.num.max(track * r.height / (r.most + r.height), std.num.min(THUMB_LEAST, track / 2.0))
+}
+
+/// How far a thumb `thumb` tall can go.
+priv fn Range.travel(r: Range, thumb: f32) -> f32 { std.num.max(r.height - 2.0 * THUMB_INSET - thumb, 0.0) }
+
+/// How far below the upper end of the scrollbar the thumb is.
+pub fn Range.thumb_top(r: Range, thumb: f32) -> f32 {
+    let share = if r.most > 0.0 { std.num.clamp(r.offset / r.most, 0.0, 1.0) } else { 0.0 }
+    THUMB_INSET + share * r.travel(thumb)
+}
+
+/// The nearest place to `top` that the thumb can be at.
+pub fn Range.within(r: Range, top: f32, thumb: f32) -> f32 { std.num.clamp(top, THUMB_INSET, THUMB_INSET + r.travel(thumb)) }
+
+/// Where the page is scrolled to with the held thumb at `top`.
+pub fn Range.offset_from(r: Range, a: Anchor, top: f32, thumb: f32) -> f32 {
+    let last = THUMB_INSET + r.travel(thumb)
+    let offset = std.num.clamp(a.offset, 0.0, r.most)
+    if top <= THUMB_INSET { return 0.0 }
+    if top >= last { return r.most }
+    if top == a.top { return offset }
+    if top > a.top { offset + (r.most - offset) * (top - a.top) / (last - a.top) } else { offset * (top - THUMB_INSET) / (a.top - THUMB_INSET) }
+}
+
+/// Where the page is scrolled to with the thumb at `top`.
+pub fn Range.offset_at(r: Range, top: f32, thumb: f32) -> f32 {
+    let travel = r.travel(thumb)
+    if travel > 0.0 { std.num.clamp((top - THUMB_INSET) / travel, 0.0, 1.0) * r.most } else { 0.0 }
+}

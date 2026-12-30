@@ -38,6 +38,8 @@ extern service Mac {
     /// Files dropped on the window come in like those of another launch.
     fn accept_drops() = "barkdown_accept_drops"
     fn act_on_double_click() = "barkdown_title_bar_double_click"
+    /// 1 to always show scrollbars, 2 for less motion, 4 for more contrast.
+    fn scrollbar_wish() -> u32 = "barkdown_scrollbar_wish"
 }
 
 pub fn main() -> u8 {

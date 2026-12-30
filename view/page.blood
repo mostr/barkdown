@@ -97,6 +97,7 @@ pub fn draw_noting(app: barkdown.state.App, mut v: ui.View<Msg>) -> Vec<barkdown
                     let below = if app.is_reading() { Msg.Read(.Nothing) } else { Msg.Edit(.FocusEnd) }
                     v.on_input(|move ev| if ev.kind is .Down { .. } { .Send(below) } else { .Pass })
                 }
+                draw_scrollbar(app, mut v)
                 if app.switcher is .Some(found) { draw_switcher(app, found, page_w, mut v) } else if app.file().find is .Some(f) { draw_find(app, f, page_w, mut v) }
             }
         }

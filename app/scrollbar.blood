@@ -1,0 +1,136 @@
+/// Keeps the page and the thumb of its scrollbar together.
+namespace barkdown.app
+
+/// What a press on the scrollbar, a drag and its end do. The page follows with
+/// `follow_thumb`.
+priv fn on_scrollbar(mut app: barkdown.state.App, msg: barkdown.view.ScrollbarMsg) {
+    match msg {
+        // Nobody aims at what is not there.
+        .Press { .. } if app.scrollbar.showing is .Hidden => app.scrollbar.kept = true
+        .Press { y } => app.scrollbar.held = .Some(barkdown.state.Held { file: app.file().id, y, pressed: .Some(y), height: app.scrollbar.height })
+        .Drag { y } => if app.scrollbar.held is .Some(held) { app.scrollbar.held = .Some(barkdown.state.Held { y, ..held }) }
+        .Release { y } => if app.scrollbar.held is .Some(held) { app.scrollbar.held = .Some(barkdown.state.Held { y: y ?? held.y, released: true, ..held }) }
+        .Other => ()
+    }
+    // A press took the keyboard.
+    if msg is .Press { .. } | .Other { app.files[app.active].scroll.wait_for_focus() }
+}
+
+/// Scrolls the page to where the held thumb is. Comes before the draw, so the
+/// first frame after a drag shows the new place.
+priv fn follow_thumb(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.App) {
+    if app.scrollbar.held is .None { return }
+    let thumb = app.scrollbar.thumb
+    let range = app.file().page.range(visible(w, app, w.draft.vp()))
+    app.scrollbar.take_hold(range)
+    app.scrollbar.notice_scroll(range.offset)
+    let .Some(held) = app.scrollbar.held else { return }
+    // The page it was on is gone, or fits by now, or the track is another one.
+    if held.file != app.file().id || thumb <= 0.0 || (held.height - range.height).abs() > 0.5 {
+        app.scrollbar.held = .None
+        return
+    }
+    // Without a move the page stays, though the guesses about it get better.
+    if held.y != held.followed {
+        let top = range.within(held.y - held.grip, thumb)
+        let offset = if held.anchor is .Some(anchor) { range.offset_from(anchor, top, thumb) } else { range.offset_at(top, thumb) }
+        let anchor = held.anchor ?? barkdown.state.Anchor { top, offset, most: range.most }
+        app.scrollbar.held = .Some(barkdown.state.Held { followed: held.y, anchor: .Some(anchor), offset, ..held })
+        scroll_to(mut w, barkdown.view.scroll_id(), offset)
+        // The end may turn out to be elsewhere once it is drawn.
+        if offset >= range.most { app.files[app.active].page.to_end = .Some(offset) }
+    }
+    if held.released { app.scrollbar.held = .None }
+}
+
+/// Puts the thumb where the page is, which needs no drawing, or keeps it under the
+/// pointer that holds it. While `drawing` it is painted anyway, else that is asked
+/// for. True when it has to be drawn with another height.
+pub fn place_thumb(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.App, drawing: bool = false) -> bool {
+    let range = app.file().page.range(visible(w, app, w.vp()))
+    app.scrollbar.height = range.height
+    if drawing { app.scrollbar.settle(range) } else { app.scrollbar.notice_scroll(range.offset) }
+    let thumb = app.scrollbar.thumb
+    let wanted = range.thumb()
+    if thumb > 0.0 {
+        let top = if app.scrollbar.held is .Some(held) && held.anchor is .Some(_) { range.within(held.y - held.grip, thumb) } else { range.thumb_top(thumb) }
+        let area = barkdown.view.thumb_area_id()
+        // Not `scroll_to`: that has everything drawn again.
+        if w.scroll_of(area) != -top {
+            set_scroll(mut w, area, -top)
+            w.eph.scroll_clock = w.eph.scroll_clock.wrapping_add(1)
+            if !drawing { w.pending = w.pending.join(.Paint) }
+        }
+    }
+    if (wanted > 0.0) != (thumb > 0.0) { return true }
+    app.scrollbar.held is .None && (wanted - thumb).abs() > 1.0
+}
+
+/// Shows or hides the thumb, which only paints: the page and its layout never
+/// know. Comes after everything that may have scrolled the page.
+pub fn show_thumb(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.App, now: u64) {
+    let seen = (app.file().id, w.scroll_of(barkdown.view.scroll_id()))
+    let id = barkdown.view.thumb_id()
+    // Not `hovered`, which waits for the pointer to move: the bar may have come to
+    // it, or gone, or something may lie over it by now.
+    let bar = barkdown.view.scrollbar_id()
+    let over = w.pick(.Control, w.eph.pointer_x, w.eph.pointer_y) is .Some(top) && top.target.owner.key == bar.bits
+    if app.scrollbar.held is .None && over != (w.hovered() == bar) {
+        let _ = w.eph.hover_to(if over { bar } else { ui.Id.none() })
+        w.pending = w.pending.join(.Paint)
+    }
+    let changed = app.scrollbar.look_again(now, seen, over)
+    let is_drawn = w.slab.shown.find(id) is .Some(_)
+    // What is not there does not fade, nor does it come back fading.
+    if app.scrollbar.showing is .Fading { .. } && (!is_drawn || !changed && !w.motion.has_track(id, .Alpha)) {
+        app.scrollbar.showing = .Hidden
+        changed = true
+    }
+    if !is_drawn { return }
+    if !changed {
+        // Once the last draw asks for what the animation led to, that has no more to
+        // say, and while there is any, every wheel step costs more.
+        let left: Option<f32> = match app.scrollbar.showing { .Shown => .Some(1.0), .Hidden => .Some(0.0), .Fading { .. } => .None }
+        if w.motion.has_track(id, .Alpha) && w.slab.v.decl.find(id) is .Some(node) && left == .Some(w.slab.v.decl.style_of(node.to_u64()).opacity) { w.motion.drop(id, .Alpha) }
+        return
+    }
+    // The scene's clock stands still while nothing happens.
+    let at = std.num.max(w.now_ns, now)
+    let from = w.motion.opacity(id, 1.0, at)
+    let (to, how): (f32, ui.Transition) = match app.scrollbar.showing {
+        .Shown => (1.0, .Snap)
+        .Fading { .. } => (0.0, .Curve(ui.motion.Spring { duration: barkdown.state.FADE_NS.to_f32() / 1_000_000_000.0, bounce: 0.0 }))
+        .Hidden => (0.0, .Snap)
+    }
+    w.motion.animate(id, .Alpha, from, to, at, how)
+    w.pending = w.pending.join(.Paint)
+}
+
+/// What has the keyboard, and the caret in it. `ui` gives the keyboard to what
+/// is pressed, which for the scrollbar nobody wants.
+struct Typing {
+    focus: ui.Id
+    owner: Option<ui.authority.Owner>
+    caret: Option<ui.engine.Caret>
+    selection: Option<ui.engine.Selection>
+    by_pointer: bool
+}
+
+/// Comes before `ui` acts on an input. None while the app is about to move the
+/// keyboard elsewhere, such as after a switch to another file.
+fn typing_in(w: ui.Scene<barkdown.view.Msg>, app: barkdown.state.App) -> Option<Typing> {
+    if w.focused().is_none() || app.on_page != app.file().id || app.file().scroll.focus_turns > 0 && w.focused() != barkdown.view.focus_target(app) { return .None }
+    .Some(Typing { focus: w.eph.focus, owner: w.eph.focus_owner, caret: w.eph.caret, selection: w.eph.selection, by_pointer: w.eph.pointer_focus })
+}
+
+/// Comes right after a press, so the next key already goes there.
+fn give_back(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.App, t: Typing) {
+    if w.focused() != barkdown.view.scrollbar_id() { return }
+    w.eph.focus = t.focus
+    w.eph.focus_owner = t.owner
+    w.eph.caret = t.caret
+    w.eph.selection = t.selection
+    w.eph.pointer_focus = t.by_pointer
+    // Nothing to wait for any more.
+    app.files[app.active].scroll.focus_turns = 0
+}

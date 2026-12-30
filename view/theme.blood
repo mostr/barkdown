@@ -66,6 +66,13 @@ priv fn tone_ink(tone: syntax.Tone, light: bool) -> ui.Color {
     }
 }
 
+/// The thumb of the scrollbar, `near` when the pointer is there. It stands out
+/// from the page by 3 to 1 at least, and by 4.5 to 1 with more `contrast`.
+priv fn thumb_ink(light: bool, near: bool, contrast: bool) -> ui.Color {
+    if contrast { return if near { strong(light) } else { quoted(light) } }
+    if near { if light { shade(0x6C6C69) } else { shade(0x8A8A87) } } else { if light { shade(0x8C8C89) } else { shade(0x6A6A68) } }
+}
+
 priv fn hairline(light: bool) -> ui.Color { if light { shade(0xE4E4DF) } else { shade(0x2C2C2F) } }
 
 // Sizes of the window's own text, in points.
