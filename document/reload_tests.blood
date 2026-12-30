@@ -1,0 +1,19 @@
+// In the namespace of the document, to look into its history.
+namespace barkdown.document
+
+test "undo of a reload keeps only what the other program changed" {
+    let long = "Some words in a line.\n\n".repeat(500)
+    // The last ones differ in one byte of a letter only: its first or its second.
+    for (was, now) in [("one", "two"), ("one", ""), ("", "one"), ("aa", "aaa"), ("aaa", "aa"), ("\u{e9}", "\u{e8}"), ("\u{e9}", "\u{169}"), ("\u{1f600}", "\u{1f601}")] {
+        let (old, new) = ("${long}${was}\n\n${long}", "${long}${now}\n\n${long}")
+        let d = Document.new(old)
+        let _ = d.enter(1, 0)
+        follow(mut d, new)
+        assert d.text == new && d.blocks == barkdown.blocks.parse_blocks(new)
+        assert d.history.undo.len() == 1 && d.history.undo[0].text.len() < 10
+        let _ = step_history(mut d, true)
+        assert d.text == old && d.history.redo[0].text.len() < 10
+        let _ = step_history(mut d, false)
+        assert d.text == new && d.blocks == barkdown.blocks.parse_blocks(new)
+    }
+}

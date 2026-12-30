@@ -41,9 +41,7 @@ priv fn next_same(old: str, new: str, from: (u64, u64), to: (u64, u64)) -> (u64,
         let line = old[a[gone]..a[gone + 1]]
         if line == new[b[come]..b[come + 1]] && !line.trim().is_empty() { return (a[gone], b[come]) }
     } }
-    let most = std.num.min(to.0 - from.0, to.1 - from.1)
-    let tail: u64 = 0
-    while tail < most && old.byte(to.0 - 1 - tail) == new.byte(to.1 - 1 - tail) { tail += 1 }
+    let tail = barkdown.source.same_end(old[..to.0], new[..to.1], std.num.min(to.0 - from.0, to.1 - from.1))
     while tail > 0 && !(starts_line(old, from.0, to.0 - tail) && starts_line(new, from.1, to.1 - tail)) { tail -= 1 }
     (to.0 - tail, to.1 - tail)
 }
