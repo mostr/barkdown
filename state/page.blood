@@ -56,6 +56,8 @@ pub struct Page {
     text: str = ""
     setting: Option<Setting> = .None
     spans: Vec<(u64, u64)> = []
+    /// Whether each block may hold link definitions.
+    defines: Vec<bool> = []
     /// How tall each block is when rendered, with the space after it.
     heights: Vec<f32> = []
     /// The sum of every `CHUNK` of them, to find a place without adding up all.
@@ -140,8 +142,8 @@ priv fn Page.fit(mut p: Page, doc: barkdown.document.Document, setting: Setting,
     // A link or picture may look different once what it refers to changed.
     let redefined = false
     if kept is .Some(_) {
-        for k in head..old - tail { redefined = redefined || barkdown.source.has_definition(p.text[p.spans[k].0..p.spans[k].1]) }
-        for i in head..n - tail { redefined = redefined || barkdown.source.has_definition(doc.text[doc.blocks[i].start..doc.blocks[i].end]) }
+        for k in head..old - tail { redefined = redefined || p.defines[k] }
+        for i in head..n - tail { redefined = redefined || doc.blocks[i].defines }
     }
     let between = Map.new<str, u64>()
     if kept is .Some(_) { for k in head..old - tail { if p.measured[k] { between.insert(p.text[p.spans[k].0..p.spans[k].1].clone(), k) } } }
@@ -168,6 +170,7 @@ priv fn Page.fit(mut p: Page, doc: barkdown.document.Document, setting: Setting,
     put(mut p.measured, from, gone, measured)
     put(mut p.spaces, from, gone, spaces)
     p.spans = [(b.start, b.end) for b in doc.blocks]
+    p.defines = [b.defines for b in doc.blocks]
     p.text.clear()
     p.text.push(doc.text)
     p.setting = .Some(setting)

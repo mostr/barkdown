@@ -115,7 +115,7 @@ priv fn change(mut d: Document, start: u64, end: u64, new: str) {
     let (a, b) = (barkdown.source.line_start(d.text, start), barkdown.source.line_end(d.text, end))
     d.words = d.words - barkdown.source.word_count(d.text[a..b]) + barkdown.source.word_count(text[a..b + text.len() - d.text.len()])
     if d.kept.len() >= RECENT { d.kept.drop_front(1) }
-    d.kept.push(barkdown.blocks.update_blocks(mut d.blocks, d.text, text, start, end))
+    d.kept.push(barkdown.blocks.update_blocks(mut d.blocks, d.text, text, barkdown.blocks.Place { start, end, new_start: start, new_end: start + new.len() }))
     d.text = move text
     d.version += 1
 }

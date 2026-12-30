@@ -45,10 +45,18 @@ priv fn inline_runs(mut inlines: md.Inlines, source: Source, span: md.Span) -> V
     // Inside a picture all text is alt text. It stays the picture's own: where
     // `f.runs` and the source were when it began.
     let picture: Option<(str, u64, u64)> = .None
+    // Text comes in pieces. With a `[`, which ones depends on link definitions
+    // elsewhere, so they are put together first.
+    let told = std.bytes.Bytes.new()
+    let is_sure = std.bytes.find_byte(source.batch.text, span.start, span.end, '[') >= span.end
     inlines.parse(span.slice(source.batch.text)) { ev =>
         let style = RunStyle { bold: bold > 0, italic: italic > 0, strike: strike > 0, link: link is .Some(_) }
+        if !(ev is .Text { .. }) && told.len() > 0 {
+            f.push(source, told.view_of(), style, link, true)
+            told.clear()
+        }
         match ev {
-            .Text { text } => f.push(source, text, style, link, true)
+            .Text { text } => { if is_sure { f.push(source, text, style, link, true) } else { told.push_bytes(text) } }
             .Code { text } => {
                 let ticks = barkdown.source.run_len(f.text, f.at, f.text.len(), '`')
                 f.at += ticks
@@ -64,11 +72,11 @@ priv fn inline_runs(mut inlines: md.Inlines, source: Source, span: md.Span) -> V
             }
             .Open { tag } => {
                 match tag { .Em => italic += 1, .Strong => bold += 1, .Del => strike += 1 }
-                f.skip("*_~", if tag is .Em { 1 } else { 2 })
+                f.skip(if tag is .Del { "~" } else { "*_" }, if tag is .Em { 1 } else { 2 })
             }
             .Close { tag } => {
                 match tag { .Em => italic -= 1, .Strong => bold -= 1, .Del => strike -= 1 }
-                f.skip("*_~", if tag is .Em { 1 } else { 2 })
+                f.skip(if tag is .Del { "~" } else { "*_" }, if tag is .Em { 1 } else { 2 })
             }
             .Link { dest, .. } => {
                 link = .Some(std.text.from_utf8_slice(dest) ?? "")
@@ -93,10 +101,20 @@ priv fn inline_runs(mut inlines: md.Inlines, source: Source, span: md.Span) -> V
             }
         }
     }
+    // By now all marks and links are closed.
+    if told.len() > 0 { f.push(source, told.view_of(), RunStyle {}, .None, true) }
     f.runs
 }
 
-priv fn Follower.place(f: Follower, source: Source, from: u64, to: u64) -> md.Span { source.place(md.Span { start: f.base + from, end: f.base + to }) }
+/// Never past the end of the text: what the parser read next is not told.
+priv fn Follower.place(f: Follower, source: Source, from: u64, to: u64) -> md.Span {
+    let end = f.text.len()
+    if from >= end && end > 0 {
+        let last = source.place(md.Span { start: f.base + end - 1, end: f.base + end }).end
+        return md.Span { start: last, end: last }
+    }
+    source.place(md.Span { start: f.base + from, end: f.base + std.num.min(to, end) })
+}
 
 /// Past up to `most` bytes of Markdown out of `marks`.
 priv fn Follower.skip(mut f: Follower, marks: str, most: u64) {

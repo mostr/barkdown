@@ -2,43 +2,28 @@
 ///
 /// The parser remembers nothing across a blank line between two blocks. So it can
 /// start at one before the edit, and once it comes to one after the edit, what
-/// follows is as it was. Only definitions of links reach further.
+/// follows is as it was. Only definitions of links reach further: they are read
+/// first, and when they change, so are the blocks that may use them.
+///
+/// Whatever is unclear here is left to `parse_blocks`: that is slower, never wrong.
 namespace barkdown.blocks
 
-/// Turns the blocks of `old` into those of `new`, which has other text in place
-/// of `start..end`. Answers which of them stayed.
-pub fn update_blocks(mut blocks: Vec<Block>, old: str, new: str, start: u64, end: u64) -> Kept {
-    let n = blocks.len()
-    // The line of the edit may belong to the block above it now.
-    let line = barkdown.source.line_start(old, start)
-    let first = blocks.find_index({ b => b.start >= line }) ?? n
-    while first > 0 {
-        first -= 1
-        if stands_alone(blocks[first], old) { break }
-    }
-    let below = barkdown.source.line_end(old, end)
-    let next = blocks.find_index({ b => b.start > below && stands_alone(b, old) }) ?? n
-    let from = if first == 0 { 0 } else { barkdown.source.line_start(old, blocks[first].start) }
-    // Block `next` is read along, to see whether it still begins there.
-    let to = if next + 1 < n { barkdown.source.line_start(old, blocks[next + 1].start) } else { old.len() }
-    let by = Shift { less: old.len(), more: new.len() }
-    if !is_about_links(old[from..to], new[from..by.of(to)], new) {
-        let fresh = parse_part(new, from, by.of(to))
-        let count = if next == n { Option.Some(fresh.len()) } else { fresh.find_index({ b => b.start == by.of(blocks[next].start) }) }
-        if count is .Some(k) {
-            fresh.truncate(k)
-            // Growing bit by bit on every key press would take far more memory.
-            let out = Vec.with_capacity<Block>(n + k)
-            let i: u64 = 0
-            for b in move std.mem.take(mut blocks) {
-                if i == next { out.append_move(std.mem.take(mut fresh)) }
-                if i >= next { by.block(mut b) }
-                if i < first || i >= next { out.push(move b) }
-                i += 1
-            }
-            out.append_move(move fresh)
-            blocks = move out
-            return Kept { head: first, tail: n - next }
+/// Other text in one place: `start..end` became `new_start..new_end`.
+@derive(Copy)
+pub struct Place { pub start: u64, pub end: u64, pub new_start: u64, pub new_end: u64 }
+
+/// The blocks `first..next` give way to `fresh`.
+priv struct Piece { place: Place, first: u64, next: u64, fresh: Vec<Block> }
+
+/// Turns the blocks of `old` into those of `new`, which has other text in `place`.
+/// Answers which of them stayed.
+pub fn update_blocks(mut blocks: Vec<Block>, old: str, new: str, place: Place) -> Kept {
+    if reread(blocks, old, new, place) is .Some(piece) {
+        let kept = Kept { head: piece.first, tail: blocks.len() - piece.next }
+        let (before, after) = (definitions(blocks[piece.first..piece.next], old), definitions(piece.fresh, new))
+        if before is .Some(was) && after is .Some(is_now) {
+            put_in(mut blocks, move piece)
+            if was == is_now || redefine(mut blocks, new, "${was}${is_now}") { return kept }
         }
     }
     blocks = parse_blocks(new)
@@ -48,26 +33,149 @@ pub fn update_blocks(mut blocks: Vec<Block>, old: str, new: str, start: u64, end
 /// The last block starting at or before `at`, the first one if none does.
 pub fn block_at(blocks: Vec<Block>, at: u64) -> u64 { std.num.max(std.slice.partition_point(blocks) { b => b.start <= at }, 1) - 1 }
 
-/// Whether the parser starts anew at block `b`: after a blank line. Definitions
-/// are raw blocks, but it takes them for the start of a paragraph.
-priv fn stands_alone(b: Block, text: str) -> bool {
+/// Whether to read all of `text` rather than this much of it.
+priv fn is_most(bytes: u64, text: str) -> bool { bytes > text.len() / 2 + 1000 }
+
+/// Parses `new` around `place`. None when that does not come to a block that stayed.
+priv fn reread(blocks: Vec<Block>, old: str, new: str, place: Place) -> Option<Piece> {
+    let n = blocks.len()
+    // The line of the edit may belong to the block above it now.
+    let line = barkdown.source.line_start(old, place.start)
+    let head = front_matter_end(new)
+    let first = if n == 0 || place.new_start <= head { 0 } else { block_at(blocks, line) }
+    // Definitions above would be one raw block with any that come right below them.
+    while first > 0 && (blocks[first].start >= line || blocks[first - 1].node is .Raw { .. } || blank_above(blocks[first], old) is .None) { first -= 1 }
+    let below = barkdown.source.line_end(old, place.end + (std.num.max(head, place.new_end) - place.new_end))
+    let next = first
+    // The edit may fill the blank line it is on.
+    while next < n && !(blocks[next].start > below && blank_above(blocks[next], old) is .Some(blank) && blank > below) { next += 1 }
+    let from = if first == 0 { 0 } else { barkdown.source.line_start(old, blocks[first].start) }
+    // Block `next` is read along, to see whether it is still the same.
+    let to = if next + 1 < n { barkdown.source.line_start(old, blocks[next + 1].start) } else { old.len() }
+    let (new_from, new_to) = (from + place.new_start - place.start, to + place.new_end - place.end)
+    let lead = if new[new_from..new_to].contains("[") { definitions(blocks, old)? } else { "" }
+    if is_most(new_to - new_from + lead.len(), new) { return .None }
+    // A byte order mark means something else behind other text.
+    if !lead.is_empty() && new[new_from..new_to].contains("\u{feff}") { return .None }
+    let fresh = parse_part(new, new_from, new_to, lead)
+    if next < n {
+        let start = blocks[next].start + place.new_end - place.end
+        let k = fresh.find_index({ b => b.start == start })?
+        if fresh[k].node != blocks[next].node { return .None }
+        fresh.truncate(k)
+    }
+    .Some(Piece { place, first, next, fresh })
+}
+
+/// Where the blank line above block `b` starts: the parser starts anew behind it.
+/// None without one. Definitions are raw blocks, but it takes them for the start of
+/// a paragraph.
+priv fn blank_above(b: Block, text: str) -> Option<u64> {
     let line = barkdown.source.line_start(text, b.start)
     // A byte order mark (239) means something only where the parser starts.
-    line > 0 && !(b.node is .Raw { .. }) && text.byte(b.start) != 239 && barkdown.source.is_only(text[barkdown.source.line_start(text, line - 1)..b.start], " \t\r\n")
+    if line == 0 || b.node is .Raw { .. } || text.byte(b.start) == 239 { return .None }
+    let blank = barkdown.source.line_start(text, line - 1)
+    if barkdown.source.is_only(text[blank..b.start], " \t\r\n") { .Some(blank) } else { .None }
 }
 
-/// Whether links may lead elsewhere once `before` is `after`, in it or outside.
-priv fn is_about_links(before: str, after: str, text: str) -> bool {
-    before.contains("]:") || after.contains("]:") || after.contains("[") && text.contains("]:")
+priv fn put_in(mut blocks: Vec<Block>, move piece: Piece) {
+    let Piece { place, first, next, fresh } = move piece
+    let at = first + fresh.len()
+    if at == next {
+        let i = first
+        for b in move fresh {
+            blocks[i] = move b
+            i += 1
+        }
+    } else {
+        let all = Vec.with_capacity<Block>(blocks.len() - next + at)
+        let i: u64 = 0
+        for b in move std.mem.take(mut blocks) {
+            if i == next { all.append_move(std.mem.take(mut fresh)) }
+            if i < first || i >= next { all.push(move b) }
+            i += 1
+        }
+        all.append_move(move fresh)
+        blocks = move all
+    }
+    if place.new_end == place.end { return }
+    for i in at..blocks.len() {
+        blocks[i].start = blocks[i].start + place.new_end - place.end
+        blocks[i].end = blocks[i].end + place.new_end - place.end
+    }
 }
 
-/// How far what is behind an edit moves: from `less` to `more`.
-@derive(Copy)
-priv struct Shift { less: u64, more: u64 }
+// --- Definitions of links ------------------------------------------------------
 
-priv fn Shift.of(s: Shift, at: u64) -> u64 { at + s.more - s.less }
+/// Ends any list or quote, so that what follows is no part of it.
+priv const APART: str = "\n\n<!-- -->\n\n"
 
-priv fn Shift.block(s: Shift, mut b: Block) {
-    b.start = s.of(b.start)
-    b.end = s.of(b.end)
+/// The source of all `blocks` that may define links, to be read before other text.
+/// None when one may mean something else there.
+priv fn definitions(blocks: [Block], text: str) -> Option<str> {
+    let out = ""
+    for b in blocks {
+        if !b.defines { continue }
+        let line = barkdown.source.line_start(text, b.start)
+        let at = std.text.skip_bytes(text, line) { c => c == ' ' }
+        // Further in it is code, or belongs to the list above.
+        if at < b.start || at > line + 3 || b.node is .Raw { .. } && text.byte(at) != '[' { return .None }
+        out.push(text[line..b.end])
+        out.push(APART)
+    }
+    .Some(out)
+}
+
+/// Reads the blocks again that may use what `changed` defines. False when that
+/// takes all of the text.
+priv fn redefine(mut blocks: Vec<Block>, text: str, changed: str) -> bool {
+    let names = Set.new<str>()
+    let is_clear = true
+    each_name(changed, "]:") { name => if name is .Some(n) { let _ = names.insert(n.clone()) } else { is_clear = false } }
+    let .Some(part) = definitions(blocks, text) else { return false }
+    if !is_clear { return false }
+    let lead = part.len()
+    let users: Vec<(u64, u64)> = []
+    for i in 0..blocks.len() {
+        if !blocks[i].refers { continue }
+        let is_user = false
+        // What is not ASCII may be spelled in another way.
+        each_name(text[blocks[i].start..blocks[i].end], "]") { name => is_user = is_user || (if name is .Some(n) { names.contains(n) } else { true }) }
+        if !is_user { continue }
+        // Right below other text it may be something else than on its own, and a list
+        // may go on in definitions below it.
+        if i > 0 && blank_above(blocks[i], text) is .None || blocks[i].node is .List { .. } && i + 1 < blocks.len() && blocks[i + 1].node is .Raw { .. } { return false }
+        let line = barkdown.source.line_start(text, blocks[i].start)
+        users.push((i, part.len() + blocks[i].start - line))
+        part.push(text[line..blocks[i].end])
+        part.push(APART)
+        if is_most(part.len(), text) { return false }
+    }
+    if users.is_empty() { return true }
+    // Each has to be the block it was, and followed by the comment.
+    let fresh = parse_part(part, lead, part.len(), part[..lead].clone())
+    if fresh.len() != 2 * users.len() { return false }
+    for k in 0..users.len() {
+        let (i, at) = users[k]
+        let (start, end) = (blocks[i].start, blocks[i].end)
+        if fresh[2 * k].start != at || fresh[2 * k].end - at != end - start { return false }
+        blocks[i] = Block { start, end, ..fresh[2 * k].clone() }
+    }
+    true
+}
+
+/// Calls `take` with each name in brackets that `end` closes, less its case, blanks
+/// and marks: two that are one name to the parser always come out alike. None for a
+/// name that is not all ASCII.
+priv fn each_name(text: str, end: str, take: |Option<str>| -> ()) {
+    let at = text.find(end) ?? text.len()
+    while at < text.len() {
+        let from = std.text.rskip_bytes(text, at) { c => c != '[' && c != ']' }
+        if std.text.skip_bytes(text[from..at], 0, { c => c < 128 }) < at - from { take(.None) } else {
+            let name = ""
+            for i in from..at { if std.text.is_ascii_alnum(text.byte(i)) { name.push(std.text.lower(text[i..i + 1])) } }
+            take(.Some(name))
+        }
+        at = text.find_from(end, at + 1) ?? text.len()
+    }
 }
