@@ -42,4 +42,10 @@ fn definitions_run(from: u64, to: u64) -> str {
     }
     ""
 }
-test "edits in lists of definitions leave the blocks of a whole parse" { assert definitions_run(0, 1500) == "" }
+// In parts, as all 1500 at once take about as long as a test may.
+test "edits in lists of definitions leave the blocks of a whole parse, 1 of 6" { assert definitions_run(0, 250) == "" }
+test "edits in lists of definitions leave the blocks of a whole parse, 2 of 6" { assert definitions_run(250, 500) == "" }
+test "edits in lists of definitions leave the blocks of a whole parse, 3 of 6" { assert definitions_run(500, 750) == "" }
+test "edits in lists of definitions leave the blocks of a whole parse, 4 of 6" { assert definitions_run(750, 1000) == "" }
+test "edits in lists of definitions leave the blocks of a whole parse, 5 of 6" { assert definitions_run(1000, 1250) == "" }
+test "edits in lists of definitions leave the blocks of a whole parse, 6 of 6" { assert definitions_run(1250, 1500) == "" }
