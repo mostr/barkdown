@@ -26,6 +26,7 @@ jobs:
         with:
           # The version in CONTRIBUTING.md. The one above is only of the action.
           version: 0.0.20
+      - run: blood pkg fetch
       - run: blood check
       - run: blood lint
       # One step after the other: Blood refuses tests while a build runs.
