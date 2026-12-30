@@ -96,7 +96,8 @@ priv fn make_room(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.Ap
     if more == 0.0 { return }
     app.files[app.active].inset = room
     let offset = w.scroll_of(barkdown.view.scroll_id())
-    correct_offset(mut w, mut app, offset, std.num.max(offset + more, 0.0))
+    // At the top the text makes room instead, or the box would cover it.
+    if offset > 0.0 { correct_offset(mut w, mut app, offset, std.num.max(offset + more, 0.0)) }
     app.scrollbar.settle(app.file().page.range(visible(w, app, w.draft.vp())))
 }
 

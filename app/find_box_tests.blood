@@ -59,6 +59,23 @@ test "the box never covers a match, nor moves the text when it opens and closes"
     hit(mut top, .Escape, PLAIN)
     assert rect(top, barkdown.view.block_id(0)).y == resting
 }
+test "at the top of the page the text makes room for the box, further down it stays" {
+    for is_reading in [true, false] { for wheel in [0.0f32, 400.0] {
+        let app = barkdown.state.App.new(barkdown.document.Document.new(lines(100)))
+        app.files[0].reading = is_reading
+        let d = open_in(move app, 800.0, 600.0)
+        let page = rect(d, barkdown.view.scroll_id())
+        if wheel > 0.0 { send(mut d, ui.Input.Wheel { x: page.x + page.w / 2.0, y: page.y + page.h / 2.0, dy: wheel }) }
+        let block = if wheel > 0.0 { d.app.file().page.drawn[0].1 - 1 } else { 0 }
+        let was = rect(d, barkdown.view.block_id(block)).y
+        hit(mut d, .Char { ch: 'f' }, CMD)
+        let box = rect(d, barkdown.view.find_box())
+        let now = rect(d, barkdown.view.block_id(block)).y
+        assert if wheel > 0.0 { scrolled(d) > 0.0 && (now - was).abs() < 0.1 } else { now >= box.y + box.h }
+        hit(mut d, .Escape, PLAIN)
+        assert (rect(d, barkdown.view.block_id(block)).y - was).abs() < 0.1
+    } }
+}
 test "the text can be clicked and edited beside the open box" {
     let d = open("one\n\ntwo\n\nthree")
     find_it(mut d, "one")
