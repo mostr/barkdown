@@ -912,6 +912,14 @@ fn hide_bar(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkd
         run_turns(mut r, mut app)
     }
 }
+/// The scrollbar as it starts to fade. In a single turn: the fading goes by the real
+/// clock, so on a slow machine it can be over after a few.
+fn begin_fading(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: barkdown.state.App) needs { ui.WindowHost, std.sys.Fs, ui.desktop.Host, std.test.Asserts } {
+    pass(mut app)
+    let t = barkdown.app.Turn {}
+    one_turn(mut r, mut app, mut t)
+    assert app.scrollbar.showing is .Fading { .. }
+}
 const AT_BAR: (i32, i32) = (813 * 16, 500 * 16)
 
 test "in the window loop a scrollbar that was gone while it faded does not take hold unseen" {
@@ -923,9 +931,7 @@ test "in the window loop a scrollbar that was gone while it faded does not take 
             run_turns(mut r, mut app)
             app.scrollbar.wish = barkdown.state.Wish { always: false }
             batch(mut r, mut app, [(ui.engine.EV_MOVE, 0, 400 * 16, 200 * 16)])
-            pass(mut app)
-            run_turns(mut r, mut app)
-            assert app.scrollbar.showing is .Fading { .. }
+            begin_fading(mut r, mut app)
             if hidden { hide_bar(mut r, mut app) }
             batch(mut r, mut app, [(ui.engine.EV_RESIZE, 0, 820 * 16, 1000 * 16)])
             assert app.scrollbar.thumb == 0.0 && app.scrollbar.showing is .Hidden
@@ -944,9 +950,7 @@ test "in the window loop a scrollbar that still fades can be pressed as usual" {
         run_turns(mut r, mut app)
         app.scrollbar.wish = barkdown.state.Wish { always: false }
         batch(mut r, mut app, [(ui.engine.EV_MOVE, 0, 400 * 16, 200 * 16)])
-        pass(mut app)
-        run_turns(mut r, mut app)
-        assert app.scrollbar.showing is .Fading { .. }
+        begin_fading(mut r, mut app)
         batch(mut r, mut app, [(ui.engine.EV_MOVE, 0, AT_BAR.0, AT_BAR.1), (ui.engine.EV_DOWN, 0, AT_BAR.0, AT_BAR.1)])
         assert app.scrollbar.held is .Some(_) && seen_at(mut r, thumb_id()).1 > 1000.0 && all_seen(mut r).1 == 1.0
     }
