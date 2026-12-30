@@ -87,10 +87,10 @@ Pull requests are squashed, so the title of a pull request becomes the commit. I
 Versions follow [SemVer](https://semver.org), as Blood's own packages do. [release-please](https://github.com/googleapis/release-please) keeps a pull request open with the next version in `package.blood` and the new part of `CHANGELOG.md`.
 
 1. Merge that pull request. This makes the tag, like `v0.2.0`, and a draft release that only maintainers see.
-2. Get the tag: `git fetch --tags && git checkout v0.2.0`.
-3. `blood lint`, `blood test`, then `./bundle.sh zip`.
-4. Attach the zip to the draft: `gh release upload v0.2.0 Barkdown-0.2.0.zip`.
-5. Try the zip as a stranger would: download it in a browser, so that macOS checks it.
-6. Publish the draft. Until then "latest release" stays the previous one, so nobody finds a release without an app.
+2. Wait for the zip. The `release-please` workflow lints, tests, builds the app from the tag and attaches `Barkdown-0.2.0.zip` to the draft. If GitHub has no Mac free and gives up, choose **Re-run failed jobs** on that run.
+3. Try the zip as a stranger would: download it in a browser, so that macOS checks it.
+4. Publish the draft. Until then "latest release" stays the previous one, so nobody finds a release without an app.
+
+To make the zip by hand instead: `git fetch --tags && git checkout v0.2.0`, then `blood lint`, `blood test`, `./bundle.sh zip` and `gh release upload v0.2.0 Barkdown-0.2.0.zip`.
 
 By contributing you agree that your work is under the [MIT licence](LICENSE).
