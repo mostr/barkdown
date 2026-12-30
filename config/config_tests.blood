@@ -26,6 +26,9 @@ test "a config sets what it names and leaves the rest" {
     assert keys_of(c, "next_file") == "cmd+opt+right" && keys_of(c, "close_file") == "none"
     assert keys_of(c, "previous_file") == "ctrl+shift+tab"
 }
+test "looking for updates can be turned off" {
+    assert barkdown.config.parse("").check_updates && !barkdown.config.parse("check_updates = off").check_updates
+}
 test "auto-save and the sidebar's width are settings too" {
     let c = barkdown.config.parse("autosave = off\nsidebar_width = 300")
     assert !c.autosave && c.sidebar_width == .Some(300) && c.problems.is_empty()

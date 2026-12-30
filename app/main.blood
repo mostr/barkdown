@@ -40,6 +40,18 @@ extern service Mac {
     fn act_on_double_click() = "barkdown_title_bar_double_click"
     /// 1 to always show scrollbars, 2 for less motion, 4 for more contrast.
     fn scrollbar_wish() -> u32 = "barkdown_scrollbar_wish"
+    /// "About Barkdown" and "Check for Updates…" in the app's menu.
+    fn extend_menu() = "barkdown_extend_menu"
+    /// The version of the bundle; answers its length, 0 for the bare program.
+    fn version(mut out: [u8]) -> u64 = "barkdown_version"
+    /// "Check for Updates…" was chosen since the last time.
+    fn wants_news() -> bool = "barkdown_wants_news"
+    /// Asks GitHub for the newest release, unless that is under way. When not
+    /// `asked` for by the user, only once a day.
+    fn look_for_news(asked: bool) = "barkdown_look_for_news"
+    /// What GitHub said: the length of the release's name, 0 when that failed,
+    /// -1 while there is no answer.
+    fn take_news(mut out: [u8]) -> i64 = "barkdown_take_news"
 }
 
 pub fn main() -> u8 {
@@ -67,6 +79,7 @@ priv fn start() -> u8 needs { Mac, ui.WindowHost, std.sys.Fs, std.sys.Env, ui.de
     Mac.find_assets()
     let app = start_page()
     app.home = home
+    app.news.current = own_version()
     // Without a home folder there is no place for the settings.
     app.configure(barkdown.config.load(config), if config.starts_with("/") { config } else { "" })
     if !paths.is_empty() { open_all(mut app, paths) }
@@ -80,6 +93,33 @@ pub fn start_page() -> barkdown.state.App {
     let app = barkdown.state.App.new(move page)
     app.files[0].scroll.wait_for_focus()
     app
+}
+
+/// The longest name of a version that is of any use.
+priv const NAME_ROOM: u64 = 64
+
+priv fn own_version() -> str needs { Mac } {
+    let raw = std.bytes.Bytes.zeroed(NAME_ROOM)
+    let out: [u8] = raw.slice_mut(0, NAME_ROOM)
+    let len = Mac.version(mut out)
+    text_in(raw, len)
+}
+
+/// The first `len` bytes of `raw`, which `Mac` filled.
+priv fn text_in(raw: std.bytes.Bytes, len: u64) -> str { std.text.from_utf8_slice(raw.view_of()[0..len]) ?? "" }
+
+/// Looks for a newer version when it is time to or the user asks, and takes the
+/// answer. True when there is something to show.
+priv fn follow_news(mut app: barkdown.state.App) -> bool needs { Mac } {
+    let asked = Mac.wants_news()
+    if asked { app.ask_for_news() }
+    if asked || app.config.check_updates { Mac.look_for_news(asked) }
+    let raw = std.bytes.Bytes.zeroed(NAME_ROOM)
+    let out: [u8] = raw.slice_mut(0, NAME_ROOM)
+    let len = Mac.take_news(mut out)
+    if len < 0 { return asked }
+    app.hear_latest(text_in(raw, len.to_u64()))
+    true
 }
 
 /// Opens what later launches and Finder gave. True when there was something.

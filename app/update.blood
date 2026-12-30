@@ -1,6 +1,9 @@
 /// What each message does to the app.
 namespace barkdown.app
 
+/// The newest release, whichever that is.
+priv const RELEASE_PAGE: str = "https://github.com/mostr/barkdown/releases/latest"
+
 pub fn on(mut app: barkdown.state.App, move msg: barkdown.view.Msg, mut cmds: ui.Cmds<barkdown.view.Msg>) {
     match move msg {
         .Do(command) => run_command(mut app, command, mut cmds)
@@ -41,6 +44,11 @@ pub fn on(mut app: barkdown.state.App, move msg: barkdown.view.Msg, mut cmds: ui
         .SwitcherQuery { text } => app.search_files(text)
         .SwitcherStep { down } => app.step_switcher(down)
         .SwitcherGo { at } => app.go_to_hit(at)
+        .DismissNews => app.news.newer = ""
+        .GetNews => {
+            app.news.newer = ""
+            app.queue(.FollowLink(RELEASE_PAGE))
+        }
         .StayOpen => app.leaving = .None
         .DismissProblem => if !app.config.problems.is_empty() { app.config.problems.drop_front(1) }
     }

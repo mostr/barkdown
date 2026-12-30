@@ -102,6 +102,7 @@ pub fn draw_noting(app: barkdown.state.App, mut v: ui.View<Msg>) -> Vec<barkdown
             }
         }
         if !app.config.problems.is_empty() { draw_problem(app, mut v) }
+        if !app.news.newer.is_empty() { draw_news(app, mut v) }
         if app.file().doc.file.conflict { draw_conflict(look, mut v) }
         if app.leaving is .Some(leaving) { draw_leaving(app, leaving, mut v) }
         draw_footer(app, mut v)

@@ -79,13 +79,17 @@ void barkdown_show_icon(void) {
 static NSMutableData *handed;
 static bool was_called;
 
+// The loop sleeps until something happens in the window.
+static void wake_loop(void) {
+    [NSApp postEvent:[NSEvent otherEventWithType:NSEventTypeApplicationDefined location:NSZeroPoint modifierFlags:0
+        timestamp:0 windowNumber:0 context:nil subtype:0 data1:0 data2:0] atStart:NO];
+}
+
 static void take_in(NSData *paths) {
     if (!handed) handed = [NSMutableData data];
     if (paths) [handed appendData:paths];
     was_called = true;
-    // The loop sleeps until something happens in the window.
-    [NSApp postEvent:[NSEvent otherEventWithType:NSEventTypeApplicationDefined location:NSZeroPoint modifierFlags:0
-        timestamp:0 windowNumber:0 context:nil subtype:0 data1:0 data2:0] atStart:NO];
+    wake_loop();
 }
 
 static NSData *packed(NSArray<NSURL *> *files) {
@@ -256,6 +260,104 @@ uint32_t barkdown_scrollbar_wish(void) {
         [NSWorkspace.sharedWorkspace.notificationCenter addObserverForName:NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification object:nil queue:nil usingBlock:look];
     });
     return wish;
+}
+
+// --- News of a newer version ---------------------------------------------------
+
+static NSString *const RELEASE = @"https://api.github.com/repos/mostr/barkdown/releases/latest";
+static const NSTimeInterval DAY = 24 * 60 * 60, HOUR = 60 * 60;
+
+static bool wants_news, is_looking;
+// The name of the newest release, "" when it could not be found out, nil while
+// there is no answer that the loop has not taken.
+static NSString *news;
+
+static NSString *own_version(void) {
+    return NSBundle.mainBundle.bundleIdentifier ? [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] : nil;
+}
+
+// Copies `text` if it fits; answers how long it is then, else 0.
+static size_t copy_out(NSString *text, uint8_t *out, size_t room) {
+    NSData *raw = [text dataUsingEncoding:NSUTF8StringEncoding];
+    if (raw.length > room) return 0;
+    [raw getBytes:out length:raw.length];
+    return raw.length;
+}
+
+@interface BarkdownMenu : NSObject
+@end
+@implementation BarkdownMenu
+- (void)checkForUpdates:(id)sender {
+    (void)sender;
+    wants_news = true;
+    wake_loop();
+}
+@end
+
+// `ui` makes the menu and has no call to add to it. The bare program has no
+// version to compare, so it only gets the first line.
+void barkdown_extend_menu(void) {
+    static BarkdownMenu *target;
+    NSMenu *menu = NSApp.mainMenu.itemArray.firstObject.submenu;
+    if (!menu) return;
+    target = [BarkdownMenu new];
+    NSInteger at = 0;
+    [menu insertItemWithTitle:@"About Barkdown" action:@selector(orderFrontStandardAboutPanel:) keyEquivalent:@"" atIndex:at++].target = NSApp;
+    if (own_version()) [menu insertItemWithTitle:@"Check for Updates…" action:@selector(checkForUpdates:) keyEquivalent:@"" atIndex:at++].target = target;
+    [menu insertItem:NSMenuItem.separatorItem atIndex:at];
+}
+
+size_t barkdown_version(uint8_t *out, size_t room) { return copy_out(own_version(), out, room); }
+
+bool barkdown_wants_news(void) {
+    bool wanted = wants_news;
+    wants_news = false;
+    return wanted;
+}
+
+// The day counts from the last answer, over restarts. Without one, as when
+// offline, the next try is in an hour.
+void barkdown_look_for_news(bool asked) {
+    static NSDate *next;
+    // Asked every turn of the loop, so this comes before anything that costs.
+    if (is_looking || (!asked && next.timeIntervalSinceNow > 0) || !own_version()) return;
+    @autoreleasepool {
+        NSUserDefaults *kept = [[NSUserDefaults alloc] initWithSuiteName:@"local.barkdown.news"];
+        if (!next) {
+            NSDate *last = [kept objectForKey:@"answered"];
+            // One in the future is from a clock that was wrong.
+            bool counts = [last isKindOfClass:NSDate.class] && last.timeIntervalSinceNow <= 0;
+            next = counts ? [last dateByAddingTimeInterval:DAY] : NSDate.date;
+        }
+        if (!asked && next.timeIntervalSinceNow > 0) return;
+        is_looking = true;
+        next = [NSDate dateWithTimeIntervalSinceNow:HOUR];
+        NSURLRequest *request = [NSURLRequest requestWithURL:[NSURL URLWithString:RELEASE] cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:15];
+        [[NSURLSession.sharedSession dataTaskWithRequest:request completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+            NSString *name = @"";
+            if (!error && ((NSHTTPURLResponse *)response).statusCode == 200) {
+                id release = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+                id tag = [release isKindOfClass:NSDictionary.class] ? release[@"tag_name"] : nil;
+                if ([tag isKindOfClass:NSString.class]) name = tag;
+            }
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (name.length) {
+                    next = [NSDate dateWithTimeIntervalSinceNow:DAY];
+                    [kept setObject:NSDate.date forKey:@"answered"];
+                }
+                is_looking = false;
+                news = name;
+                wake_loop();
+            });
+        }] resume];
+    }
+}
+
+int64_t barkdown_take_news(uint8_t *out, size_t room) {
+    if (!news) return -1;
+    int64_t len = (int64_t)copy_out(news, out, room);
+    news = nil;
+    return len;
 }
 
 // --- Where the window is ------------------------------------------------------

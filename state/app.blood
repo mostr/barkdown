@@ -23,6 +23,7 @@ pub struct App {
     pub status: str = ""
     /// The link under the pointer, named in the footer.
     pub hover: str = ""
+    pub news: News = News {}
     /// The user's home folder, shown as `~`.
     pub home: str = ""
     /// How many files there were when the user first overruled the automatic

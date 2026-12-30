@@ -1,0 +1,46 @@
+/// Whether there is a newer Barkdown than this one.
+namespace barkdown.state
+
+pub struct News {
+    /// The version that runs, "" when it does not know.
+    pub current: str = ""
+    /// A newer one to tell about, "" for none.
+    pub newer: str = ""
+    /// The user asked and waits for an answer. A check that Barkdown makes by
+    /// itself speaks only when there is something new.
+    pub asked: bool = false
+}
+
+/// The user wants to know now.
+pub fn App.ask_for_news(mut app: App) {
+    app.news.asked = true
+    app.status = "Checking for updates…"
+}
+
+/// The newest release is `latest`, like "v0.3.0"; "" when that could not be
+/// found out.
+pub fn App.hear_latest(mut app: App, latest: str) {
+    let asked = std.mem.replace(mut app.news.asked, false)
+    let answer = "Could not check for updates"
+    if version_of(latest) is .Some(new) && version_of(app.news.current) is .Some(own) {
+        if new > own {
+            app.news.newer = "${new.0}.${new.1}.${new.2}"
+            answer = ""
+        } else {
+            app.news.newer = ""
+            answer = "Barkdown ${app.news.current} is the newest version"
+        }
+    }
+    if asked { app.status = move answer }
+}
+
+/// The three numbers of "v1.2.3" or "1.2.3".
+priv fn version_of(text: str) -> Option<(u64, u64, u64)> {
+    let from: u64 = if text.starts_with("v") { 1 } else { 0 }
+    let numbers = text[from..].clone()
+    let parts = numbers.split(".")
+    if parts.len() != 3 { return .None }
+    try { .Some((std.num.parse_u64(parts[0])?, std.num.parse_u64(parts[1])?, std.num.parse_u64(parts[2])?)) } catch {
+        std.Overflow { .. } | std.Malformed { .. } => .None
+    }
+}
