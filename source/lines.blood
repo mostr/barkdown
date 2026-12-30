@@ -100,3 +100,10 @@ pub fn column_offset(line: str, col: u64) -> u64 {
     }
     at
 }
+
+/// How many bytes the ends of `a` and `b` have in common, `most` at the most.
+pub fn same_end(a: str, b: str, most: u64) -> u64 {
+    let n: u64 = 0
+    while n < most && a.byte(a.len() - 1 - n) == b.byte(b.len() - 1 - n) { n += 1 }
+    n
+}

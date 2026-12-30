@@ -335,6 +335,7 @@ test "a definition behind a byte order mark is looked up more than once" {
         for i in 3..text.len() + 1 { assert update_fault(mut blocks.clone(), text, i, i, new) == "" }
     }
 }
+test "a link behind a byte order mark at the start is read with all of the text" { assert places_run(8002829, 8002830) == "" }
 test "hidden source next to hidden source of another place is one block" { assert places_run(1000940683, 1000940684) == "" }
 
 /// Random edits right above and right below a block.

@@ -1,0 +1,45 @@
+// In the namespace of the blocks, to see which definitions count as changed.
+namespace barkdown.blocks
+
+/// The names that changed when `was` became `now`.
+fn names_between(was: str, now: str) -> str {
+    let out: Vec<str> = []
+    each_name(changed_part(was, now), "]:") { name => out.push(if name is .Some(n) { n.clone() } else { "?" }) }
+    std.text.join(out, " ")
+}
+test "of a list of definitions only the one that changes counts" {
+    let list = "[a]: /1\n[b]: /2 \"two\"\n[c]: /3_(x)\n[d]: <4 5>\n"
+    for (find, new, names) in [("/2", "/22", "b b"), ("[c]", "[cc]", "c cc"), ("[b]: /2 \"two\"\n", "", "b"), ("[a]: /1\n", "[a]: /1\n[x]: /9\n", "x"), ("5>\n", "55>\n", "d d")] { assert names_between(list, list.replace(find, new)) == names }
+    // A title may go on in the next lines, and so may a name: then all count.
+    for (find, new) in [("/1", "/1 \"t"), ("/1", "/1 't"), ("/1", "/1 (t"), ("/1", "</1> (t"), ("/1", "/1\t(t"), ("/1", "\" \""), ("/1", "x\" \""), ("[a]", "[a\nb]"), ("/1", "\n/1"), ("[a]", "[\\]a]")] { assert names_between(list, list.replace(find, new)).contains("d") }
+}
+
+fn dice(mut r: u64, most: u64) -> u64 {
+    r = r * 48271 % 2147483647
+    r / 7 % most
+}
+
+/// Edits in lists of definitions, next to links to all of them.
+fn definitions_run(from: u64, to: u64) -> str {
+    let pool = ["[a]: /1", "[b]: /2 \"t\"", "[a]: /3", "[c]: /4 'u'", "[d]: /5 (v)", "[b]: x\" \"", "[c]: \" \"", "[d]: /6 \"w", "z\"", "[e\nf]: /7", "[A]:\n/8", "[b]: </9 1>", " [c]: /2", "[d]: /1\\", "", "[a]: /1 \"t\" ", "'", "[c]: a(b)", "\"", "[e f]: /3", "- [a]: /6", "[a]: </2> (x", "[b]: /4\t(y", "[\\]a]: /7"]
+    let bits = ["x", "\"", " ", "\n", "'", "(", "[a]: /0\n", "]", " \"q\"", "\\", ")", "\n\n", ""]
+    for seed in from..to {
+        let r = (seed * 48271 + 11) % 2147483647
+        let filler = "words\n\n".repeat(400)
+        let list = std.text.join([pool[dice(mut r, 24)].clone() for _ in 0..2 + dice(mut r, 9)], "\n")
+        let text = "[x][a] [y][b]\n\n[x][c]\n\n> [x][d]\n\n[x][e f] [\\]a]\n\n${filler}${list}\n\n${filler}[x][a]\n"
+        let blocks = parse_blocks(text)
+        let start = text.find(list) ?? 0
+        for _ in 0..8 {
+            let a = std.num.min(start + dice(mut r, list.len() + 1), text.len())
+            let b = std.num.min(a + if dice(mut r, 3) == 0 { dice(mut r, 9) } else { 0 }, text.len())
+            let new = bits[dice(mut r, 13)].clone()
+            let now = "${text[0..a]}${new}${text[b..]}"
+            let _ = update_blocks(mut blocks, text, now, [Place { start: a, end: b, new_start: a, new_end: a + new.len() }])
+            if blocks != parse_blocks(now) { return "seed ${seed}: ${std.text.show(new)} at ${a}..${b} in ${std.text.show(text[start..std.num.min(start + list.len() + 20, text.len())])}" }
+            text = move now
+        }
+    }
+    ""
+}
+test "edits in lists of definitions leave the blocks of a whole parse" { assert definitions_run(0, 1500) == "" }
