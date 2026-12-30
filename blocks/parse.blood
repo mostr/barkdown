@@ -23,6 +23,7 @@ priv fn parse_part(src: str, from: u64, to: u64, lead: str) -> Vec<Block> {
             if src[b.start..b.end].contains("[") {
                 let holds = b.node is .Quote { .. } | .List { .. }
                 b.refers = holds || b.node is .Heading { .. } | .Para { .. } | .Table { .. }
+                b.pictured = src[b.start..b.end].contains("![")
                 b.defines = holds && src[b.start..b.end].contains("]:")
             }
             push_hidden(mut out, src, at, b.start)

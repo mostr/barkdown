@@ -45,6 +45,7 @@ priv fn fit_run(from: u64, to: u64) -> str {
             let drawn = [Drawn { ix: i, height: (20 + (i * r) % 90).to_f32() + 0.25 } for i in f.page.drawn[0].0..f.page.drawn[0].1]
             let learned = (f.page.learn(drawn, at, true), g.page.learn(drawn, at, true))
             let bad = unlike(f.page, g.page)
+            if f.page.defines != [b.defines for b in f.doc.blocks] { bad = "defines" }
             if bad.is_empty() && (scroll.0 != scroll.1 || learned.0 != learned.1) { bad = "scroll" }
             if !bad.is_empty() { return "seed ${seed}, step ${step}: ${bad}" }
         }

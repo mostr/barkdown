@@ -166,11 +166,11 @@ priv fn Page.fit(mut p: Page, doc: barkdown.document.Document, setting: Setting,
         spaces.push(space)
     }
     let gone = to + old - n
-    put(mut p.heights, from, gone, heights)
-    put(mut p.measured, from, gone, measured)
-    put(mut p.spaces, from, gone, spaces)
+    put(mut p.heights, from, gone, move heights)
+    put(mut p.measured, from, gone, move measured)
+    put(mut p.spaces, from, gone, move spaces)
+    put(mut p.defines, from, gone, [b.defines for b in doc.blocks[from..to]])
     p.spans = [(b.start, b.end) for b in doc.blocks]
-    p.defines = [b.defines for b in doc.blocks]
     p.text.clear()
     p.text.push(doc.text)
     p.setting = .Some(setting)
@@ -180,7 +180,16 @@ priv fn Page.fit(mut p: Page, doc: barkdown.document.Document, setting: Setting,
 }
 
 /// Puts `new` in place of `from..to`.
-priv fn put<T: Copy>(mut v: Vec<T>, from: u64, to: u64, new: Vec<T>) {
+priv fn put<T: Copy>(mut v: Vec<T>, from: u64, to: u64, move new: Vec<T>) {
+    // What most keys do: nothing behind it has to move.
+    if to - from == new.len() {
+        let i = from
+        for x in move new {
+            v[i] = x
+            i += 1
+        }
+        return
+    }
     let rest = v.slice(to, v.len())
     v.truncate(from)
     v.append_copy(new)
