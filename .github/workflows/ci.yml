@@ -1,0 +1,34 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  # A new push to a pull request replaces its older run. Each commit on main gets a full run.
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  macos:
+    name: Check, lint, test and build
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: anomalyco/blood/.github/actions/setup-blood@c3b7430d145ebedb7248e0b92a86780d14c8c211 # v0.0.28
+        with:
+          # The version in CONTRIBUTING.md. The one above is only of the action.
+          version: 0.0.20
+      - run: blood pkg fetch
+      - run: blood check
+      - run: blood lint
+      # One step after the other: Blood refuses tests while a build runs.
+      - run: blood test
+      - run: ./bundle.sh
