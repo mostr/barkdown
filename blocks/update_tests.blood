@@ -227,7 +227,7 @@ test "names of links that fold to several letters" {
 
 /// An edit in one place.
 fn update_blocks(mut blocks: Vec<barkdown.blocks.Block>, old: str, new: str, from: u64, old_to: u64, new_to: u64) -> barkdown.blocks.Kept {
-    barkdown.blocks.update_blocks(mut blocks, old, new, barkdown.blocks.Place { start: from, end: old_to, new_start: from, new_end: new_to })
+    barkdown.blocks.update_blocks(mut blocks, old, new, [barkdown.blocks.Place { start: from, end: old_to, new_start: from, new_end: new_to }])
 }
 
 test "typing into the blank line above a numbered list" {
@@ -262,4 +262,184 @@ test "text beside a struck stretch with a lone mark in it keeps its place" {
         let .Para { runs } = node else { continue }
         for r in runs { assert text[r.src.start..r.src.end] == r.text }
     }
+}
+/// Random edits in several places at once.
+fn places_run(from: u64, to: u64) -> str {
+    for seed in from..to {
+        let r = (seed * 104729 + 7) % 2147483648
+        let text = some_parts(mut r, 60)
+        for _ in 0..4 {
+            let blocks = barkdown.blocks.parse_blocks(text)
+            let now = ""
+            let places: Vec<barkdown.blocks.Place> = []
+            let at: u64 = 0
+            for _ in 0..1 + roll(mut r) % 5 {
+                let a = text.floor_char_boundary(at + roll(mut r) % (text.len() / 3 + 1))
+                if a >= text.len() || a < at + 1 { continue }
+                let b = if roll(mut r) % 3 == 0 { text.floor_char_boundary(std.num.min(a + roll(mut r) % 12, text.len())) } else { a }
+                now.push(text[at..a])
+                let new = some_parts(mut r, 3)
+                places.push(barkdown.blocks.Place { start: a, end: b, new_start: now.len(), new_end: now.len() + new.len() })
+                now.push(new)
+                at = b
+            }
+            now.push(text[at..])
+            if places.is_empty() { continue }
+            let kept = barkdown.blocks.update_blocks(mut blocks, text, now, places)
+            let whole = barkdown.blocks.parse_blocks(now)
+            if blocks != whole || kept.head + kept.tail > whole.len() { return "seed ${seed}: ${told(blocks)} not ${told(whole)} for ${std.text.show(now)} of ${std.text.show(text)}" }
+            text = move now
+        }
+    }
+    ""
+}
+test "random edits in several places leave the blocks of a whole parse" { assert places_run(0, 3000) == "" }
+test "places far apart are updated on their own" {
+    let text = std.text.join(["# a\n\nhere\n\n${lines(20)}" for _ in 0..30], "")
+    let blocks = barkdown.blocks.parse_blocks(text)
+    let len = text.len() / 30
+    for new in ["there", "a\n\nb", "", "```"] {
+        let places: Vec<barkdown.blocks.Place> = [barkdown.blocks.Place { start: i * len + 5, end: i * len + 9, new_start: i * (len - 4 + new.len()) + 5, new_end: i * (len - 4 + new.len()) + 5 + new.len() } for i in 0..30]
+        let now = text.replace("here", new)
+        let many = blocks.clone()
+        let _ = barkdown.blocks.update_blocks(mut many, text, now, places)
+        assert many == barkdown.blocks.parse_blocks(now)
+    }
+}
+
+test "places next to links far from their definitions" {
+    let r: u64 = 11
+    let defs = ["[a]: /1\n", "[b]: /2 \"t\"\n", "[a]: /3\n", "[c d]: /4\n", "[e]:\n/5\n", "> [f]: /6\n\n", "- [g]: /7\n\n", "[B]: /8\n", "\n", "x\n\n"]
+    for _ in 0..400 {
+        let text = ""
+        let now = ""
+        let places: Vec<barkdown.blocks.Place> = []
+        for i in 0..6 {
+            let name = ["a", "b", "C D", "e", "f", "g", "no"][roll(mut r) % 7]
+            let head = "${["", "# ", "- ", "> "][roll(mut r) % 4]}see [it][${name}] "
+            text.push(head)
+            now.push(head)
+            places.push(barkdown.blocks.Place { start: text.len(), end: text.len() + 4, new_start: now.len(), new_end: now.len() + 5 })
+            let tail = std.text.join([defs[roll(mut r) % 10].clone() for _ in 0..roll(mut r) % 5], "")
+            text.push("mark\n\n```\ncode\n```\n\n${lines(3)}${tail}\n\n")
+            now.push("entry\n\n```\ncode\n```\n\n${lines(3)}${tail}\n\n")
+        }
+        let blocks = barkdown.blocks.parse_blocks(text)
+        let _ = barkdown.blocks.update_blocks(mut blocks, text, now, places)
+        assert blocks == barkdown.blocks.parse_blocks(now)
+    }
+}
+test "a definition behind a byte order mark is looked up more than once" {
+    for (text, new) in [("\u{feff}[r]: o\n[y]: w\n[r]: z\n[r]", "\n"), ("\u{feff}[r]: o\n#\n\n[r]", "--"), ("\u{feff}[r]: s\n***\n[r]\n\ne", "x\n")] {
+        let blocks = barkdown.blocks.parse_blocks(text)
+        for i in 3..text.len() + 1 { assert update_fault(mut blocks.clone(), text, i, i, new) == "" }
+    }
+}
+test "hidden source next to hidden source of another place is one block" { assert places_run(1000940683, 1000940684) == "" }
+
+/// Random edits right above and right below a block.
+fn shared_run(from: u64, to: u64) -> str {
+    for seed in from..to {
+        let r = (seed * 104729 + 7) % 2147483648
+        let text = "${some_parts(mut r, 6)}\n\n${some_parts(mut r, 6)}"
+        let blocks = barkdown.blocks.parse_blocks(text)
+        if blocks.len() < 3 { continue }
+        let i = 1 + roll(mut r) % (blocks.len() - 2)
+        let a = text.floor_char_boundary(blocks[i - 1].start + roll(mut r) % (blocks[i].start - blocks[i - 1].start + 1))
+        let a_to = text.floor_char_boundary(std.num.min(a + roll(mut r) % 5, blocks[i].start))
+        let b = text.floor_char_boundary(std.num.min(blocks[i].end + roll(mut r) % 4, text.len()))
+        let b_to = text.floor_char_boundary(std.num.min(b + roll(mut r) % 5, text.len()))
+        if a_to < a || b < a_to || b_to < b { continue }
+        let one = if roll(mut r) % 3 == 0 { [" ", "   ", "\n", "\r", ""][roll(mut r) % 5].clone() } else { some_parts(mut r, 2) }
+        let two = if roll(mut r) % 3 == 0 { [" ", "-", "\n", "\r", ""][roll(mut r) % 5].clone() } else { some_parts(mut r, 2) }
+        let now = "${text[..a]}${one}${text[a_to..b]}${two}${text[b_to..]}"
+        let end = a + one.len()
+        let at = end + b - a_to
+        let _ = barkdown.blocks.update_blocks(mut blocks, text, now, [barkdown.blocks.Place { start: a, end: a_to, new_start: a, new_end: end }, barkdown.blocks.Place { start: b, end: b_to, new_start: at, new_end: at + two.len() }])
+        let whole = barkdown.blocks.parse_blocks(now)
+        if blocks != whole { return "seed ${seed}: ${told(blocks)} not ${told(whole)} for ${std.text.show(now)} of ${std.text.show(text)}" }
+    }
+    ""
+}
+test "random edits next to one block leave the blocks of a whole parse" { assert shared_run(0, 4000) == "" && shared_run(1703185327, 1703185328) == "" }
+test "a definition is found after any marks in its line" {
+    let filler = "x\n\n```\ncode\n```\n\n${lines(3)}"
+    for d in ["[a]: /1", "   [a]: /1", "- [a]: /1", "> - 12) [a]: /1", "- [ ] [a]: /1", "- [x] [a]: /1", "\u{feff}[a]: /1", "> [a\n> ]: /1", "[z]: /z\n[a]: /1", "- text\n\n  [a]: /1", "+ * [a]: /1", "text [a]: /1", "- text\n  [a]: /1", "[\\[a]: /1", "[z\\]: a]: /1", "\\[a]: /1", "[a]:/1", "[a]:\t/1 \t", "[a]:\n/1 (t)", "[a]:\n/1 x", "[a]: </1 2>", "[a]: /1 \"t u\"", "[a]: /1 't\nu'", "[a]: /1 (t)", "[a]: /1\n\"t\" u", "[a]: /1 x", "- [a]: One two", "[a]: /1\\ x"] {
+        let text = "mark [a] [z\\]: a] [\\[a]\n\n${filler}mark [a]\n\n${filler}${d}\n"
+        for t in [text.clone(), "${d}\n\n${text}", text.replace("\n", "\r\n"), text.replace("\n", "\r")] {
+            let a = t.find_from("mark", 0) ?? 0
+            let b = t.find_from("mark", a + 4) ?? 0
+            let now = t.replace("mark", "entry")
+            let blocks = barkdown.blocks.parse_blocks(t)
+            let _ = barkdown.blocks.update_blocks(mut blocks, t, now, [barkdown.blocks.Place { start: a, end: a + 4, new_start: a, new_end: a + 5 }, barkdown.blocks.Place { start: b, end: b + 4, new_start: b + 1, new_end: b + 6 }])
+            assert blocks == barkdown.blocks.parse_blocks(now)
+        }
+    }
+}
+
+/// Makes some lines of a text others, as another program would, and looks for the places.
+fn places_found(from: u64, to: u64) -> str {
+    let lines = ["a\n", "b\n", "\n", "\n", "long line\n", "\u{e9}\n", "\u{129}\n", "[r]: /x\n", "- c\n", "d"]
+    for seed in from..to {
+        let r = (seed * 104729 + 7) % 2147483648
+        let (old, new) = ("", "")
+        for _ in 0..roll(mut r) % 60 {
+            let line = lines[roll(mut r) % 10].clone()
+            if roll(mut r) % 5 > 0 { old.push(line) }
+            if roll(mut r) % 5 > 0 { new.push(line) }
+        }
+        let found = barkdown.blocks.places(old, new, 0, old.len(), new.len())
+        let out = ""
+        let at: u64 = 0
+        for p in found {
+            out.push(old[at..p.start])
+            if out.len() != p.new_start { return "seed ${seed}: starts at ${out.len()}, not ${p.new_start}" }
+            out.push(new[p.new_start..p.new_end])
+            at = p.end
+        }
+        out.push(old[at..])
+        if out != new { return "seed ${seed}: ${std.text.show(out)} not ${std.text.show(new)} of ${std.text.show(old)}" }
+        let blocks = barkdown.blocks.parse_blocks(old)
+        let _ = barkdown.blocks.update_blocks(mut blocks, old, new, found)
+        if blocks != barkdown.blocks.parse_blocks(new) { return "seed ${seed}: blocks of ${std.text.show(new)} from ${std.text.show(old)}" }
+    }
+    ""
+}
+test "the places where two texts differ make one of the other" { assert places_found(0, 3000) == "" }
+test "a definition that moves past another of its name" {
+    let one = "x\n\n[r]: /one\n\nm\n\nn\n\n[r]: /two\n\no\n\np\n\nq\n\ns\n\n[x][r]\n"
+    let other = "x\n\nm\n\nn\n\n[r]: /two\n\no\n\np\n\n[r]: /one\n\nq\n\ns\n\n[x][r]\n"
+    assert is_updated(one, other) && is_updated(other, one)
+}
+/// Whether the blocks of `old` become those of `new` by way of the places where they differ.
+fn is_updated(old: str, new: str) -> bool {
+    let blocks = barkdown.blocks.parse_blocks(old)
+    let _ = barkdown.blocks.update_blocks(mut blocks, old, new, barkdown.blocks.places(old, new, 0, old.len(), new.len()))
+    blocks == barkdown.blocks.parse_blocks(new)
+}
+/// Moves blocks to other places, most of all definitions of the same few names.
+fn moves_run(from: u64, to: u64) -> str fails { std.NotFound } {
+    let pool = ["a", "b c", "# d", "- e", "[r]: /1", "[r]: /2", "[s]: /3", "> [r]: /4", "[x][r]", "- [y][s]"]
+    for seed in from..to {
+        let r = (seed * 104729 + 7) % 2147483648
+        let parts: Vec<str> = [pool[roll(mut r) % 10].clone() for _ in 0..10 + roll(mut r) % 40]
+        let old = std.text.join(parts, "\n\n")
+        for _ in 0..1 + roll(mut r) % 3 {
+            let part = parts.remove(roll(mut r) % parts.len())?
+            parts.insert(roll(mut r) % (parts.len() + 1), move part)?
+        }
+        let new = std.text.join(parts, "\n\n")
+        if !is_updated(old, new) { return "seed ${seed}: ${std.text.show(new)} from ${std.text.show(old)}" }
+    }
+    ""
+}
+test "blocks that move leave the blocks of a whole parse" { assert moves_run(0, 3000)? == "" }
+test "a change here and there leaves the blocks between as they are" {
+    let old = std.text.join(["# h${i}\n\nword\n\n${lines(20)}" for i in 0..10], "")
+    let new = old.replace("# h3\n", "# other\n\nmore\n").replace("# h8\n", "")
+    let found = barkdown.blocks.places(old, new, 0, old.len(), new.len())
+    assert found.len() == 2 && found[0].end - found[0].start < 10 && found[1].end - found[1].start < 10
+}
+test "pictures are found in every kind of block" {
+    for text in ["# ![a](p.png)", "![a](p.png)", "> ![a](p.png)", "- ![a](p.png)", "| ![a](p.png) |\n|---|", "![a][r]\n\n[r]: p.png"] { assert barkdown.blocks.picture_targets(barkdown.blocks.parse_blocks(text)) == ["p.png"] }
 }

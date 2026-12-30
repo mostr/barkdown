@@ -112,10 +112,10 @@ priv fn editor_again(d: Document, e: Editor) -> Editor {
 /// Puts `new` in place of `start..end`, reading only the text around it again.
 priv fn change(mut d: Document, start: u64, end: u64, new: str) {
     let text = "${d.text[0..start]}${new}${d.text[end..]}"
-    let (a, b) = (barkdown.source.line_start(d.text, start), barkdown.source.line_end(d.text, end))
-    d.words = d.words - barkdown.source.word_count(d.text[a..b]) + barkdown.source.word_count(text[a..b + text.len() - d.text.len()])
+    let places = barkdown.blocks.places(d.text, text, barkdown.source.line_start(d.text, start), barkdown.source.line_end(d.text, end), barkdown.source.line_end(text, start + new.len()))
+    for p in places { d.words = d.words - barkdown.source.word_count(d.text[p.start..p.end]) + barkdown.source.word_count(text[p.new_start..p.new_end]) }
     if d.kept.len() >= RECENT { d.kept.drop_front(1) }
-    d.kept.push(barkdown.blocks.update_blocks(mut d.blocks, d.text, text, barkdown.blocks.Place { start, end, new_start: start, new_end: start + new.len() }))
+    d.kept.push(barkdown.blocks.update_blocks(mut d.blocks, d.text, text, places))
     d.text = move text
     d.version += 1
 }
