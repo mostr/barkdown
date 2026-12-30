@@ -71,7 +71,7 @@ priv fn reread(blocks: Vec<Block>, old: str, new: str, places: Vec<Place>) -> Op
         }
         // Of two with one name the first counts, so one that only moves matters too.
         let (was, is_now) = (definitions(blocks[p.first..p.next], old)?, definitions(fresh, new)?)
-        if was != is_now { changed.push("${was}${is_now}") }
+        if was != is_now { changed.push(changed_part(was, is_now)) }
         pieces[i].fresh = move fresh
     }
     .Some((pieces, changed))
@@ -171,6 +171,32 @@ priv fn definitions(blocks: [Block], text: str) -> Option<str> {
         out.push(APART)
     }
     .Some(out)
+}
+
+/// The definitions that are not in both `was` and `is_now`, or all of them when one
+/// may reach into the next line.
+priv fn changed_part(was: str, is_now: str) -> str {
+    if !is_one_a_line(was) || !is_one_a_line(is_now) { return "${was}${is_now}" }
+    std.text.join(["${was[p.start..p.end]}\n${is_now[p.new_start..p.new_end]}\n" for p in places(was, is_now, 0, was.len(), is_now.len())], "")
+}
+
+/// Whether each definition in `text` is on a line of its own for certain: a target
+/// behind the name, then nothing or a title in double quotes.
+priv fn is_one_a_line(text: str) -> bool {
+    for line in text.split("\n") {
+        if line.is_empty() || line == APART.trim() { continue }
+        let at = line.find("]:") ?? 0
+        if at == 0 || !line.starts_with("[") || line.contains("\\") || std.text.skip_bytes(line, 0, { c => c >= 32 }) < line.len() { return false }
+        let rest = line[at + 2..].trim()
+        let title = rest.find("\"") ?? rest.len()
+        let target = rest[..title].trim()
+        if target.is_empty() || barkdown.source.is_one_of(target.byte(0), "'(") { return false }
+        // It ends at a blank, or in angle brackets at the closing one.
+        if (if target.starts_with("<") { (target.find(">") ?? 0) + 1 < target.len() } else { target.contains(" ") }) { return false }
+        // A blank before the title, and no quote in it but the last.
+        if title < rest.len() && (target.len() == title || (rest.find_from("\"", title + 1) ?? 0) + 1 != rest.len()) { return false }
+    }
+    true
 }
 
 /// Reads the blocks again that may use what `changed` defines. False when that
