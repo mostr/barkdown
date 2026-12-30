@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.3.0](https://github.com/mostr/barkdown/compare/v0.2.0...v0.3.0) (2026-12-30)
+
+
+### Features
+
+* add a scrollbar to long documents ([#29](https://github.com/mostr/barkdown/issues/29)) ([c6e56f6](https://github.com/mostr/barkdown/commit/c6e56f6cb572d2c25db6e47043bea7fa6329237b))
+* add About and a check for updates ([#30](https://github.com/mostr/barkdown/issues/30)) ([e7c65e9](https://github.com/mostr/barkdown/commit/e7c65e94daa71d9964995d9820dd7d25e4e67938))
+
+
+### Performance Improvements
+
+* do less for each key, reload and link definition ([#27](https://github.com/mostr/barkdown/issues/27)) ([ac8bc15](https://github.com/mostr/barkdown/commit/ac8bc15af88f0b7f8a2919fe074478066a18b108))
+* keep positions relative to their block ([#22](https://github.com/mostr/barkdown/issues/22)) ([956dc26](https://github.com/mostr/barkdown/commit/956dc26addb3ac99cd82e043f04459fafd3f9dbc))
+* look up link definitions instead of parsing all of the text ([#23](https://github.com/mostr/barkdown/issues/23)) ([d3e9e14](https://github.com/mostr/barkdown/commit/d3e9e14df65877e24f37c5032b69e82e56168051))
+* parse only the places that a reload or Replace All changes ([#25](https://github.com/mostr/barkdown/issues/25)) ([91884df](https://github.com/mostr/barkdown/commit/91884df640f80e0f29c253a8492d72282a7e23bf))
+
 ## [0.2.0](https://github.com/mostr/barkdown/compare/v0.1.0...v0.2.0) (2026-12-29)
 
 
