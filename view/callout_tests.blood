@@ -103,7 +103,8 @@ test "typing makes a callout and taking the word away makes a quote again" {
     assert labels_on(d) == "Tip"
     click_word(mut d, "body")
     hit(mut d, .Up, CMD)
-    for _ in 0..8 { hit(mut d, .Delete, PLAIN) }
+    // The word, and the empty line it leaves.
+    for _ in 0..7 { hit(mut d, .Delete, PLAIN) }
     assert !d.app.file().doc.text.contains("TIP")
     hit(mut d, .Escape, PLAIN)
     assert labels_on(d) == "" && word_rect(d, "body").w > 0.0

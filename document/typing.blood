@@ -69,6 +69,15 @@ priv fn apply_key(mut d: Document, key: ui.KeyIn, mods: ui.Mods) -> Outcome {
         .Move { unit, right, extend } if !extend && !(unit is .Line) => {
             if leave_sideways(mut d, right) { return .Changed }
         }
+        .Delete { unit, right } if hides_marks(d) => {
+            let .Some(e) = std.mem.replace(mut d.editor, .None) else { return .None }
+            let done = if right { delete_quoted_break(mut e) } else { backspace_quoted(mut e, unit is .Line) }
+            d.editor = .Some(move e)
+            if done {
+                sync(mut d)
+                return .Changed
+            }
+        }
         _ => ()
     }
     if mods == (ui.Mods { cmd: true }) {

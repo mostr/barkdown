@@ -26,6 +26,10 @@ priv fn callout_named(line: str) -> Option<(Callout, u64)> {
     .Some((kind, len))
 }
 
+/// Where the word that makes a quote a callout ends in `line`, its first one
+/// without the `>`.
+pub fn callout_word(line: str) -> Option<u64> { if callout_named(line) is .Some((_, len)) { .Some(len) } else { .None } }
+
 /// What makes a quote a callout, and what is left of its first paragraph.
 priv struct Found { kind: Callout, label: Vec<Run>, apart: bool, rest: Vec<Run> = [] }
 

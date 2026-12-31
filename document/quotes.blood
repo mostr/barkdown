@@ -1,0 +1,47 @@
+/// Deleting in quotes. Their `>`s are drawn as a bar, so a key takes what can be
+/// seen along with them: a line break, an empty line, a bar.
+namespace barkdown.document
+
+/// Backspace right behind the `>`s of a line. `to_start` takes all in front of the
+/// caret on its line. False when it is one like any other.
+priv fn backspace_quoted(mut e: Editor, to_start: bool) -> bool {
+    let caret = e.sel.caret
+    let start = barkdown.source.line_start(e.text, caret)
+    let end = barkdown.source.line_end(e.text, caret)
+    let body = barkdown.source.quote_body(e.text, start, end)
+    if body == start || caret == start { return false }
+    if caret > body {
+        if to_start { e.replace(body, caret, "") }
+        return to_start
+    }
+    let above = if start > 0 { barkdown.source.line_start(e.text, start - 1) } else { 0 }
+    let depth_above = if start > 0 { barkdown.source.quote_depth(e.text, above, start - 1) } else { 0 }
+    if barkdown.source.quote_depth(e.text, start, end) > depth_above {
+        // The first line of a quote: it is one no more.
+        e.replace(barkdown.source.quote_end(e.text, start, end) - 1, body, "")
+    } else if barkdown.source.quote_body(e.text, above, start - 1) == start - 1 {
+        e.replace(above, start, "")
+        e.set_caret(above + body - start, false)
+    } else {
+        e.replace(start - 1, body, "")
+    }
+    true
+}
+
+/// Delete at the end of a quoted line. False when it is one like any other.
+priv fn delete_quoted_break(mut e: Editor) -> bool {
+    let end = e.sel.caret
+    if end >= e.text.len() || e.text.byte(end) != '\n' { return false }
+    let start = barkdown.source.line_start(e.text, end)
+    let next = barkdown.source.quote_body(e.text, end + 1, barkdown.source.line_end(e.text, end + 1))
+    let body = barkdown.source.quote_body(e.text, start, end)
+    if body == start || next == end + 1 { return false }
+    if body == end {
+        // An empty line goes whole.
+        e.replace(start, end + 1, "")
+        e.set_caret(start + next - end - 1, false)
+    } else {
+        e.replace(end, next, "")
+    }
+    true
+}

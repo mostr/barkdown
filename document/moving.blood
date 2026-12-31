@@ -155,14 +155,20 @@ pub fn Document.step_block(mut d: Document, down: bool) {
 /// on to the start of the line: there a line can be put above the quote.
 pub fn Document.leave_marks(mut d: Document, left_from: Option<(u64, u64)>) {
     let .Some(e) = d.editor else { return }
-    if e.has_selection() || e.is_gap() || e.is_code() { return }
-    // In HTML a `>` is drawn as it is.
-    if e.block < d.blocks.len() && (d.blocks[e.block].node.is_code() || d.blocks[e.block].node is .Raw { .. }) { return }
+    if !hides_marks(d) { return }
     let start = barkdown.source.line_start(e.text, e.sel.caret)
     let body = barkdown.source.quote_body(e.text, start, barkdown.source.line_end(e.text, start))
     if e.sel.caret >= body { return }
     let goes_on = if left_from is .Some((_, was)) { was > e.start + start && was <= e.start + body } else { false }
     d.set_caret(if goes_on { start } else { body }, false)
+}
+
+/// Whether the `>`s at the start of a line are drawn as bars where the caret is,
+/// with nothing selected. In code and HTML they are letters.
+priv fn hides_marks(d: Document) -> bool {
+    let .Some(e) = d.editor else { return false }
+    if e.has_selection() || e.is_gap() || e.is_code() { return false }
+    e.block >= d.blocks.len() || !(d.blocks[e.block].node.is_code() || d.blocks[e.block].node is .Raw { .. })
 }
 
 /// Puts the caret on the heading that the link fragment `slug` names.
