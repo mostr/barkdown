@@ -17,8 +17,16 @@ pub fn Measure.next(m: Measure) -> Measure {
     match m { .Auto => .Narrow, .Narrow => .Wide, .Wide => .Full, .Full => .Auto }
 }
 
+/// The colours of Mermaid diagrams: those of the page, greys with stronger
+/// outlines, or boxes washed in blue. Each is there in light and dark.
+@derive(Copy, Eq, Show)
+pub enum DiagramTheme { Paper, Ink, Tint }
+
+pub fn DiagramTheme.next(t: DiagramTheme) -> DiagramTheme { match t { .Paper => .Ink, .Ink => .Tint, .Tint => .Paper } }
+
 /// The names of these, in the config file and in the footer.
 pub fn Face.name(f: Face) -> str { match f { .Mono => "mono", .Serif => "serif" } }
+pub fn DiagramTheme.name(t: DiagramTheme) -> str { match t { .Paper => "paper", .Ink => "ink", .Tint => "tint" } }
 pub fn Measure.name(m: Measure) -> str {
     match m { .Auto => "auto", .Narrow => "narrow", .Wide => "wide", .Full => "full" }
 }
@@ -32,6 +40,7 @@ pub struct Config {
     /// Text size in percent.
     pub zoom: u64 = 100
     pub font: Face = .Mono
+    pub diagrams: DiagramTheme = .Paper
     /// Tabs along the top.
     pub tabs: bool = false
     /// `.None` shows the sidebar as soon as a second file is open.
@@ -92,9 +101,10 @@ pub fn parse(text: str) -> Config {
 
 /// The settings and what each can be, in the order they are added to the file.
 /// A new one also has its field in `Config`, and its line in `set` and `value`.
-priv const SETTINGS: [(str, str); 10] = [
+priv const SETTINGS: [(str, str); 11] = [
     ("theme", "dark or light")
     ("font", "mono or serif")
+    ("diagrams", "paper, ink or tint")
     ("width", "auto, narrow, wide or full")
     ("zoom", "a number from 70 to 200")
     ("mode", "edit or read")
@@ -111,6 +121,7 @@ priv fn Config.set(mut c: Config, name: str, value: str) -> Option<()> {
     match name {
         "theme" => c.light = choice(word, ["dark", "light"])? == 1
         "font" => c.font = [Face.Mono, Face.Serif][choice(word, ["mono", "serif"])?]
+        "diagrams" => c.diagrams = [DiagramTheme.Paper, DiagramTheme.Ink, DiagramTheme.Tint][choice(word, ["paper", "ink", "tint"])?]
         "width" => c.width = [Measure.Auto, Measure.Narrow, Measure.Wide, Measure.Full][choice(word, ["auto", "narrow", "wide", "full"])?]
         "zoom" => c.zoom = number(value, MIN_ZOOM, MAX_ZOOM)?
         "mode" => c.reading = choice(word, ["edit", "read"])? == 1
@@ -129,6 +140,7 @@ pub fn Config.value(c: Config, name: str) -> str {
     match name {
         "theme" => if c.light { "light" } else { "dark" }
         "font" => c.font.name()
+        "diagrams" => c.diagrams.name()
         "width" => c.width.name()
         "zoom" => "${c.zoom}"
         "mode" => if c.reading { "read" } else { "edit" }

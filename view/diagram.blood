@@ -4,6 +4,10 @@ namespace barkdown.view
 
 /// The text in a diagram at the normal text size, a little smaller than code.
 priv const DIAGRAM_PT: f32 = 13.0
+/// How thick its lines are.
+priv const DIAGRAM_LINE: f32 = 1.0
+/// The corner of boxes, as that of code. Those that are round in Mermaid have 8.
+priv const BOX_CORNER: f32 = CODE_CORNER
 
 /// Measures labels without a window, as every letter of the mono font is as wide.
 @derive(Copy)
@@ -29,36 +33,196 @@ priv fn wide_letters(text: str) -> u64 {
 priv fn rgba(c: ui.Color) -> color.Rgba { color.Rgba { r: c.r, g: c.g, b: c.b, a: c.a } }
 
 /// The page's look in the package's words, for a column `width` wide.
-priv fn diagram_style(light: bool, width: f32) -> mermaid.Style {
+priv fn diagram_style(inks: DiagramInks, light: bool, width: f32) -> mermaid.Style {
     mermaid.Style {
         text: rgba(paper(light))
         muted: rgba(muted(light))
         surface: rgba(bg(light))
         surface_border: rgba(hairline(light))
-        node_fill: rgba(code_bg(light))
-        node_border: rgba(quote_bar(light))
-        line: rgba(muted(light))
-        cluster_fill: rgba(ui.Color { a: 0.5, ..code_bg(light) })
-        cluster_border: rgba(quote_bar(light))
+        node_fill: rgba(inks.fill)
+        node_border: rgba(inks.outline)
+        line: rgba(inks.arrow)
+        cluster_fill: rgba(ui.Color { a: 0.5, ..inks.fill })
+        cluster_border: rgba(inks.outline)
         label_bg: rgba(bg(light))
         font_pt: DIAGRAM_PT
         edge_font_pt: DIAGRAM_PT - 1.0
         title_font_pt: DIAGRAM_PT + 1.0
         max_width: width
         padding: 4.0
-        stroke_width: 1.2
+        stroke_width: DIAGRAM_LINE
         // Room for an arrow on both sides of its label.
         rank_spacing: 56.0
     }
 }
 
-priv fn diagram_scene(text: str, style: mermaid.Style) -> mermaid.Scene fails { mermaid.Error } {
+priv fn diagram_scene(text: str, style: mermaid.Style, inks: DiagramInks, light: bool) -> mermaid.Scene fails { mermaid.Error } {
     let scene = mermaid.layout_with(mermaid.parse(text)?, style, MonoMeasure {})?
     for n in scene.nodes { keep_readable(mut scene.labels, n.rect, n.style) }
     for s in scene.subgraphs { keep_readable(mut scene.labels, s.title_rect, s.style) }
     // Lifelines are to stay behind the messages, as the frames do.
-    if scene.kind is .Sequence { for s in mut scene.strokes { if s.layer == 0 { s.color = style.cluster_border } } }
+    if scene.kind is .Sequence { for s in mut scene.strokes { if s.layer == 0 { s.color = rgba(inks.lifeline) } } }
+    calm_lines(mut scene, style.line, rgba(inks.line))
+    if scene.kind is .Pie { calm_slices(mut scene, style.text, inks.slices, light) } else { soften_boxes(mut scene, style.node_fill) }
     scene
+}
+
+/// The lines between boxes step back behind the words. Arrowheads keep their
+/// ink, so the direction stays clear.
+priv fn calm_lines(mut scene: mermaid.Scene, line: color.Rgba, ink: color.Rgba) {
+    let i: u64 = 0
+    while i < scene.strokes.len() {
+        let s = scene.strokes[i]
+        let is_link = s.layer == 1 && s.color == line
+        // Sequence diagrams do not ask the style for a width.
+        if is_link && scene.kind is .Sequence { scene.strokes[i].width = DIAGRAM_LINE }
+        if is_link && i + 1 < scene.strokes.len() && is_head(s, scene.strokes[i + 1]) {
+            if scene.kind is .Sequence { scene.strokes[i + 1].width = DIAGRAM_LINE }
+            i += 2
+            continue
+        }
+        // A full turn is the head of `--o`.
+        if is_link && !(s.kind is .Arc && s.ctrl.y - s.ctrl.x > 6.0) { scene.strokes[i].color = ink }
+        i += 1
+    }
+}
+
+/// Whether two lines are a cross or an open arrowhead: they share their middle
+/// or their end. Most heads are fills, these are not.
+priv fn is_head(a: mermaid.Stroke, b: mermaid.Stroke) -> bool {
+    if !(a.kind is .Line && b.kind is .Line) || a.layer != b.layer || a.color != b.color { return false }
+    // Longer or unequal ones are parts of links that meet.
+    if gap(a.p0, a.p1) > 16.0 || (gap(a.p0, a.p1) - gap(b.p0, b.p1)).abs() > 0.1 { return false }
+    gap(a.p1, b.p1) < 0.05 || gap(halfway(a), halfway(b)) < 0.05
+}
+priv fn halfway(s: mermaid.Stroke) -> mermaid.Pt { mermaid.Pt.new((s.p0.x + s.p1.x) / 2.0, (s.p0.y + s.p1.y) / 2.0) }
+
+/// The theme's colours for a pie. The package gives each slice and then its
+/// square in the legend, which is the only `Rect`.
+priv fn calm_slices(mut scene: mermaid.Scene, text: color.Rgba, slices: [u32; 12], light: bool) {
+    let n: u64 = 0
+    for f in mut scene.fills {
+        match f {
+            .Tris { from, len, layer, .. } => f = mermaid.Fill.Tris { from, len, layer, color: rgba(shade(slices[n % 12])) }
+            .Rect { x, y, w, h, radius, corners, layer, .. } => {
+                f = mermaid.Fill.Rect { x, y, w, h, radius, corners, layer, color: rgba(shade(slices[n % 12])) }
+                n += 1
+            }
+        }
+    }
+    // What is not in the text's ink is a number on a slice.
+    for l in mut scene.labels { if l.color != text { l.color = rgba(strong(light)) } }
+}
+
+/// Whether the package draws the shape with corners.
+priv fn has_corners(shape: mermaid.NodeShape) -> bool { !(shape is .Rounded || shape is .Stadium || shape is .Circle || shape is .DoubleCircle) }
+
+/// Draws the boxes that have corners anew, with round ones: outline and fill.
+/// Sequence diagrams have no boxes in this sense; their activation bars stay square.
+priv fn soften_boxes(mut scene: mermaid.Scene, node_fill: color.Rgba) {
+    // The outlines carry the number of their box, after those of the frames.
+    let frames = scene.subgraphs.len()
+    let kept: Vec<mermaid.Stroke> = []
+    let sides: Vec<Vec<mermaid.Stroke>> = [[] for _ in scene.nodes]
+    for s in scene.strokes {
+        let g = s.group.to_u64()
+        if s.layer == 2 && g >= frames && g - frames < scene.nodes.len() && has_corners(scene.nodes[g - frames].shape) { sides[g - frames].push(s) } else { kept.push(s) }
+    }
+    scene.strokes = kept
+    // Arrowheads are on layer 1.
+    scene.fills = [f for f in scene.fills if !(f is .Tris { layer: 2, .. } || f is .Rect { layer: 2, corners: .Sharp, .. })]
+    for i in 0..sides.len() {
+        if sides[i].is_empty() { continue }
+        let (shape, r, pen) = (scene.nodes[i].shape, scene.nodes[i].rect, sides[i][0])
+        let outline = if shape is .Cylinder { can(r, pen) } else {
+            // The two lines inside a subroutine come after its four sides.
+            let n = if shape is .Subroutine { 4 } else { sides[i].len() }
+            for s in sides[i][n..] { scene.strokes.push(s) }
+            round_off([s.p0 for s in sides[i][0..n]], r.center(), pen)
+        }
+        let fill = scene.nodes[i].style.fill ?? node_fill
+        fill_inside(mut scene, outline, r.center(), fill)
+        for s in outline { scene.strokes.push(s) }
+        // The front of the rim, over the fill.
+        if shape is .Cylinder { for s in half_oval(r.center().x, r.y + rim(r), r.w / 2.0, rim(r), 0.0, pen) { scene.strokes.push(s) } }
+    }
+}
+
+priv fn line(a: mermaid.Pt, b: mermaid.Pt, pen: mermaid.Stroke) -> mermaid.Stroke { mermaid.Stroke { kind: .Line, p0: a, p1: b, ..pen } }
+priv fn curve(a: mermaid.Pt, ctrl: mermaid.Pt, b: mermaid.Pt, pen: mermaid.Stroke) -> mermaid.Stroke { mermaid.Stroke { kind: .QuadBezier, p0: a, ctrl, p1: b, ..pen } }
+
+/// The way around `corners`, with a curve instead of each. Short sides, as the
+/// bar of a fork has, get smaller ones. Arrows end at the tips level with the
+/// `middle`, so there the curve goes through the corner instead of inside it.
+priv fn round_off(corners: Vec<mermaid.Pt>, middle: mermaid.Pt, pen: mermaid.Stroke) -> Vec<mermaid.Stroke> {
+    let n = corners.len()
+    let path: Vec<mermaid.Stroke> = []
+    let cuts = [std.num.min(BOX_CORNER, std.num.min(gap(corners[i], corners[(i + 1) % n]), gap(corners[i], corners[(i + n - 1) % n])) / 2.0) for i in 0..n]
+    let tips = [{
+        let b = corners[i]
+        if (b.x - middle.x).abs() > 0.5 && (b.y - middle.y).abs() > 0.5 { b } else {
+            let top = on_curve(curve(toward(b, corners[(i + n - 1) % n], cuts[i]), b, toward(b, corners[(i + 1) % n], cuts[i]), pen), 0.5)
+            mermaid.Pt.new(2.0 * b.x - top.x, 2.0 * b.y - top.y)
+        }
+    } for i in 0..n]
+    for i in 0..n {
+        let (a, b, c) = (tips[i], tips[(i + 1) % n], tips[(i + 2) % n])
+        let cut = cuts[(i + 1) % n]
+        let end = toward(b, a, cut)
+        let start = toward(a, b, cuts[i])
+        // Two curves can take up the whole side.
+        if gap(start, end) > 0.05 { path.push(line(start, end, pen)) }
+        path.push(curve(end, b, toward(b, c, cut), pen))
+    }
+    path
+}
+priv fn gap(a: mermaid.Pt, b: mermaid.Pt) -> f32 { std.f32.hypot(b.x - a.x, b.y - a.y) }
+priv fn toward(a: mermaid.Pt, b: mermaid.Pt, by: f32) -> mermaid.Pt {
+    let part = by / std.num.max(gap(a, b), 0.01)
+    mermaid.Pt.new(a.x + (b.x - a.x) * part, a.y + (b.y - a.y) * part)
+}
+
+/// How high the half of a cylinder's rim is.
+priv fn rim(r: mermaid.Rect) -> f32 { std.num.min(8.0, r.h * 0.2) }
+
+/// The outside of a cylinder: its bottom, a side, the back of the rim, a side.
+priv fn can(r: mermaid.Rect, pen: mermaid.Stroke) -> Vec<mermaid.Stroke> {
+    let (top, bottom) = (r.y + rim(r), r.bottom() - rim(r))
+    let path = half_oval(r.center().x, bottom, r.w / 2.0, rim(r), 0.0, pen)
+    path.push(line(mermaid.Pt.new(r.x, bottom), mermaid.Pt.new(r.x, top), pen))
+    for s in half_oval(r.center().x, top, r.w / 2.0, rim(r), std.f32.PI, pen) { path.push(s) }
+    path.push(line(mermaid.Pt.new(r.right(), top), mermaid.Pt.new(r.right(), bottom), pen))
+    path
+}
+/// Half an oval in four curves, clockwise: from 0 the lower one, from PI the upper.
+priv fn half_oval(x: f32, y: f32, rx: f32, ry: f32, from: f32, pen: mermaid.Stroke) -> Vec<mermaid.Stroke> {
+    let step = std.f32.PI / 4.0
+    // Where the tangents at both ends of a curve meet.
+    let out = 1.0 / std.f32.cos(step / 2.0)
+    [{
+        let a = from + i.to_f32() * step
+        curve(on_oval(x, y, rx, ry, a), on_oval(x, y, rx * out, ry * out, a + step / 2.0), on_oval(x, y, rx, ry, a + step), pen)
+    } for i in 0..4]
+}
+priv fn on_oval(x: f32, y: f32, rx: f32, ry: f32, angle: f32) -> mermaid.Pt { mermaid.Pt.new(x + rx * std.f32.cos(angle), y + ry * std.f32.sin(angle)) }
+
+/// A fan from the middle, which sees all of the outline, also in a flag.
+priv fn fill_inside(mut scene: mermaid.Scene, outline: Vec<mermaid.Stroke>, middle: mermaid.Pt, fill: color.Rgba) {
+    let edge: Vec<mermaid.Pt> = []
+    for s in outline {
+        edge.push(s.p0)
+        if s.kind is .QuadBezier { for t in [0.25f32, 0.5, 0.75] { edge.push(on_curve(s, t)) } }
+    }
+    let from = scene.tris.len()
+    for i in 0..edge.len() {
+        // The sides that two triangles share are not smoothed, or they would show.
+        scene.tris.push(mermaid.SceneTri { a: middle, b: edge[i], c: edge[(i + 1) % edge.len()], sharp_bits: ui.engine.TRI_SHARP_AB | ui.engine.TRI_SHARP_CA })
+    }
+    scene.fills.push(mermaid.Fill.Tris { from: from.to_u32(), len: edge.len().to_u32(), color: fill, layer: 2 })
+}
+priv fn on_curve(s: mermaid.Stroke, t: f32) -> mermaid.Pt {
+    let (a, b, c) = ((1.0 - t) * (1.0 - t), 2.0 * t * (1.0 - t), t * t)
+    mermaid.Pt.new(a * s.p0.x + b * s.ctrl.x + c * s.p1.x, a * s.p0.y + b * s.ctrl.y + c * s.p1.y)
 }
 
 /// Boxes may bring a colour of their own, chosen for a light page or a dark one.
@@ -92,7 +256,8 @@ priv fn reason(e: mermaid.Error) -> str {
 /// for a hundred boxes and more.
 fn Pen.render_diagram(mut p: Pen, text: str, lines: Vec<u64>, language: str, at: Spot, mut v: ui.View<Msg>) -> f32 {
     let look = p.app.look()
-    let scene = diagram_scene(text, diagram_style(look.light, at.width / look.scale)) catch { e => return p.render_code(text, lines, language, reason(e), at, mut v) }
+    let inks = diagram_inks(look.diagrams, look.light)
+    let scene = diagram_scene(text, diagram_style(inks, look.light, at.width / look.scale), inks, look.light) catch { e => return p.render_code(text, lines, language, reason(e), at, mut v) }
     // Only begun, so far.
     if scene.labels.is_empty() && scene.strokes.is_empty() { return p.render_code(text, lines, language, "", at, mut v) }
     let zoom = std.num.min(look.scale, at.width / scene.width)

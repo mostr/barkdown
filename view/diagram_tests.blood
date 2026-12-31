@@ -198,3 +198,170 @@ test "while reading a diagram is not edited; it is copied and found as its sourc
     let (mark, label) = (rect(d, barkdown.view.mark_id(1, 0)), live_rect(d, "Finish"))
     assert mark.w > 0.0 && mark.x <= label.x && mark.x + mark.w >= label.x + label.w && mark.y <= label.y
 }
+
+fn open_lit(text: str, light: bool) -> Desk {
+    let app = showing(text)
+    app.config.light = light
+    open_in(move app, 800.0, 600.0)
+}
+fn ink_lanes(ink: simd<f16, 4>) -> ui.Color {
+    let c = std.simd.f16x4.to_array(ink)
+    ui.Color { r: c[0].to_f32(), g: c[1].to_f32(), b: c[2].to_f32(), a: c[3].to_f32() }
+}
+/// How far a colour is from grey.
+fn strength(c: ui.Color) -> f32 { std.num.max(c.r, std.num.max(c.g, c.b)) - std.num.min(c.r, std.num.min(c.g, c.b)) }
+fn is_near(a: ui.Color, b: ui.Color) -> bool { (a.r - b.r).abs() + (a.g - b.g).abs() + (a.b - b.b).abs() < 0.01 }
+
+test "a pie has calm colours, each the same in the legend, and its numbers can be read" {
+    for light in [false, true] {
+        let d = open_lit("```mermaid\npie\n  \"One\" : 30\n  \"Two\" : 25\n  \"Three\" : 20\n  \"Four\" : 15\n  \"Five\" : 10\n```", light)
+        let decl = d.w.slab.v.decl
+        let swatches = [p.mark.fill for p in decl.paints]
+        assert swatches.len() == 5 && !decl.tris.is_empty()
+        for t in decl.tris { assert swatches.any({ s => is_near(s, ink_lanes(t.tri.ink_a)) }) }
+        for i in 0..5 {
+            assert strength(swatches[i]) > 0.05 && strength(swatches[i]) < 0.55
+            for j in 0..i { assert !is_near(swatches[i], swatches[j]) }
+        }
+        assert if light { brightness(d, "30%") < 0.1 } else { brightness(d, "30%") > 0.7 }
+    }
+}
+test "the lines of a diagram are fainter than their arrowheads" {
+    for text in [FLOW, SEQUENCE] {
+        for light in [false, true] {
+            let d = open_lit(text, light)
+            let decl = d.w.slab.v.decl
+            assert !decl.tris.is_empty() && !decl.strokes.is_empty()
+            // Arrowheads are painted before the boxes.
+            let head = ink_lanes(decl.tris[0].tri.ink_a).g
+            for s in decl.strokes { assert if light { ink_lanes(s.ink).g > head } else { ink_lanes(s.ink).g < head } }
+        }
+    }
+}
+/// Where a stroke begins and ends, and which way it goes there.
+fn stroke_ends(s: ui.engine.StrokeInst) -> [(f32, f32, f32, f32); 2] {
+    let (a, b) = (std.simd.f32x4.to_array(s.ctrl), std.simd.f32x4.to_array(s.end_w))
+    let is_line = std.simd.u32x4.to_array(s.meta)[3] == ui.engine.STROKE_LINE
+    let (x, y) = if is_line { (b[0], b[1]) } else { (a[2], a[3]) }
+    let (back_x, back_y) = if is_line { (a[0], a[1]) } else { (a[2], a[3]) }
+    [(a[0], a[1], x - a[0], y - a[1]), (b[0], b[1], b[0] - back_x, b[1] - back_y)]
+}
+test "no box has a sharp corner, whatever its shape" {
+    // The bar of a fork is not even two corners high.
+    let sources: Vec<str> = ["stateDiagram-v2\n  state split <<fork>>"]
+    for box in ["[Text]", "[[Text]]", "{Text}", "{{Text}}", "[(Text)]", ">Text]", "[/Text/]", "[\\Text\\]", "[/Text\\]", "[\\Text/]"] { sources.push("flowchart LR\n  A${box}") }
+    for source in sources {
+        let d = open("```mermaid\n${source}\n```")
+        let ends: Vec<(f32, f32, f32, f32)> = []
+        for s in d.w.slab.v.decl.strokes { for e in stroke_ends(s) { ends.push(e) } }
+        let joints: u64 = 0
+        for i in 0..ends.len() {
+            for j in 0..i {
+                let ((x, y, dx, dy), (x2, y2, dx2, dy2)) = (ends[i], ends[j])
+                if (x - x2).abs() + (y - y2).abs() > 0.1 { continue }
+                joints += 1
+                // One goes on where the other was going.
+                assert (dx * dx2 + dy * dy2) / (std.f32.hypot(dx, dy) * std.f32.hypot(dx2, dy2)) > 0.99
+            }
+        }
+        assert joints >= 6
+    }
+}
+test "the fill of a conditional does not stick out of its round corners" {
+    let d = open("```mermaid\nflowchart LR\n  A{Text}\n```")
+    let decl = d.w.slab.v.decl
+    let (tip, fill): (f32, f32) = (1000.0, 1000.0)
+    // Its curves bend towards the tips they replace.
+    for s in decl.strokes { if std.simd.u32x4.to_array(s.meta)[3] != ui.engine.STROKE_LINE { tip = std.num.min(tip, std.simd.f32x4.to_array(s.ctrl)[2]) } }
+    assert !decl.tris.is_empty()
+    for t in decl.tris { for p in [t.tri.a, t.tri.b, t.tri.c] { fill = std.num.min(fill, std.simd.f32x2.to_array(p)[0]) } }
+    assert fill > tip + 1.0 && fill < tip + 6.0
+}
+/// A page with the settings in `config`.
+fn set_to(config: str, text: str) -> Desk {
+    let app = showing(text)
+    app.configure(barkdown.config.parse(config), "")
+    open_in(move app, 800.0, 600.0)
+}
+/// What the boxes and slices are filled with, in order, each colour once in a row.
+fn fills(d: Desk) -> Vec<ui.Color> {
+    let out: Vec<ui.Color> = []
+    for t in d.w.slab.v.decl.tris {
+        let c = ink_lanes(t.tri.ink_a)
+        if out.is_empty() || !is_near(out[out.len() - 1], c) { out.push(c) }
+    }
+    out
+}
+test "ink draws in greys only, also the slices of a pie" {
+    for light in ["light", "dark"] {
+        let look = "theme = ${light}\ndiagrams = ink"
+        for c in fills(set_to(look, FLOW)) { assert strength(c) < 0.02 }
+        let ten = std.text.join(["  \"S${i}\" : 10\n" for i in 0..10], "")
+        let d = set_to(look, "```mermaid\npie\n${ten}```")
+        let slices = fills(d)
+        // Neighbours differ, or there would be fewer.
+        assert slices.len() == 10
+        for c in slices { assert strength(c) < 0.02 }
+        assert if light == "light" { brightness(d, "10%") < 0.1 } else { brightness(d, "10%") > 0.7 }
+    }
+}
+fn box_line(theme: str) -> f32 { ink_lanes(set_to("diagrams = ${theme}", "```mermaid\nflowchart LR\n  A[Text]\n```").w.slab.v.decl.strokes[0].ink).g }
+test "ink has stronger outlines than paper" { assert box_line("ink") > 1.5 * box_line("paper") }
+test "tint washes boxes and groups in blue" {
+    for light in ["light", "dark"] {
+        for (theme, is_blue) in [("tint", true), ("paper", false)] {
+            let d = set_to("theme = ${light}\ndiagrams = ${theme}", "```mermaid\nflowchart LR\n  subgraph S [Group]\n    A[Text]\n  end\n```")
+            let box = fills(d)[0]
+            let group = d.w.slab.v.decl.paints[0].mark.fill
+            for c in [box, group] { assert (c.b - c.r > 0.01) == is_blue }
+        }
+    }
+}
+test "colours written in a diagram win over every theme" {
+    let own = [fills(set_to("diagrams = ${theme}", "```mermaid\nflowchart LR\n  A[Text]\n  style A fill:#ffdddd\n```"))[0] for theme in ["paper", "ink", "tint"]]
+    assert is_near(own[0], own[1]) && is_near(own[0], own[2]) && own[0].r > 0.9
+}
+test "an arrow reaches the round tip of a conditional, a hexagon and a flag" {
+    for box in ["{Text}", "{{Text}}", ">Text]"] {
+        let d = open("```mermaid\nflowchart LR\n  A((Go)) --> B${box}\n```")
+        let decl = d.w.slab.v.decl
+        // The arrowhead is painted first, and its first point is the tip.
+        let tip = std.simd.f32x2.to_array(decl.tris[0].tri.a)
+        let nearest: f32 = 1000.0
+        for s in decl.strokes {
+            if std.simd.u32x4.to_array(s.meta)[3] == ui.engine.STROKE_LINE { continue }
+            let (a, b) = (std.simd.f32x4.to_array(s.ctrl), std.simd.f32x4.to_array(s.end_w))
+            let (x, y) = (a[0] / 4.0 + a[2] / 2.0 + b[0] / 4.0, a[1] / 4.0 + a[3] / 2.0 + b[1] / 4.0)
+            nearest = std.num.min(nearest, std.f32.hypot(x - tip[0], y - tip[1]))
+        }
+        assert nearest < 0.6
+    }
+}
+/// The different inks of lines on a dark page, from faint to strong.
+fn line_inks(d: Desk) -> Vec<f32> {
+    let out: Vec<f32> = []
+    for s in d.w.slab.v.decl.strokes {
+        let g = ink_lanes(s.ink).g
+        if !out.any({ o => (o - g).abs() < 0.005 }) { out.push(g) }
+    }
+    out.sort()
+    out
+}
+test "arrowheads made of lines keep the strong ink too" {
+    for (source, inks) in [("flowchart LR\n  A((a)) --- B((b))", 2u64), ("flowchart LR\n  A((a)) --o B((b))", 3), ("flowchart LR\n  A((a)) --x B((b))", 3), ("flowchart LR\n  A[a] -->|one| A\n  A -->|two| A", 2), ("sequenceDiagram\n  A->B: x", 2), ("sequenceDiagram\n  A-)B: x", 3), ("sequenceDiagram\n  A-xB: x", 3)] {
+        assert line_inks(open("```mermaid\n${source}\n```")).len() == inks
+    }
+}
+test "lifelines stay behind the messages in every theme" {
+    for theme in ["paper", "ink", "tint"] {
+        let decl = set_to("diagrams = ${theme}", "```mermaid\nsequenceDiagram\n  A->B: x\n```").w.slab.v.decl
+        let (across, down): (f32, f32) = (0.0, 0.0)
+        for s in decl.strokes {
+            let (a, b) = (std.simd.f32x4.to_array(s.ctrl), std.simd.f32x4.to_array(s.end_w))
+            // Longer than any side of the boxes with the names.
+            if (b[0] - a[0]).abs() < 1.0 && (b[1] - a[1]).abs() > 45.0 { down = ink_lanes(s.ink).g }
+            if (b[1] - a[1]).abs() < 1.0 && (b[0] - a[0]).abs() > 60.0 { across = ink_lanes(s.ink).g }
+        }
+        assert down > 0.0 && across > 1.2 * down
+    }
+}

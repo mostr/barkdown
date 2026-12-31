@@ -42,6 +42,7 @@ test "each setting takes its own words, and says so about others" {
     assert c.problems.is_empty() && c.font == .Serif && c.light && c.reading && c.width == .Wide && c.zoom == 85
     assert !barkdown.config.parse("mode = edit").reading
     assert problems("font = Papyrus") == "Config line 1: font is mono or serif, not \"Papyrus\""
+    assert problems("diagrams = Ink") == "" && problems("diagrams = forest") == "Config line 1: diagrams is paper, ink or tint, not \"forest\""
     assert problems("zoom = 900") == "Config line 1: zoom is a number from 70 to 200, not \"900\""
 }
 test "every kind of key can be a shortcut" {
