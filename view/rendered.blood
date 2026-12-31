@@ -29,6 +29,8 @@ struct Spot {
     /// Dimmed, inside quotes.
     quiet: bool = false
     align: md.Align = .None
+    /// For the label of a callout, which has its colour.
+    callout: Option<barkdown.blocks.Callout> = .None
 }
 
 /// Draws `node` and returns its height.
@@ -56,7 +58,24 @@ fn Pen.render(mut p: Pen, node: barkdown.blocks.Node, at: Spot, mut v: ui.View<M
                 v.col("in", ui.Box { w: .Fill, pad: top_left(barkdown.layout.QUOTE_INDENT, 0.0) }) { mut v => h = p.render_all(children, .None, inner, mut v) }
                 // One with nothing in it is a line tall.
                 h = std.num.max(h, barkdown.layout.LINE_H * scale)
-                draw_bar(h, look.light, mut v)
+                draw_bar(h, quote_bar(look.light), mut v)
+            }
+            h
+        }
+        .Callout { kind, label, apart, children } => {
+            let indent = barkdown.layout.QUOTE_INDENT
+            let pad = barkdown.layout.CALLOUT_PAD_Y * scale
+            let inner = Spot { x: at.x + indent, y: at.y + pad, width: at.width - 2.0 * indent, ..at }
+            let box = v.style(ui.Style { bg: .Some(callout_tint(kind, look.light)), radius: QUOTE_BAR / 2.0 })
+            let h: f32 = 0.0
+            v.stack("callout", ui.Box { w: .Fixed(at.width), h: .Hug, style: box }) { mut v =>
+                v.col("in", ui.Box { w: .Fill, pad: ui.Insets.xy(indent, pad) }) { mut v =>
+                    let space = barkdown.layout.under_label(children, apart, scale)
+                    v.col("label", ui.Box { w: .Fill, pad: bottom_pad(space) }) { mut v => h = space + p.render_runs(label, barkdown.layout.text_size(0, scale), Spot { callout: .Some(kind), ..inner }, mut v) }
+                    v.col("body", ui.Box { w: .Fill }) { mut v => h += p.render_all(children, .None, Spot { y: inner.y + h, ..inner }, mut v) }
+                }
+                h += 2.0 * pad
+                draw_bar(h, callout_ink(kind, look.light), mut v)
             }
             h
         }
@@ -87,8 +106,8 @@ priv fn Pen.render_all(mut p: Pen, nodes: Vec<barkdown.blocks.Node>, gap: Option
     y - at.y
 }
 
-priv fn draw_bar(h: f32, light: bool, mut v: ui.View<Msg>) {
-    v.rect("bar", ui.Box { w: .Fixed(QUOTE_BAR), h: .Fixed(h), style: v.style(ui.Style { bg: .Some(quote_bar(light)), radius: QUOTE_BAR / 2.0 }) })
+priv fn draw_bar(h: f32, color: ui.Color, mut v: ui.View<Msg>) {
+    v.rect("bar", ui.Box { w: .Fixed(QUOTE_BAR), h: .Fixed(h), style: v.style(ui.Style { bg: .Some(color), radius: QUOTE_BAR / 2.0 }) })
 }
 
 /// A list bullet around `x` in a line with its middle at `y`. Drawn, because the
@@ -166,7 +185,7 @@ fn Pen.render_runs(mut p: Pen, runs: Vec<barkdown.blocks.Run>, size: f32, at: Sp
         // A line with a picture is as tall as the picture.
         let h = lines[i].fold(text_h) { h, piece => std.num.max(h, piece.h) }
         v.row_ix(i, ui.Box { h: .Fixed(h), align: if h > text_h { .End } else { .Start } }) { mut v =>
-            render_line(lines[i], ui.Rect.new(inset, h - text_h, at.width, text_h), size, at.quiet, look, mut v)
+            render_line(lines[i], ui.Rect.new(inset, h - text_h, at.width, text_h), size, at, look, mut v)
         }
         p.rows.push(barkdown.layout.RenderedRow { x: at.x, y, w: at.width, h, inset, pieces: lines[i].clone(), serif: look.serif, follows: if i == 0 || barkdown.layout.is_broken(lines[i - 1]) { .Line } else { .Space } })
         y += h
@@ -175,14 +194,14 @@ fn Pen.render_runs(mut p: Pen, runs: Vec<barkdown.blocks.Run>, size: f32, at: Sp
 }
 
 /// The pieces of one line; `box` is where its text sits in the row.
-priv fn render_line(line: Vec<barkdown.layout.Piece>, box: ui.Rect, size: f32, quiet: bool, look: barkdown.state.Look, mut v: ui.View<Msg>) {
-    paint_marks(line, box, size, quiet, look, mut v)
+priv fn render_line(line: Vec<barkdown.layout.Piece>, box: ui.Rect, size: f32, at: Spot, look: barkdown.state.Look, mut v: ui.View<Msg>) {
+    paint_marks(line, box, size, at.quiet, look, mut v)
     // Centred in what is left, so it goes down by half of this.
     let sunk = top_left(0.0, 2.0 * sink(look, size))
     if box.x > 0.0 { v.spacer("sh", .Fixed(box.x), .Fixed(box.h)) }
     for i in 0..line.len() {
         if line[i].hard { continue }
-        let style = v.style(ui.Style { color: .Some(ink_for(line[i].style, quiet, look)), font: font_for(line[i].style, look, size) })
+        let style = v.style(ui.Style { color: .Some(if at.callout is .Some(kind) { callout_ink(kind, look.light) } else { ink_for(line[i].style, at.quiet, look) }), font: font_for(line[i].style, look, size) })
         // Exactly the measured width: what a click is mapped with.
         v.row_ix(i, ui.Box { w: .Fixed(line[i].w), h: .Fixed(std.num.max(box.h, line[i].h)), align: .Center, pad: if line[i].style.code { sunk } else { ui.Insets {} } }) { mut v => render_piece(line[i], box.h, style, mut v) }
     }

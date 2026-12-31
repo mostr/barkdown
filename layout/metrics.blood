@@ -10,6 +10,8 @@ pub const CODE_LINE_H: f32 = 22.0
 
 /// How far a quote's text sits from the left of its bar.
 pub const QUOTE_INDENT: f32 = 20.0
+/// Above and below the text of a callout, in its box.
+pub const CALLOUT_PAD_Y: f32 = 10.0
 
 /// An empty line. Between paragraphs, and between any two blocks that ask for nothing else.
 pub const SPACE: f32 = LINE_H
@@ -64,9 +66,17 @@ pub fn space_between(above: barkdown.blocks.Node, below: barkdown.blocks.Node, s
     pt * scale
 }
 
+/// The space between the label of a callout and the first of its blocks: what the
+/// editor has there, so that entering it moves nothing. Code gets a little, too.
+pub fn under_label(children: Vec<barkdown.blocks.Node>, apart: bool, scale: f32) -> f32 {
+    if children.is_empty() { return 0.0 }
+    let first = children[0]
+    (if apart { SPACE } else if first is .List { .. } { ITEM_SPACE } else if is_set_apart(first) { 6.0 } else { 0.0 }) * scale
+}
+
 priv fn under_heading(level: u64) -> f32 {
     match level { 1 => 28.0, 2 => 22.0, 3 => 16.0, _ => 14.0 }
 }
 
 /// Blocks with lines or a box of their own.
-priv fn is_set_apart(node: barkdown.blocks.Node) -> bool { node.is_code() || node is .Table { .. } }
+priv fn is_set_apart(node: barkdown.blocks.Node) -> bool { node.is_code() || node is .Table { .. } | .Callout { .. } }

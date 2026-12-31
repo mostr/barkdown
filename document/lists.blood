@@ -16,27 +16,50 @@ priv fn break_line(mut e: Editor) -> bool {
     if !quote.is_empty() {
         let inner = barkdown.source.quote_end(e.text, start, end)
         if e.text[inner..end].trim().is_empty() { return end_quote(mut e, start, end, quote.trim()) }
+        // The text of a callout comes right below its title.
+        if is_title(e, start, end) { return e.insert("\n${quote}") }
         // A new quoted paragraph: a bare `>` line, then the marker again.
         if barkdown.source.list_mark(e.text, inner, end) is .None { return e.insert("\n${quote.trim()}\n${quote}") }
-        return e.insert("\n")
     }
-    let .Some(mark) = barkdown.source.list_mark(e.text, start, end) else { return e.insert("\n") }
+    let own = own_start(e, start, end)
+    let .Some(mark) = barkdown.source.list_mark(e.text, own, end) else { return e.insert("\n") }
     if e.text[mark.body..end].trim().is_empty() {
         // An empty nested item steps out one level, any other ends the list.
-        return if mark.at > start { shift_lines(mut e, false) } else { leave_blank(mut e, start, end) }
+        if mark.at > own { return shift_lines(mut e, false) }
+        if quote.is_empty() { return leave_blank(mut e, start, end) }
+        // The quote goes on, a blank line below the list.
+        let is_apart = start == 0 || barkdown.source.is_only(e.text[barkdown.source.line_start(e.text, start - 1)..start], "> \n")
+        e.replace(start, end, if is_apart { quote.clone() } else { "${quote.trim()}\n${quote}" })
+        return true
     }
     if !e.has_selection() && caret <= mark.body {
         // Before an item's text: an empty item opens above it.
-        let own = mark.body - start
+        let marker = mark.body - start
         e.replace(start, start, "${e.text[start..mark.body]}\n")
         renumber_after(mut e, start)
-        e.set_caret(caret + own + 1, false)
+        e.set_caret(caret + marker + 1, false)
         return true
     }
     let _ = e.insert("\n${next_marker(e.text, start, mark)}")
     renumber_after(mut e, e.sel.caret)
     true
 }
+
+/// Whether the caret is in the title of a callout, on the line `start..end`, or
+/// behind the word that stands for it.
+priv fn is_title(e: Editor, start: u64, end: u64) -> bool {
+    if start > 0 {
+        let above = barkdown.source.line_start(e.text, start - 1)
+        if barkdown.source.quote_depth(e.text, above, start - 1) > 0 { return false }
+    }
+    let body = barkdown.source.quote_body(e.text, start, end)
+    if barkdown.source.quote_depth(e.text, start, end) != 1 { return false }
+    if barkdown.blocks.callout_word(e.text[body..end]) is .Some(len) { e.span().0 >= body + len } else { false }
+}
+
+/// Where the line `start..end` starts for lists: behind the `>`s of a quote. In code
+/// they are letters.
+priv fn own_start(e: Editor, start: u64, end: u64) -> u64 { if e.is_code() { start } else { barkdown.source.quote_body(e.text, start, end) } }
 
 /// The marker of the item after `mark`, on a line starting at `start`.
 priv fn next_marker(text: str, start: u64, mark: barkdown.source.ListMark) -> str {
@@ -72,23 +95,27 @@ priv fn leave_blank(mut e: Editor, from: u64, end: u64) -> bool {
 priv fn renumber_after(mut e: Editor, at: u64) {
     let start = barkdown.source.line_start(e.text, at)
     let end = barkdown.source.line_end(e.text, at)
-    let .Some(mark) = barkdown.source.list_mark(e.text, start, end) else { return }
+    let own = own_start(e, start, end)
+    let quotes = barkdown.source.quote_depth(e.text, start, end)
+    let .Some(mark) = barkdown.source.list_mark(e.text, own, end) else { return }
     let .Some((expect, _)) = mark.number else { return }
-    let indent = mark.at - start
+    let indent = mark.at - own
     let out = e.text[0..end].clone()
     while end < e.text.len() {
         let a = end + 1
         let b = barkdown.source.line_end(e.text, a)
-        let depth = barkdown.source.skip_spaces(e.text, a, b) - a
+        if barkdown.source.quote_depth(e.text, a, b) != quotes { break }
+        let from = own_start(e, a, b)
+        let depth = barkdown.source.skip_spaces(e.text, from, b) - from
         let bumped = false
-        if barkdown.source.list_mark(e.text, a, b) is .Some(m) && m.number is .Some((n, digits)) {
+        if barkdown.source.list_mark(e.text, from, b) is .Some(m) && m.number is .Some((n, digits)) {
             if depth < indent || depth == indent && n != expect { break }
             if depth == indent {
                 out.push("\n${e.text[a..m.at]}${n + 1}${e.text[m.at + digits..b]}")
                 expect += 1
                 bumped = true
             }
-        } else if a + depth < b && depth <= indent {
+        } else if from + depth < b && depth <= indent {
             // Deeper lines and blank lines belong to the list; others end it.
             break
         }
@@ -105,9 +132,10 @@ priv fn tab(mut e: Editor) -> bool {
     if e.selected().contains("\n") { return shift_lines(mut e, true) }
     let start = barkdown.source.line_start(e.text, e.sel.caret)
     let end = barkdown.source.line_end(e.text, e.sel.caret)
-    if e.sel.caret != start && barkdown.source.list_mark(e.text, start, end) is .None { return e.insert(INDENT) }
-    let sel = e.sel
-    e.replace(start, start, INDENT)
+    let own = own_start(e, start, end)
+    if e.sel.caret > own && barkdown.source.list_mark(e.text, own, end) is .None { return e.insert(INDENT) }
+    let sel = ui.doc.Selection { anchor: std.num.max(e.sel.anchor, own), caret: std.num.max(e.sel.caret, own) }
+    e.replace(own, own, INDENT)
     e.select(sel.anchor + INDENT.len(), sel.caret + INDENT.len())
     true
 }
@@ -124,19 +152,22 @@ priv fn shift_lines(mut e: Editor, right: bool) -> bool {
     let caret = e.sel.caret
     while at <= last {
         let end = barkdown.source.line_end(e.text, at)
+        // The `>`s of a quote stay in front.
+        let own = own_start(e, at, end)
+        out.push(e.text[at..own])
         // Where this line starts now: earlier lines already moved it.
         let start = out.len()
         let cut: u64 = 0
         if !right {
-            cut = std.num.min(barkdown.source.skip_spaces(e.text, at, end) - at, INDENT.len())
+            cut = std.num.min(barkdown.source.skip_spaces(e.text, own, end) - own, INDENT.len())
             anchor = shift_left(anchor, start, cut)
             caret = shift_left(caret, start, cut)
-        } else if end > at {
+        } else if end > own {
             out.push(INDENT)
             if anchor > start { anchor += INDENT.len() }
             if caret > start { caret += INDENT.len() }
         }
-        out.push(e.text[at + cut..end])
+        out.push(e.text[own + cut..end])
         at = end + 1
         if at > e.text.len() { break }
         out.push("\n")

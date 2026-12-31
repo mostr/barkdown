@@ -136,7 +136,10 @@ priv fn on_edit(mut f: barkdown.state.OpenFile, move msg: barkdown.view.EditMsg,
         }
         .NextBlock => step_block(mut f, true, mut cmds)
         .PrevBlock => step_block(mut f, false, mut cmds)
-        .Caret { at, extend } => f.doc.set_caret(at, extend)
+        .Caret { at, extend } => {
+            f.doc.set_caret(at, extend)
+            f.doc.leave_marks(.None)
+        }
         .ExtendSpan { down } => f.doc.extend_block(down)
         .SelectTo { at, goal_x } => {
             f.doc.select_to(at)

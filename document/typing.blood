@@ -43,7 +43,13 @@ pub fn Document.key(mut d: Document, key: ui.KeyIn, mods: ui.Mods) -> Outcome {
         _ => ()
     }
     let deletes = mods == (ui.Mods {}) && (key is .Backspace || key is .Delete)
-    as_step(mut d, if deletes { .Delete } else { .None }) { mut d => apply_key(mut d, key, mods) }
+    let was = d.selection()
+    let outcome = as_step(mut d, if deletes { .Delete } else { .None }) { mut d => apply_key(mut d, key, mods) }
+    match ui.edit_key(key, mods) {
+        .Move { right, extend: false, .. } => d.leave_marks(if right { .None } else { was })
+        _ => if !mods.shift && (key is .Up | .Down | .Home | .End) { d.leave_marks(.None) }
+    }
+    outcome
 }
 
 priv fn apply_key(mut d: Document, key: ui.KeyIn, mods: ui.Mods) -> Outcome {
@@ -62,6 +68,15 @@ priv fn apply_key(mut d: Document, key: ui.KeyIn, mods: ui.Mods) -> Outcome {
         }
         .Move { unit, right, extend } if !extend && !(unit is .Line) => {
             if leave_sideways(mut d, right) { return .Changed }
+        }
+        .Delete { unit, right } if hides_marks(d) => {
+            let .Some(e) = std.mem.replace(mut d.editor, .None) else { return .None }
+            let done = if right { delete_quoted_break(mut e) } else { backspace_quoted(mut e, unit is .Line) }
+            d.editor = .Some(move e)
+            if done {
+                sync(mut d)
+                return .Changed
+            }
         }
         _ => ()
     }
@@ -198,5 +213,5 @@ priv fn ends_block(d: Document, e: Editor) -> bool {
     // A line starting with a pipe is a table row in progress.
     let line = e.text[barkdown.source.line_start(e.text, e.sel.caret)..barkdown.source.line_end(e.text, e.sel.caret)]
     if line.trim().starts_with("|") { return false }
-    !d.blocks[e.block].node.is_code() && !(d.blocks[e.block].node is .Table { .. } | .List { .. } | .Quote { .. })
+    !d.blocks[e.block].node.is_code() && !(d.blocks[e.block].node is .Table { .. } | .List { .. } | .Quote { .. } | .Callout { .. })
 }

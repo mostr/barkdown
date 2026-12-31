@@ -178,3 +178,33 @@ test "a heading is found by its link" {
     assert d.enter_heading("dup-1") && d.focus() == .Some(4)
     assert !d.enter_heading("none") && d.focus() == .Some(4)
 }
+test "keys that move into a quote land on its text, not before the > that is not seen" {
+    assert after("on‸e\n\n> two", .Down) == "one\n\n> ‸two"
+    assert after("one‸\n\n> two", .Right) == "one\n\n> ‸two"
+    assert after_with("o‸ne\n\n> two", .Down, CMD) == "one\n\n> two‸"
+    assert after_with("> one\n\ntw‸o", .Up, CMD) == "> ‸one\n\ntwo"
+    assert after("> on‸e", .Home) == "> ‸one" && after("> on‸e", .Up) == "> ‸one"
+    assert after_with("> on‸e", .Left, CMD) == "> ‸one" && after_with("> on‸e", .Left, OPT) == "> ‸one"
+    // From line to line, over an empty one too.
+    assert after_times("> a‸\n>\n> b", .Down, PLAIN, 2) == "> a\n>\n> ‸b"
+    assert after("> a‸\n> b", .Right) == "> a\n> ‸b"
+    assert after("on‸e\n\n> > two", .Down) == "one\n\n> > ‸two" && after("on‸e\n\n>two", .Down) == "one\n\n>‸two"
+    assert after("on‸e\n\n> [!TIP]\n> x", .Down) == "one\n\n> ‸[!TIP]\n> x"
+    let d = doc("on‸e\n\n> two")
+    d.step_block(true)
+    assert drawn(d) == "one\n\n> ‸two"
+}
+test "Left goes before the > in one step, and on from there" {
+    assert after("a\n\n> ‸b", .Left) == "a\n\n‸> b" && after("a\n\n> > ‸b", .Left) == "a\n\n‸> > b"
+    assert after_times("a\n\n> ‸b", .Left, PLAIN, 2) == "a‸\n\n> b" && after_times("> a\n> ‸b", .Left, PLAIN, 2) == "> a‸\n> b"
+    assert after("‸> b", .Right) == "> ‸b"
+    // There a line can be put above the quote.
+    let d = doc("‸> b")
+    let _ = d.type_text("new")
+    press(mut d, .Enter)
+    assert drawn(d) == "new\n\n‸> b"
+}
+test "a > that is seen is a letter like any other" {
+    assert after("```\nx‸\n> y\n```", .Right) == "```\nx\n‸> y\n```"
+    assert after("<div>‸\n> y\n</div>", .Right) == "<div>\n‸> y\n</div>"
+}

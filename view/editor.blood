@@ -49,8 +49,23 @@ priv fn lay_out(e: barkdown.document.Editor, language: str, look: barkdown.state
         r.x += inset.w
         r.y += inset.h
     }
-    let caret_x = x_of(rows[caret_row], e.sel.caret, look, mut v)
+    let caret_x = caret_x_of(rows[caret_row], e.sel.caret, look, mut v)
     EditorLayout { rows, caret_row, caret_x, goal_x: caret_x, serif: look.serif, plain }
+}
+
+/// How far left of a quote's bar the caret is before its `>`: on the bar it could
+/// not be seen.
+priv const BESIDE_BAR: f32 = 5.0
+
+/// The x of the caret at offset `at` on row `r`.
+priv fn caret_x_of(r: barkdown.layout.SourceRow, at: u64, look: barkdown.state.Look, mut v: ui.View<Msg>) -> f32 {
+    let from = r.start
+    for p in r.pieces {
+        if !(p.ink is .Quote) { break }
+        if at == from { return x_of(r, at, look, mut v) - BESIDE_BAR }
+        from += p.text.len()
+    }
+    x_of(r, at, look, mut v)
 }
 
 /// The x of offset `at` on row `r`, measured in each piece's own font.
@@ -83,7 +98,7 @@ priv fn paint_editor(e: barkdown.document.Editor, layout: EditorLayout, language
     v.stack("ed", ui.Box { w: .Fill, h: .Fixed(height) }) { mut v =>
         if e.is_code() { draw_strip(language, .Some(e.block), field, look, mut v) }
         // Marks where the caret is, for scrolling to it.
-        v.col("caret", ui.Box { w: .Hug, h: .Hug, pad: top_left(layout.caret_x, row.y) }) { mut v => v.spacer("at", .Fixed(1.0), .Fixed(row.h)) }
+        v.col("caret", ui.Box { w: .Hug, h: .Hug, pad: top_left(std.num.max(layout.caret_x, 0.0), row.y) }) { mut v => v.spacer("at", .Fixed(1.0), .Fixed(row.h)) }
         place_emoji(layout.rows, mut v)
         place_bars(layout.rows, look.light, mut v)
         if field is .Some(l) { draw_languages(l, look, mut v) }
@@ -163,7 +178,7 @@ priv fn place_bars(rows: Vec<barkdown.layout.SourceRow>, light: bool, mut v: ui.
                 while k < rows.len() && rows[k].quotes > depth { k += 1 }
                 if k > top {
                     let h = rows[k - 1].y + rows[k - 1].h - rows[top].y
-                    v.col_ix(n, ui.Box { w: .Hug, h: .Hug, pad: top_left(depth.to_f32() * barkdown.layout.QUOTE_INDENT, rows[top].y) }) { mut v => draw_bar(h, light, mut v) }
+                    v.col_ix(n, ui.Box { w: .Hug, h: .Hug, pad: top_left(depth.to_f32() * barkdown.layout.QUOTE_INDENT, rows[top].y) }) { mut v => draw_bar(h, quote_bar(light), mut v) }
                     n += 1
                 }
                 k += 1
