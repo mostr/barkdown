@@ -163,7 +163,7 @@ priv fn place_bars(rows: Vec<barkdown.layout.SourceRow>, light: bool, mut v: ui.
                 while k < rows.len() && rows[k].quotes > depth { k += 1 }
                 if k > top {
                     let h = rows[k - 1].y + rows[k - 1].h - rows[top].y
-                    v.col_ix(n, ui.Box { w: .Hug, h: .Hug, pad: top_left(depth.to_f32() * barkdown.layout.QUOTE_INDENT, rows[top].y) }) { mut v => draw_bar(h, light, mut v) }
+                    v.col_ix(n, ui.Box { w: .Hug, h: .Hug, pad: top_left(depth.to_f32() * barkdown.layout.QUOTE_INDENT, rows[top].y) }) { mut v => draw_bar(h, quote_bar(light), mut v) }
                     n += 1
                 }
                 k += 1

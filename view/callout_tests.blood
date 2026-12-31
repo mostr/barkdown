@@ -1,0 +1,137 @@
+// Quotes that start with a word like `[!WARNING]`, drawn as GitHub draws them.
+namespace barkdown.tests
+
+const LABELS: [str; 5] = ["Note", "Tip", "Important", "Warning", "Caution"]
+
+/// The labels on the page of `text`, or what is written there of the code word.
+fn labels(text: str) -> str { labels_on(open(text)) }
+fn labels_on(d: Desk) -> str {
+    let out: Vec<str> = []
+    for i in 0..d.w.slab.v.decl.id.len() {
+        let t = text_at(d, i)
+        if t.contains("[!") || LABELS.any({ l => l == t }) { out.push(t.clone()) }
+    }
+    std.text.join(out, " ")
+}
+fn ink_of(d: Desk, word: str) -> ui.Color {
+    let decl = d.w.slab.v.decl
+    for i in 0..decl.id.len() { if text_at(d, i) == word { return decl.styles[decl.style[i].to_u64()].color ?? ui.Color.srgb(0, 0, 0, 0.0) } }
+    ui.Color.srgb(0, 0, 0, 0.0)
+}
+
+test "each of the five words becomes a label, in capitals or not" {
+    for (word, label) in [("NOTE", "Note"), ("TIP", "Tip"), ("IMPORTANT", "Important"), ("WARNING", "Warning"), ("CAUTION", "Caution"), ("warning", "Warning"), ("Tip", "Tip")] {
+        assert labels("> [!${word}]\n> body") == label
+    }
+}
+test "what GitHub draws as a callout is one here" {
+    for text in ["> [!NOTE]\n>\n> body", "> [!NOTE]  \n> body", "> [!NOTE]\\\n> body", "> [!NOTE]\nbody", ">[!NOTE]\n>body", ">\n> [!NOTE]\n> body", "> \\[!NOTE]\n> body", "> [!NOTE]\n> - body", "> [!NOTE]\n> # body", "> [!NOTE]\n> ```\n> body\n> ```"] {
+        assert labels(text) == "Note"
+        assert word_rect(open(text), "body").w > 0.0
+    }
+}
+test "what GitHub draws as a quote stays one" {
+    for text in ["> [!NOTE] body", "> [!DANGER]\n> body", "> [!NOTE]", "> [!NOTE]\n>\n>", "- a\n\n  > [!NOTE]\n  > body", "> > [!NOTE]\n> > body", "> **[!NOTE]**\n> body", "> **[!NOTE]\n> body**", "> `[!NOTE]\n> body`", "> first\n> [!NOTE]\n> body"] {
+        assert labels(text).starts_with("[!")
+    }
+    // Here the word is a link, to where the definition says.
+    assert word_rect(open("> [!NOTE]\n> body\n\n[!note]: http://e.com"), "Note").w == 0.0
+    // Only the first word counts.
+    assert labels("> [!NOTE]\n> [!TIP]\n> body") == "Note [!TIP]"
+}
+test "a callout has the ink of the text, a quote is paler, each label has its own" {
+    let d = open("plain\n\n> [!NOTE]\n> inside\n\n> quoted")
+    assert ink_of(d, "inside") == ink_of(d, "plain") && ink_of(d, "quoted") != ink_of(d, "plain")
+    let all = open(std.text.join(["> [!${l}]\n> body" for l in LABELS], "\n\n"))
+    for i in 0..5 { for k in 0..i { assert ink_of(all, LABELS[i]) != ink_of(all, LABELS[k]) } }
+}
+test "the label stands over the text, inside a box that ends before the next block" {
+    let d = open("above\n\n> [!TIP]\n> body\n\n> [!TIP]\n> second\n\nbelow")
+    let (label, body) = (word_rect(d, "Tip"), word_rect(d, "body"))
+    assert label.x == body.x && label.x > word_rect(d, "above").x && body.y >= label.y + label.h - 1.0
+    for (ix, first, last) in [(1u64, "Tip", "body"), (2, "", "second")] {
+        let box = rect(d, barkdown.view.block_id(ix).child("callout"))
+        let bar = rect(d, barkdown.view.block_id(ix).child("callout").child("bar"))
+        let end = word_rect(d, last)
+        assert box.w > 0.0 && box.h > 2.0 * end.h && box.y + box.h >= end.y + end.h + 6.0
+        assert first.is_empty() || box.y + 6.0 <= word_rect(d, first).y
+        assert bar.w >= 2.0 && bar.x == box.x && bar.y == box.y && bar.h == box.h && bar.x + bar.w + 6.0 <= end.x
+        assert rect(d, barkdown.view.block_id(ix + 1)).y >= box.y + box.h + 20.0
+    }
+}
+test "a callout is written as its source, and entering it moves nothing" {
+    for serif in [false, true] {
+        let text = "> [!WARNING]\n> body ${"some words ".repeat(20)}far\n\nnext"
+        let d = if serif { in_serif(text) } else { open(text) }
+        let (body, far, below) = (word_rect(d, "body"), word_rect(d, "far"), rect(d, barkdown.view.block_id(1)).y)
+        click_word(mut d, "body")
+        assert (live_rect(d, "body").x - body.x).abs() < 0.6 && (live_rect(d, "body").y + live_rect(d, "body").h / 2.0 - body.y - body.h / 2.0).abs() < 0.6
+        assert (live_rect(d, "far").x - far.x).abs() < 0.6 && (rect(d, barkdown.view.block_id(1)).y - below).abs() < 0.6
+        assert live_rect(d, "[!WARNING]").w > 0.0
+        click_block(mut d, 1)
+        assert word_rect(d, "Warning").w > 0.0 && d.app.file().doc.text == text
+    }
+}
+test "entering a callout moves nothing, whatever comes under its word" {
+    for text in ["> [!TIP]\n>\n> body\n\nnext", "> [!TIP]\n> - body\n> - more\n\nnext", "> [!TIP]\n>\n> - body\n\nnext"] {
+        let d = open(text)
+        let (body, below) = (word_rect(d, "body"), rect(d, barkdown.view.block_id(1)).y)
+        click_word(mut d, "body")
+        assert (live_rect(d, "body").y + live_rect(d, "body").h / 2.0 - body.y - body.h / 2.0).abs() < 0.6
+        assert (rect(d, barkdown.view.block_id(1)).y - below).abs() < 0.6
+    }
+}
+test "clicks in a callout find their word, and its tasks can be ticked" {
+    let text = "> [!NOTE]\n> one two\n>\n> - [ ] three\n> - [ ] four"
+    for word in ["one", "two", "three", "four"] { assert lands(text, word) }
+    let app = showing(text)
+    app.config.reading = true
+    app.files[0].reading = true
+    let d = open_in(move app, 800.0, 600.0)
+    let r = word_rect(d, "four")
+    send(mut d, ui.Input.Down { x: r.x - 12.0, y: r.y + r.h / 2.0 })
+    send(mut d, ui.Input.Up { x: r.x - 12.0, y: r.y + r.h / 2.0 })
+    assert d.app.files[0].doc.text == "> [!NOTE]\n> one two\n>\n> - [ ] three\n> - [x] four"
+}
+test "typing makes a callout and taking the word away makes a quote again" {
+    let d = open("")
+    click_block(mut d, 0)
+    say(mut d, "> [!TIP]")
+    hit(mut d, .Enter, PLAIN)
+    say(mut d, "body")
+    hit(mut d, .Escape, PLAIN)
+    assert labels_on(d) == "Tip"
+    click_word(mut d, "body")
+    hit(mut d, .Up, CMD)
+    for _ in 0..8 { hit(mut d, .Delete, PLAIN) }
+    assert !d.app.file().doc.text.contains("TIP")
+    hit(mut d, .Escape, PLAIN)
+    assert labels_on(d) == "" && word_rect(d, "body").w > 0.0
+}
+test "a link in a callout is one, and undo takes back what was typed there" {
+    let text = "> [!TIP]\n> see [docs](https://e.com) end"
+    let d = open(text)
+    let r = word_rect(d, "docs")
+    send(mut d, ui.Input.Move { x: r.x + 2.0, y: r.y + 5.0 })
+    assert text_of(d, ui.key("root").child("footer").child("status")) == "Cmd+click: https://e.com"
+    click_word(mut d, "end")
+    say(mut d, "new ")
+    assert d.app.file().doc.text == "> [!TIP]\n> see [docs](https://e.com) new end"
+    hit(mut d, .Char { ch: 'z' }, CMD)
+    assert d.app.file().doc.text == text
+    hit(mut d, .Escape, PLAIN)
+    assert labels_on(d) == "Tip"
+}
+test "a callout is copied as it is drawn" {
+    let d = reading("> [!WARNING]\n> one **two**\n>\n> - three\n\nend")
+    drag(mut d, "Warning", "end")
+    assert copied(mut d) == "Warning\none two\nthree\n\nend"
+}
+test "a definition elsewhere turns a callout into a link and back" {
+    let text = "> [!NOTE]\n> body\n\nb\n\n[note]: /u\n"
+    let blocks = barkdown.blocks.parse_blocks(text)
+    let at = text.find("[note]") ?? 0
+    assert update_fault(mut blocks, text, at + 1, at + 1, "!") == ""
+    let there = "${text[..at + 1]}!${text[at + 1..]}"
+    assert update_fault(mut blocks, there, at + 1, at + 2, "") == ""
+}

@@ -13,6 +13,7 @@ fn told_node(node: barkdown.blocks.Node) -> str {
         .Diagram { text, lines, language } => "diagram ${language} ${told_lines(lines)} ${text}"
         .Raw { text, lines } => "raw ${told_lines(lines)} ${text}"
         .Rule => "rule"
+        .Callout { kind, label, apart, children } => "${kind.label()} ${apart} ${told_runs([label.clone()])}(${told_nodes(children)})"
         .Quote { children } => "quote(${told_nodes(children)})"
         .List { ordered, start, items, tight } => "list ${ordered} ${start} ${tight}(${std.text.join(["${std.text.show(i.task)} ${told_nodes(i.children)}" for i in items], "; ")})"
         .Table { rows, aligns } => "table ${std.text.show(aligns)} ${std.text.join([std.text.join(["${c.start} ${told_runs(c.runs)}" for c in row], " | ") for row in rows], " / ")}"

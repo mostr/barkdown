@@ -1,0 +1,63 @@
+/// Callouts: quotes whose first line is a word like `[!WARNING]`, by GitHub's rules.
+namespace barkdown.blocks
+
+@derive(Copy, Eq, Show)
+pub enum Callout { Note, Tip, Important, Warning, Caution }
+
+pub fn Callout.label(c: Callout) -> str {
+    match c { .Note => "Note", .Tip => "Tip", .Important => "Important", .Warning => "Warning", .Caution => "Caution" }
+}
+
+/// The kind that the line `line` of a quote names, when there is nothing else on it.
+/// It may end in a forced line break.
+priv fn callout_named(line: str) -> Option<Callout> {
+    let word = std.text.lower(line.trim())
+    if word.starts_with("\\") { word = word[1..].clone() }
+    if word.ends_with("\\") { word = word[..word.len() - 1].clone() }
+    match word {
+        "[!note]" => .Some(.Note)
+        "[!tip]" => .Some(.Tip)
+        "[!important]" => .Some(.Important)
+        "[!warning]" => .Some(.Warning)
+        "[!caution]" => .Some(.Caution)
+        _ => .None
+    }
+}
+
+/// What makes a quote a callout, and what is left of its first paragraph.
+priv struct Found { kind: Callout, label: Run, apart: bool, rest: Vec<Run> = [] }
+
+/// `node` as a callout if it is a quote that is one. `src` is the source of its
+/// block. Only for blocks on their own: GitHub has none in lists and quotes.
+priv fn with_callout(move node: Node, src: str) -> Node {
+    let .Some(found) = find_callout(node, src) else { return node }
+    let .Quote { children } = move node else { return .Rule }
+    if found.rest.is_empty() { let _ = children.remove(0) ?? .Rule } else { children[0] = .Para { runs: found.rest } }
+    .Callout { kind: found.kind, label: found.label, apart: found.apart, children }
+}
+
+priv fn find_callout(node: Node, src: str) -> Option<Found> {
+    let .Quote { children } = node else { return .None }
+    if children.is_empty() { return .None }
+    let .Para { runs } = children[0] else { return .None }
+    // A link is one to a definition with that name.
+    if runs.is_empty() || runs[0].style != (RunStyle {}) || runs[0].dest is .Some(_) { return .None }
+    let at = runs[0].src.start
+    let end = barkdown.source.line_end(src, at)
+    let kind = callout_named(src[at..end])?
+    // The line break goes with the word. It begins the next run when the line
+    // after it has no `>`.
+    let rest: Vec<Run> = []
+    for r in runs {
+        if r.src.start > end { rest.push(r.clone()) } else if r.src.end > end + 1 && r.is_plain() {
+            rest.push(Run { text: r.text[end + 1 - r.src.start..].clone(), src: md.Span { start: end + 1, end: r.src.end }, ..r.clone() })
+        }
+    }
+    // GitHub has none without text.
+    if rest.is_empty() && children.len() == 1 { return .None }
+    let below = std.num.min(end + 1, src.len())
+    let next = barkdown.source.line_end(src, below)
+    let apart = src[barkdown.source.quote_end(src, below, next)..next].trim().is_empty()
+    let label = Run { text: kind.label(), src: md.Span { start: at, end }, style: RunStyle { bold: true } }
+    .Some(Found { kind, label, apart, rest })
+}
