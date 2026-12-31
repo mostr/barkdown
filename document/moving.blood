@@ -49,6 +49,7 @@ pub fn Document.select_to(mut d: Document, to: u64) {
 
 /// Goes on in `e` with `anchor` to `caret`, both in the document, selected.
 priv fn select_in(mut d: Document, move e: Editor, anchor: u64, caret: u64) {
+    if d.switched != .Some(e.block) { d.switched = .None }
     let end = e.start + e.text.len()
     e.select(std.num.clamp(anchor, e.start, end) - e.start, std.num.clamp(caret, e.start, end) - e.start)
     d.editor = .Some(move e)

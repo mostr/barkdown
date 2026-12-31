@@ -54,19 +54,22 @@ priv fn empty_rows(columns: u64) -> (str, u64) {
 
 priv fn empty_row(columns: u64) -> str { "|${EMPTY_CELL.repeat(columns)}" }
 
-/// Takes the rows that Enter added under a header away again, if nothing was typed
-/// since, and goes on in the source: whoever draws the line of dashes too wants to
-/// write it all.
-priv fn take_back_rows(mut d: Document) -> bool {
-    let .Some(e) = d.editor else { return false }
-    if e.has_selection() || e.is_gap() || e.last_block() != e.block || e.block >= d.blocks.len() { return false }
-    let ix = e.block
-    let (start, end) = (d.blocks[ix].start, content_end(d, ix))
+/// Where the header of the table with the caret ends, when under it is only what
+/// Enter added, with nothing typed since.
+priv fn untouched_header(d: Document) -> Option<u64> {
+    let .Some(e) = d.editor else { return .None }
+    if e.has_selection() || e.is_gap() || e.last_block() != e.block || e.block >= d.blocks.len() { return .None }
+    let (start, end) = (d.blocks[e.block].start, content_end(d, e.block))
     let header = barkdown.source.line_end(d.text, start)
     let (rows, back) = empty_rows(barkdown.blocks.row_cells(d.text[start..header]).len())
-    if d.text[header..end] != rows || e.start + e.sel.caret + back != end { return false }
-    splice(mut d, header, end, "\n|")
+    if d.text[header..end] == rows && e.start + e.sel.caret + back == end { .Some(header) } else { .None }
+}
+
+/// Takes those rows away again and goes on in the source: whoever draws the line
+/// of dashes too wants to write it all.
+priv fn take_back_rows(mut d: Document, header: u64) {
+    let ix = block_at(d, header)
+    splice(mut d, header, content_end(d, ix), "\n|")
     switch_table(mut d, ix, true)
     place(mut d, header + 2)
-    true
 }

@@ -6,7 +6,10 @@ namespace barkdown.document
 pub fn Document.type_text(mut d: Document, text: str) -> bool {
     let word = !text.is_empty() && !text.contains(" ") && !text.contains("\n") && !text.contains("\t")
     let begins = false
-    if text == "|" && as_step(mut d, .None, { mut d => take_back_rows(mut d) }) { return false }
+    if text == "|" && untouched_header(d) is .Some(header) {
+        as_step(mut d, .None) { mut d => take_back_rows(mut d, header) }
+        return false
+    }
     let _ = edit(mut d, if word { .Word } else { .None }) { d, mut e =>
         let changed = e.insert(text)
         if changed && text == "`" && starts_fence(d, e) {
@@ -112,7 +115,8 @@ priv fn format(mut d: Document, bold: bool) -> Outcome {
 /// next Backspace takes away what one can see it will.
 priv fn backspace_at_start(mut d: Document) -> Option<Outcome> {
     let .Some(e) = d.editor else { return .None }
-    if !e.has_selection() && e.is_gap() && is_table(d, e.block) { return select_table(mut d, e.block) }
+    // From the first line below it, with nothing typed there.
+    if !e.has_selection() && e.is_gap() && is_table(d, e.block) && e.sel.caret <= 2 && barkdown.source.is_only(e.text[0..e.sel.caret], "\n") { return select_table(mut d, e.block) }
     if e.has_selection() || e.sel.caret > 0 || e.is_gap() { return .None }
     if e.is_cell() { return remove_empty_table(mut d, e.block) }
     if e.is_code() {

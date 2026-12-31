@@ -294,3 +294,55 @@ test "an arrow or a click leaves a selected table for its cells" {
     press(mut d, .Left)
     assert d.editor is .Some(e) && e.is_cell() && e.text == "a"
 }
+test "replacing all copes with matches across the edges of a cell" {
+    for (text, query, want) in [
+        ("| x \\| y | z |\n|---|---|", "| ", "Zx \\Zy Zz |\n|---|---|")
+        ("| a \\| a |\n|---|", "| a", "Z \\Z |\n|---|")
+        ("|a\\|b\\\\|\n|---|\n| c |", "\\|", "|aZb\\Z\n|---|\n| c |")
+    ] {
+        let d = barkdown.document.Document.new(text)
+        let f = barkdown.document.Find { with: "Z" }
+        f.search(mut d, query)
+        f.replace_all(mut d)
+        assert d.text == want
+        f.undo(mut d)
+        assert d.text == text
+    }
+}
+test "random replacing in tables never fails and can be undone" {
+    let bits = ["|", "\\", " ", "a", "\\|", "| ", "a |", "\n", "-"]
+    for seed in 0..600 {
+        let r = seed * 7919 + 5
+        let row = "|"
+        for _ in 0..(2 + roll(mut r) % 9) { row.push(bits[roll(mut r) % 7]) }
+        let text = "a | b\n\n${row}|\n|---|---|\n| a \\| a | |\n\na|"
+        let d = barkdown.document.Document.new(text)
+        let f = barkdown.document.Find { with: bits[roll(mut r) % 9].clone() }
+        f.search(mut d, bits[roll(mut r) % 9])
+        if seed % 2 == 0 { f.replace_all(mut d) } else { f.replace(mut d) }
+        assert fault(d) == ""
+        f.undo(mut d)
+        assert d.text == text
+    }
+}
+test "Backspace takes what was typed below a table before the table" {
+    let d = doc("| a |\n|---|\n\n‸")
+    let _ = d.type_text(" ")
+    press(mut d, .Backspace)
+    assert d.editor is .Some(e) && !e.has_selection() && d.text == "| a |\n|---|\n\n"
+    press(mut d, .Backspace)
+    assert d.editor is .Some(e) && e.selected() == "| a |\n|---|"
+}
+test "a pipe in a word is undone with the word" {
+    let d = doc("one ‸")
+    for s in ["a", "|", "b"] { let _ = d.type_text(s) }
+    undo(mut d)
+    assert drawn(d) == "one ‸"
+}
+test "the source of a table is left by selecting elsewhere as well" {
+    let d = doc("| a‸ |\n|---|\n\nend")
+    let _ = d.toggle_table_source()
+    d.select(d.text.len() - 3, d.text.len())
+    let _ = d.enter(0, 2)
+    assert d.editor is .Some(e) && e.is_cell()
+}

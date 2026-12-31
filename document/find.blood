@@ -122,8 +122,10 @@ pub fn Document.replace(mut d: Document, ranges: Vec<(u64, u64)>, with: str) -> 
     let k: u64 = 0
     while k < ranges.len() {
         let (from, to) = ranges[k]
-        let cell = cells.around(d, from, to)
-        if cell is .Some(c) {
+        // Not when a match reaches over an edge of it: that is about the pipes.
+        let whole = cells.around(d, from, to)
+        if whole is .Some(c) && (k > 0 && at > c.start || is_crossed(ranges, k, c.end)) { whole = .None }
+        if whole is .Some(c) {
             // All of a cell at once: what is beside a match decides what has to be
             // escaped.
             if k == 0 {
@@ -146,8 +148,8 @@ pub fn Document.replace(mut d: Document, ranges: Vec<(u64, u64)>, with: str) -> 
             at = c.end
         } else {
             out.push(d.text[at..from])
-            // A table without outer pipes: no cell is known, but a new pipe would
-            // make one.
+            // Here, or without outer pipes, the cell is not known as a whole, but a
+            // new pipe would split it.
             if cells.in_table && !d.text[from..to].contains("|") { out.push(barkdown.source.in_cell(with)) } else { out.push(with) }
             if first is .None { first = .Some(start + out.len()) }
             at = to
@@ -161,6 +163,13 @@ pub fn Document.replace(mut d: Document, ranges: Vec<(u64, u64)>, with: str) -> 
         place(mut d, caret)
     }
     .Some(caret)
+}
+
+/// Whether one of `ranges` from number `k` on begins before `end` and ends after it.
+priv fn is_crossed(ranges: Vec<(u64, u64)>, k: u64, end: u64) -> bool {
+    let i = k
+    while i < ranges.len() && ranges[i].1 <= end { i += 1 }
+    i < ranges.len() && ranges[i].0 < end
 }
 
 priv fn show(mut f: Find, mut d: Document) {

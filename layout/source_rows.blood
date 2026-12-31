@@ -57,7 +57,7 @@ priv fn lay_lines(move lines: Vec<SourceLine>, text: str, max_w: f32, scale: f32
         // However deep it is, some room is left.
         let room = std.num.max(max_w - indent, max_w * 0.2)
         let fitted = split_wide(move line.pieces, room) { t, style => measure(t, style, size) }
-        for wrapped in move wrap(move fitted, room, .Keep) {
+        for wrapped in move with_backslashes(wrap(move fitted, room, .Keep)) {
             // The markers are on the first row only; the others start where its
             // text does.
             let x = if line.lead.is_empty() { indent } else { 0.0 }
@@ -70,6 +70,19 @@ priv fn lay_lines(move lines: Vec<SourceLine>, text: str, max_w: f32, scale: f32
             y += h
         }
         rows[rows.len() - 1].tail = std.num.min(tail, rows[rows.len() - 1].end - rows[rows.len() - 1].start)
+    }
+    rows
+}
+
+/// Moves a hidden backslash at the end of a row down to its pipe.
+priv fn with_backslashes(move rows: Vec<Vec<Piece>>) -> Vec<Vec<Piece>> {
+    for k in 1..rows.len() {
+        let above = rows[k - 1].len()
+        if above == 0 || !(rows[k - 1][above - 1].ink is .Hidden) { continue }
+        let row: Vec<Piece> = [rows[k - 1][above - 1].clone()]
+        rows[k - 1].truncate(above - 1)
+        row.append_move(std.mem.take(mut rows[k]))
+        rows[k] = move row
     }
     rows
 }
