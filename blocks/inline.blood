@@ -252,6 +252,17 @@ priv fn table_cells(batch: md.Batch, text: md.Span, layout: md.TableLayout) -> V
     out
 }
 
+/// The cells of one line of a table, as they are written.
+pub fn row_cells(line: str) -> Vec<str> {
+    let cells: Vec<md.Span> = []
+    md.split_table_row(line, mut cells)
+    [line[c.start..c.end].clone() for c in cells]
+}
+
+/// Whether `line` ends with the pipe that closes its last cell. One that is only
+/// text does not: what follows it is still in the same cell.
+pub fn is_closed_row(line: str) -> bool { row_cells("${line}x").len() > row_cells(line).len() }
+
 priv fn table_node(mut inlines: md.Inlines, source: Source, text: md.Span, layout: md.TableLayout) -> Node {
     let rows: Vec<Vec<Cell>> = []
     for spans in table_cells(source.batch, text, layout) {

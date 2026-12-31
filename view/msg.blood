@@ -54,6 +54,8 @@ pub enum EditMsg {
     Stay
     /// Click in the empty space below the text: a new line at the end.
     FocusEnd
+    /// An empty table below the caret's block.
+    InsertTable
     /// No block is edited any more.
     Blur
     NextBlock

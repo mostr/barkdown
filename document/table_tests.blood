@@ -1,0 +1,86 @@
+// Making a table without writing its Markdown.
+namespace barkdown.tests
+
+const EMPTY_TABLE: str = "| ‸ |  |\n|---|---|\n|  |  |"
+
+test "Enter after a header row makes a table, the caret in its first empty cell" {
+    assert after("| Name | Owner |‸", .Enter) == "| Name | Owner |\n|---|---|\n| ‸ |  |"
+    assert after("| Name | Owner‸", .Enter) == "| Name | Owner |\n|---|---|\n| ‸ |  |"
+    assert after("|a|‸", .Enter) == "|a|\n|---|\n| ‸ |"
+    assert after("one\n\n| a |  | ‸\n\ntwo", .Enter) == "one\n\n| a |  | \n|---|---|\n| ‸ |  |\n\ntwo"
+}
+test "a pipe that is only text does not begin another column" {
+    for row in ["| a \\| b |", "| a \\|"] {
+        let d = doc("${row}‸")
+        press(mut d, .Enter)
+        assert d.blocks[0].node is .Table { rows, .. } && rows.len() == 2 && rows[0].len() == 1
+    }
+}
+test "Enter makes no table of what is not a header row of its own" {
+    assert after("|‸", .Enter) == "|\n‸"
+    assert after("|  |  |‸", .Enter) == "|  |  |\n‸"
+    assert after("|---|---|‸", .Enter) == "|---|---|\n‸"
+    assert after("| a | ‸b |", .Enter) == "| a | \n‸b |"
+    assert after("text\n| a |‸", .Enter) == "text\n| a |\n‸"
+    assert after("- | a |‸", .Enter) == "- | a |\n- ‸"
+    assert after("```\n| a |‸\n```", .Enter) == "```\n| a |\n‸\n```"
+    assert after_with("| a |‸", .Enter, SHIFT) == "| a |\n‸"
+}
+test "a new table goes below the block with the caret, a blank line apart" {
+    for (case, want) in [
+        ("‸", EMPTY_TABLE)
+        ("on‸e", "one\n\n${EMPTY_TABLE}")
+        ("on‸e\ntwo\n\nthree", "one\ntwo\n\n${EMPTY_TABLE}\n\nthree")
+        ("on‸e\n# two", "one\n\n${EMPTY_TABLE}\n\n# two")
+        ("- a‸\n- b\n\ntwo", "- a\n- b\n\n${EMPTY_TABLE}\n\ntwo")
+        ("```\nx‸\n```", "```\nx\n```\n\n${EMPTY_TABLE}")
+        ("a «b\n\nc» d\n\ne", "a b\n\nc d\n\n${EMPTY_TABLE}\n\ne")
+    ] { assert with_table(case) == want }
+}
+test "a new table takes the empty line that the caret is on" {
+    let d = doc("one‸\n\ntwo")
+    press(mut d, .Enter)
+    assert d.insert_table()
+    assert drawn(d) == "one\n\n${EMPTY_TABLE}\n\ntwo"
+}
+test "without a caret a new table goes to the end" {
+    let d = barkdown.document.Document.new("one\n\ntwo\n")
+    assert d.insert_table()
+    assert drawn(d) == "one\n\ntwo\n\n${EMPTY_TABLE}\n"
+}
+test "where a table would only be text, none is put in" {
+    for case in ["```\nx‸", "<!-- a‸"] {
+        let d = doc(case)
+        assert !d.insert_table()
+        assert drawn(d) == case && !d.file.dirty
+    }
+}
+test "making a table is one undo step" {
+    let d = doc("| a | b‸")
+    press(mut d, .Enter)
+    let _ = d.type_text("x")
+    undo(mut d)
+    undo(mut d)
+    assert drawn(d) == "| a | b‸"
+    let e = doc("on‸e\n\n\n\ntwo")
+    assert e.insert_table() && e.file.dirty
+    undo(mut e)
+    assert drawn(e) == "on‸e\n\n\n\ntwo"
+}
+test "who goes on with a pipe writes the table by hand" {
+    for table in ["| a | b |\n|---|---|\n| 1 | 2 |", "| a |\n|:-:|\n| 1 |"] {
+        let d = doc("one\n\n‸")
+        for i in 0..table.len() {
+            if table.byte(i) == '\n' { press(mut d, .Enter) } else { let _ = d.type_text(table[i..i + 1].clone()) }
+        }
+        assert drawn(d) == "one\n\n${table}‸"
+    }
+    // In a table with something in it a pipe is only typed.
+    assert after_typing("| a |\n|---|\n| ‸ |\n| b |", "|") == "| a |\n|---|\n| |‸ |\n| b |"
+}
+
+fn with_table(case: str) -> str {
+    let d = doc(case)
+    let _ = d.insert_table()
+    drawn(d)
+}

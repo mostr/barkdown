@@ -1,0 +1,60 @@
+/// Making tables, so that nobody has to know the Markdown for them.
+namespace barkdown.document
+
+/// The first cell of a row, after its pipe and a space.
+priv const FIRST_CELL: u64 = 2
+
+/// Puts an empty table below the block with the caret, or at the end without
+/// one, the caret in its first cell. False where it would only be text, as after
+/// a code block that nothing closes.
+pub fn Document.insert_table(mut d: Document) -> bool {
+    let table = "|  |  |${empty_rows(2).0}"
+    if d.blocks.is_empty() {
+        put_table(mut d, 0, d.text.len(), "", table)
+        return true
+    }
+    let ix = if d.editor is .Some(e) { e.last_block() } else { d.blocks.len() - 1 }
+    let (start, end) = (d.blocks[ix].start, content_end(d, ix))
+    let tried = barkdown.blocks.parse_blocks("${d.text[start..end]}\n\n${table}")
+    if tried.is_empty() || !(tried[tried.len() - 1].node is .Table { .. }) { return false }
+    // The blank lines there make place for it, also the one with the caret.
+    let after = if ix + 1 < d.blocks.len() { "\n\n" } else if d.text.ends_with("\n") { "\n" } else { "" }
+    put_table(mut d, end, zone_end(d, ix), "\n\n", "${table}${after}")
+    true
+}
+
+priv fn put_table(mut d: Document, from: u64, to: u64, before: str, table: str) {
+    as_step(mut d, .None) { mut d =>
+        splice(mut d, from, to, "${before}${table}")
+        place(mut d, from + before.len() + FIRST_CELL)
+    }
+}
+
+/// What Enter adds after a header row to make it a table, and how far from the
+/// end of that its first empty cell is. `.None` when the caret is not at the end
+/// of such a row, in a paragraph of its own.
+priv fn rest_of_table(d: Document, e: Editor) -> Option<(str, u64)> {
+    if !e.is_one_block() || e.has_selection() || e.block >= d.blocks.len() || !(d.blocks[e.block].node is .Para { .. }) { return .None }
+    if e.sel.caret != e.text.len() || e.text.contains("\n") || !e.text.trim().starts_with("|") { return .None }
+    let cells = barkdown.blocks.row_cells(e.text)
+    // Without a word in it, it is a row still being drawn, or the dashes.
+    if cells.all({ c => barkdown.source.is_only(c, " \t-:") }) { return .None }
+    let (rows, back) = empty_rows(cells.len())
+    .Some(("${if barkdown.blocks.is_closed_row(e.text) { "" } else { " |" }}${rows}", back))
+}
+
+/// The dashes and an empty row under a header, and how far from their end the
+/// first cell is.
+priv fn empty_rows(columns: u64) -> (str, u64) {
+    let row = "  |".repeat(columns)
+    ("\n|${"---|".repeat(columns)}\n|${row}", row.len() - 1)
+}
+
+/// Where the header ends when the caret is where `rest_of_table` left it, with
+/// nothing typed since.
+priv fn untouched_header(e: Editor) -> Option<u64> {
+    if !e.is_one_block() || e.has_selection() { return .None }
+    let end = barkdown.source.line_end(e.text, 0)
+    let (rows, back) = empty_rows(barkdown.blocks.row_cells(e.text[0..end]).len())
+    if e.text[end..] == rows && e.sel.caret + back == e.text.len() { .Some(end) } else { .None }
+}

@@ -16,7 +16,7 @@ pub fn on(mut app: barkdown.state.App, move msg: barkdown.view.Msg, mut cmds: ui
         }
         .Language(language) => if !app.is_reading() { on_language(mut app.files[app.active], language, mut cmds) }
         .Edit(edit) => if app.is_reading() {
-            if edit is .Typed { .. } { app.status = reading_hint(app) }
+            if edit is .Typed { .. } | .InsertTable { app.status = reading_hint(app) }
         } else if on_edit(mut app.files[app.active], move edit, mut cmds) is .Some(work) { app.queue(move work) }
         .Read(read) => on_read(mut app.files[app.active], read)
         .Write { block, at } => if app.is_reading() {
@@ -117,6 +117,11 @@ priv fn on_edit(mut f: barkdown.state.OpenFile, move msg: barkdown.view.EditMsg,
         }
         .Open { block, at } => {
             let _ = f.doc.enter(block, at - f.doc.source_start(block))
+            f.dragging = false
+            f.scroll.to_caret = true
+            focus_doc(mut f, mut cmds)
+        }
+        .InsertTable => if f.doc.insert_table() {
             f.dragging = false
             f.scroll.to_caret = true
             focus_doc(mut f, mut cmds)
