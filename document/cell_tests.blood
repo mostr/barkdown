@@ -1,0 +1,296 @@
+// Editing a table cell by cell.
+namespace barkdown.tests
+
+const REST: str = "\n|---|---|\n| c | d |"
+
+/// The keys `t` Tab, `T` Shift+Tab, `e` Enter, `b` Shift+Enter, arrows `<>^v`,
+/// anything else typed.
+fn typed(case: str, keys: str) -> str {
+    let d = doc(case)
+    for c in keys.chars() {
+        match std.text.from_scalar(c) {
+            "t" => press(mut d, .Tab)
+            "T" => { let _ = d.key(.Tab, SHIFT) }
+            "e" => press(mut d, .Enter)
+            "b" => { let _ = d.key(.Enter, SHIFT) }
+            "<" => press(mut d, .Left)
+            ">" => press(mut d, .Right)
+            "^" => press(mut d, .Up)
+            "v" => press(mut d, .Down)
+            s => { let _ = d.type_text(s) }
+        }
+    }
+    drawn(d)
+}
+
+test "the caret in a table edits only its cell" {
+    let d = doc("| a | b‸ |${REST}")
+    assert d.editor is .Some(e) && e.text == "b"
+    let _ = d.type_text("x y ")
+    assert drawn(d) == "| a | bx y ‸ |${REST}"
+    d.select_block()
+    let _ = d.key(.Backspace, ui.Mods {})
+    assert drawn(d) == "| a | ‸ |${REST}"
+    press(mut d, .Backspace)
+    press(mut d, .Delete)
+    assert drawn(d) == "| a | ‸ |${REST}"
+}
+test "Tab goes through the cells and adds a row after the last one" {
+    let table = "| a | b |${REST}"
+    assert typed("| a‸ | b |${REST}", "t") == "| a | b‸ |${REST}"
+    assert typed("| a | b‸ |${REST}", "t") == "| a | b |\n|---|---|\n| c‸ | d |"
+    assert typed("| a | b |\n|---|---|\n| c‸ | d |", "T") == "| a | b‸ |${REST}"
+    assert typed("| a‸ | b |${REST}", "T") == "| a‸ | b |${REST}"
+    assert typed("| a | b |\n|---|---|\n| c | d‸ |\n\nend", "tx") == "${table}\n| x‸ |  |\n\nend"
+}
+test "Enter goes down, adds a row at the end and leaves from an empty one" {
+    assert typed("| a | b‸ |${REST}", "e") == "| a | b |\n|---|---|\n| c | d‸ |"
+    assert typed("| a | b |\n|---|---|\n| c | d‸ |", "ex") == "| a | b |${REST}\n|  | x‸ |"
+    assert typed("| a | b |\n|---|---|\n| c | d‸ |", "eex") == "| a | b |${REST}\n\nx‸"
+    assert typed("| a | b |\n|---|---|\n| c | d‸ |\n\nend", "eex") == "| a | b |${REST}\n\nx‸\n\nend"
+    // A table keeps the one row it has.
+    assert typed("| a |‸", "eex") == "| a |\n|---|\n|  |\n\nx‸"
+}
+test "arrows go through the text, then through the cells and out of the table" {
+    assert typed("| a‸ | b |${REST}", ">x") == "| a | x‸b |${REST}"
+    assert typed("| a | ‸b |${REST}", "<x") == "| ax‸ | b |${REST}"
+    assert typed("| a | b‸ |${REST}", "vx") == "| a | b |\n|---|---|\n| c | dx‸ |"
+    assert typed("| a | b |\n|---|---|\n| ‸c | d |", "^x") == "| x‸a | b |${REST}"
+    assert typed("one\n\n| a | b‸ |${REST}", "^x") == "onex‸\n\n| a | b |${REST}"
+    assert typed("| a | b |\n|---|---|\n| c‸ | d |\n\nend", "vx") == "| a | b |${REST}\n\nx‸end"
+    assert typed("| a | b |\n|---|---|\n| c | d‸ |\n\nend", ">x") == "| a | b |${REST}\n\nx‸end"
+    assert typed("one\n\n| ‸a | b |${REST}", "<x") == "onex‸\n\n| a | b |${REST}"
+}
+test "what would split a cell is written so that it does not" {
+    assert typed("| a‸ | b |${REST}", "|x") == "| a\\|x‸ | b |${REST}"
+    assert typed("| a‸ | b |${REST}", "bx") == "| a<br>x‸ | b |${REST}"
+    assert typed("|a‸|b|\n|-|-|", "\\") == "|a\\‸ |b|\n|-|-|"
+    let d = doc("| a‸ | b |${REST}")
+    let _ = d.paste("1 | 2\r\n\\| 3\n")
+    assert drawn(d) == "| a1 \\| 2<br>\\| 3‸ | b |${REST}"
+}
+test "a pipe in a cell is one character to the caret" {
+    assert typed("| ab‸ |\n|---|", "|<x") == "| abx‸\\| |\n|---|"
+    assert after("| ab\\|‸ |\n|---|", .Backspace) == "| ab‸ |\n|---|"
+    assert after("| ab‸\\| |\n|---|", .Delete) == "| ab‸ |\n|---|"
+}
+test "a pipe in the code of a cell reads as a pipe" {
+    let .Table { rows, .. } = barkdown.blocks.parse_blocks("| `a\\|b` | c |\n|---|---|")[0].node else { assert false; return }
+    assert rows[0].len() == 2 && std.text.join([r.text.clone() for r in rows[0][0].runs], "") == "a|b"
+}
+test "a <br> breaks the line in a cell, in code it is text" {
+    let .Table { rows, .. } = barkdown.blocks.parse_blocks("| a<br>b<BR />c | `<br>` |\n|---|---|")[0].node else { assert false; return }
+    assert std.text.join([r.text.clone() for r in rows[0][0].runs], "") == "a\nb\nc" && rows[0][1].runs[0].text == "<br>"
+}
+test "a cell that is missing in the file is added when it is written in" {
+    let short = "| a | b | c |\n|---|---|---|\n| d‸ |"
+    assert typed(short, "tt") .replace("‸", "") == "| a | b | c |\n|---|---|---|\n| d |"
+    assert typed(short, "tx") == "| a | b | c |\n|---|---|---|\n| d | x‸ |"
+    assert typed(short, "ttx") == "| a | b | c |\n|---|---|---|\n| d |  | x‸ |"
+}
+test "code typed in a row with other code stays in its cell" {
+    assert typed("| a | b |\n|---|---|\n| ‸ | `y` |", "`x` z") == "| a | b |\n|---|---|\n| `x` z‸ | `y` |"
+}
+test "only the cell that was edited changes in the file" {
+    let padded = "| a      |   b |\n| :----- | --: |\n| c      |   d |\n|e|f|"
+    let d = barkdown.document.Document.new(padded)
+    d.select(padded.find("d") ?? 0, padded.find("d") ?? 0)
+    let _ = d.type_text("x")
+    assert d.text == padded.replace("d |", "xd |")
+    undo(mut d)
+    assert d.text == padded
+}
+test "Cmd+B marks what is selected in a cell" {
+    assert bold("| a | «b» |${REST}") == "| a | **«b»** |${REST}"
+}
+test "Shift with an arrow selects in the cell and stops at its end" {
+    let d = doc("| a‸b | c |${REST}")
+    for _ in 0..3 { let _ = d.key(.Right, SHIFT) }
+    assert drawn(d) == "| a«b» | c |${REST}"
+    let _ = d.key(.Down, SHIFT)
+    assert drawn(d) == "| a«b» | c |${REST}"
+}
+test "a selection beyond one cell is made in the source" {
+    let d = doc("| «a | b» |${REST}")
+    assert d.editor is .Some(e) && e.text == "| a | b |${REST}"
+    assert drawn(d) == "| «a | b» |${REST}"
+}
+test "the source of a table can be had and left again, the caret staying put" {
+    let d = doc("| a | b‸ |${REST}")
+    assert d.toggle_table_source()
+    assert d.editor is .Some(e) && e.text == d.text && drawn(d) == "| a | b‸ |${REST}"
+    // It stays through typing, undo and new lines.
+    let _ = d.type_text("x")
+    undo(mut d)
+    assert d.editor is .Some(e) && e.text == d.text
+    assert d.toggle_table_source()
+    assert d.editor is .Some(e) && e.text == "b" && drawn(d) == "| a | b‸ |${REST}"
+    let text = doc("on‸e")
+    assert !text.toggle_table_source()
+}
+test "a table is back in cells once the caret has left it" {
+    let d = doc("| a | b‸ |${REST}\n\nend")
+    let _ = d.toggle_table_source()
+    let _ = d.enter(1, 0)
+    let _ = d.enter(0, 2)
+    assert d.editor is .Some(e) && e.text == "a"
+}
+test "tables can always be edited as source" {
+    let d = barkdown.document.Document.new("| a | b |${REST}")
+    d.tables_in_source = true
+    let _ = d.enter(0, 2)
+    assert d.editor is .Some(e) && e.text == d.text
+    let _ = d.toggle_table_source()
+    assert d.editor is .Some(e) && e.text == "a"
+}
+test "a table without outer pipes, and one in a list, are edited as source" {
+    for text in ["a | b\n--|--\nc | d", "| a | b |\n|---|---|\nc | d", "- | a | b |\n  |---|---|\n  | c | d |"] {
+        let d = barkdown.document.Document.new(text)
+        let _ = d.enter(0, 3)
+        assert d.editor is .Some(e) && e.text == text
+    }
+}
+test "Enter and Down from a cell too many go to the row below, or add one" {
+    let wide = "| a | b |\n|---|---|\n| c | d | e‸ |"
+    assert typed("${wide}\n| f | g |", "e") == "| a | b |\n|---|---|\n| c | d | e |\n| f | g‸ |"
+    assert typed("${wide}\n| f | g |", "vx") == "| a | b |\n|---|---|\n| c | d | e |\n| f | gx‸ |"
+    assert typed("${wide}\n|  |  |", "ex") == "| a | b |\n|---|---|\n| c | d | e |\n|  | x‸ |"
+    assert typed(wide, "ex") == "| a | b |\n|---|---|\n| c | d | e |\n|  | x‸ |"
+}
+test "code typed in the header stays in its cell too" {
+    let d = doc("| ‸ | `i` |${REST}")
+    for s in ["`", "a", "`", " z"] {
+        let _ = d.type_text(s)
+        assert d.editor is .Some(e) && e.is_cell()
+    }
+    assert drawn(d) == "| `a` z‸ | `i` |${REST}"
+}
+test "a line break in a cell brings no list marker along and works after a backslash" {
+    assert typed("| - a‸ |\n|---|", "bx") == "| - a<br>x‸ |\n|---|"
+    assert typed("| > a‸ |\n|---|", "bx") == "| > a<br>x‸ |\n|---|"
+    assert typed("| c\\‸ |\n|---|", "bx") == "| c\\ <br>x‸ |\n|---|"
+}
+/// The first line of a table with `header` once `query` was replaced, by both ways.
+fn replaced_in(header: str, query: str, with: str) -> str {
+    let out: Vec<str> = []
+    for all in [false, true] {
+        let d = barkdown.document.Document.new("${header}${REST}")
+        let f = barkdown.document.Find { with: with.clone() }
+        f.search(mut d, query)
+        if !f.is_showing(d) { return "not selected" }
+        if all { f.replace_all(mut d) } else { f.replace(mut d) }
+        if !(d.blocks[0].node is .Table { .. }) { return "no table: ${d.text}" }
+        out.push(d.text[0..barkdown.source.line_end(d.text, 0)].clone())
+    }
+    if out[0] == out[1] { out[0].clone() } else { "${out[0]} but ${out[1]}" }
+}
+test "replacing in a cell leaves it one cell" {
+    for (header, query, with, want) in [
+        ("| a\\|b | c |", "|b", "Z", "| a\\Z | c |")
+        ("| a\\|b | c |", "a\\", "Z", "| Z\\|b | c |")
+        ("| a\\|b | c |", "a\\|b", "Z", "| Z | c |")
+        ("| a\\|b | c |", "\\", "", "| a\\|b | c |")
+        ("| a\\X | c |", "X", "|", "| a\\| | c |")
+        ("|a|c|", "a", "x\\", "|x\\ |c|")
+        ("a | c", "a", "x|y", "x\\|y | c")
+    ] { assert replaced_in(header, query, with) == want }
+}
+test "a replacement that changes nothing leaves nothing to undo" {
+    let d = doc("| a\\|b‸ | c |${REST}")
+    let _ = d.type_text("KEEP")
+    let f = barkdown.document.Find { with: "|" }
+    f.search(mut d, "\\|")
+    f.replace(mut d)
+    f.replace_all(mut d)
+    f.undo(mut d)
+    assert d.text.contains("KEEP")
+}
+test "a match in the space before a cell's text is not skipped" {
+    let d = barkdown.document.Document.new("|  a | b |${REST}")
+    let f = barkdown.document.Find { with: "" }
+    f.search(mut d, " ")
+    f.replace(mut d)
+    assert d.text.starts_with("| a |") && d.selection() == .Some((1, 2))
+}
+test "replacing all of a long table takes no longer for each match" {
+    let d = barkdown.document.Document.new("| a | b |\n|---|---|\n${"| foo | foo |\n".repeat(3000)}")
+    let f = barkdown.document.Find { with: "x|y" }
+    f.search(mut d, "foo")
+    f.replace_all(mut d)
+    assert !d.text.contains("foo") && d.blocks.len() == 1 && f.label() == "6000 replaced"
+}
+test "a pipe put into a cell by replacing does not split it" {
+    for all in [false, true] {
+        let d = barkdown.document.Document.new("a\n\n| a b | c |${REST}")
+        let f = barkdown.document.Find { with: "x|a" }
+        f.search(mut d, "a")
+        if all { f.replace_all(mut d) } else {
+            f.replace(mut d)
+            f.replace(mut d)
+        }
+        assert d.text == "x|a\n\n| x\\|a b | c |${REST}"
+        // Not again what was just put there.
+        assert all || f.label().starts_with("1 of")
+    }
+}
+test "a pasted space is kept in a cell, a line end is not" {
+    let d = doc("| a«b»c |\n|---|")
+    let _ = d.paste(" ")
+    let _ = d.paste("x \n\n")
+    assert drawn(d) == "| a x ‸c |\n|---|"
+}
+test "undo takes back the edits of two cells one by one" {
+    let d = barkdown.document.Document.new("| a | b |${REST}")
+    let _ = d.enter(0, 2)
+    let _ = d.type_text("x")
+    let _ = d.enter(0, 8)
+    let _ = d.type_text("y")
+    undo(mut d)
+    assert d.text.starts_with("| xa |") && !d.text.contains("y")
+}
+test "a new table on an emptied page is edited in cells" {
+    let d = doc("| a‸ |\n|---|")
+    let _ = d.toggle_table_source()
+    d.select_all()
+    press(mut d, .Backspace)
+    let _ = d.insert_table()
+    assert d.editor is .Some(e) && e.is_cell()
+}
+test "Backspace below a table selects it, once more takes it away" {
+    let table = "| a | b |${REST}"
+    for case in ["one\n\n${table}\n\n‸end", "one\n\n${table}\n\n‸", "one\n\n| a | b |\n|---|---|\n| c | d‸ |\n\nend"] {
+        let d = doc(case)
+        // From the last cell: out to the empty line below.
+        if d.editor is .Some(e) && e.is_cell() { for _ in 0..2 { press(mut d, .Enter) } }
+        press(mut d, .Backspace)
+        assert d.editor is .Some(e) && e.selected() == table
+        press(mut d, .Backspace)
+        assert !d.text.contains("|") && d.text.starts_with("one") && d.text.contains("end") == case.contains("end")
+        undo(mut d)
+        assert d.text.contains(table)
+    }
+}
+test "Delete above a table selects it, once more takes it away" {
+    let d = doc("one‸\n\n| a | b |${REST}\n\nend")
+    press(mut d, .Delete)
+    assert d.editor is .Some(e) && e.selected() == "| a | b |${REST}"
+    press(mut d, .Delete)
+    assert !d.text.contains("|") && d.text.contains("one") && d.text.contains("end")
+}
+test "Backspace in a table with nothing in it takes it away" {
+    let d = doc("one‸\n\nend")
+    let _ = d.insert_table()
+    press(mut d, .Tab)
+    press(mut d, .Backspace)
+    assert !d.text.contains("|")
+    let _ = d.type_text("x")
+    assert drawn(d) == "one\n\nx‸\n\nend"
+    // One with text only gives up what is before the caret.
+    assert after("| ‸ | b |${REST}", .Backspace) == "| ‸ | b |${REST}"
+}
+test "an arrow or a click leaves a selected table for its cells" {
+    let d = doc("| a | b |${REST}\n\n‸end")
+    press(mut d, .Backspace)
+    press(mut d, .Left)
+    assert d.editor is .Some(e) && e.is_cell() && e.text == "a"
+}

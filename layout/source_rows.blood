@@ -15,17 +15,32 @@ pub struct SourceRow {
     pub quotes: u64 = 0
     /// Text size in points.
     pub size: f32
+    /// How much of its end no caret goes behind: the `<br>` in a cell.
+    pub tail: u64 = 0
 }
+
+/// Where its line of text ends.
+pub fn SourceRow.stop(r: SourceRow) -> u64 { r.end - r.tail }
 
 /// Lays `text` out into rows. Each line wraps on its own at its own size, so a
 /// trailing newline yields an empty last row. `tight` is for `line_height`, and
 /// `code` lays out plain code lines.
 /// `measure` gives a text's width in a style at a size.
 pub fn source_rows(text: str, max_w: f32, scale: f32, tight: f32, code: bool, measure: (str, barkdown.blocks.RunStyle, f32) -> f32) -> Vec<SourceRow> {
+    lay_lines(source_lines(text, code), text, max_w, scale, tight, code, measure)
+}
+
+/// The same for the text of a table cell, where only what is inside a line counts.
+/// The header is `bold`.
+pub fn cell_rows(text: str, max_w: f32, scale: f32, tight: f32, bold: bool, measure: (str, barkdown.blocks.RunStyle, f32) -> f32) -> Vec<SourceRow> {
+    lay_lines(cell_lines(text, bold), text, max_w, scale, tight, false, measure)
+}
+
+priv fn lay_lines(move lines: Vec<SourceLine>, text: str, max_w: f32, scale: f32, tight: f32, code: bool, measure: (str, barkdown.blocks.RunStyle, f32) -> f32) -> Vec<SourceRow> {
     let rows: Vec<SourceRow> = []
     let y: f32 = 0.0
     let after_blank = true
-    for line in move source_lines(text, code) {
+    for line in move lines {
         let size = if code { CODE_PT * scale } else { text_size(line.level, scale) }
         let h = if code { CODE_LINE_H * scale } else { line_height(size, scale, tight) }
         // Spaced as on the rendered page: items stand apart, and an empty line
@@ -33,8 +48,9 @@ pub fn source_rows(text: str, max_w: f32, scale: f32, tight: f32, code: bool, me
         if line.is_item && !after_blank { y += ITEM_SPACE * scale }
         if line.is_blank && line.start > 0 && line.start < text.len() { h = SPACE * scale }
         after_blank = line.is_blank
-        for p in mut line.pieces { p.w = measure(p.text, p.style, size) }
+        for p in mut line.pieces { p.w = if p.ink is .Hidden { 0.0 } else { measure(p.text, p.style, size) } }
         let start = line.start
+        let tail = line.tail
         for p in mut line.lead { p.w = if p.ink is .Quote { QUOTE_INDENT } else { measure(p.text, p.style, size) } }
         let quotes = line.lead.filter({ p => p.ink is .Quote }).len()
         let indent = width_of(line.lead)
@@ -53,6 +69,7 @@ pub fn source_rows(text: str, max_w: f32, scale: f32, tight: f32, code: bool, me
             start = end
             y += h
         }
+        rows[rows.len() - 1].tail = std.num.min(tail, rows[rows.len() - 1].end - rows[rows.len() - 1].start)
     }
     rows
 }
@@ -103,10 +120,16 @@ pub fn SourceRow.offset_at_x(r: SourceRow, x: f32, serif: bool = false) -> u64 {
     let left = r.x
     let at = r.start
     if x <= left { return at }
+    // Before a pipe is before its backslash too.
+    let hidden: u64 = 0
     for p in r.pieces {
-        if x < left + p.w { return at + cut_at(p, x - left, serif) }
+        if x < left + p.w {
+            let cut = cut_at(p, x - left, serif)
+            return std.num.min(if cut == 0 { at - hidden } else { at + cut }, r.stop())
+        }
+        hidden = if p.ink is .Hidden { p.text.len() } else { 0 }
         left += p.w
         at += p.text.len()
     }
-    r.end
+    r.stop()
 }

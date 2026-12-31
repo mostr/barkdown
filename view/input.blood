@@ -66,6 +66,22 @@ priv fn editor_reply(app: barkdown.state.App, e: barkdown.document.Editor, layou
     }
 }
 
+/// Events on a table `h` tall with one cell being edited, as the pen drew it.
+priv fn table_reply(app: barkdown.state.App, e: barkdown.document.Editor, ink: Pen, h: f32, move ev: ui.InputEvent) -> ui.Reply<Msg> {
+    let .Some(cell) = ink.cell else { return typing_reply(ev.kind, ev.mods) }
+    let is_inside = ev.x >= cell.box.x && ev.x < cell.box.x + cell.box.w && ev.y >= cell.box.y && ev.y < cell.box.y + cell.box.h
+    let (x, y) = (ev.x - cell.text.x, ev.y - cell.text.y)
+    match ev.kind {
+        .Down { .. } if !is_inside => rendered_reply(e.block, ink.rows, app.hover, move ev)
+        // Only out of the table does a selection leave the cell.
+        .Move if app.file().dragging => .Send(Msg.Edit(if ev.y > h + 6.0 { .ExtendSpan { down: true } } else if ev.y < -6.0 { .ExtendSpan { down: false } } else {
+            .Caret { at: barkdown.layout.offset_at(cell.layout.rows, x, y, cell.layout.serif), extend: true }
+        }))
+        .Move if !is_inside => rendered_reply(e.block, ink.rows, app.hover, move ev)
+        _ => editor_reply(app, e, cell.layout, ui.InputEvent { x, y, ..ev })
+    }
+}
+
 /// Where in the document the selection goes from the caret to the row drawn
 /// below or above, also in the next block. `.None` when there is no such row.
 priv fn row_target(doc: barkdown.document.Document, e: barkdown.document.Editor, layout: EditorLayout, down: bool) -> Option<u64> {
@@ -99,7 +115,7 @@ priv fn row_key_reply(layout: EditorLayout, key: ui.KeyIn, mods: ui.Mods) -> ui.
         .Up if barkdown.layout.is_soft_wrap(rows, k) => .Send(Msg.Edit(.Caret { at: rows[k - 1].offset_at_x(layout.caret_x, layout.serif), extend }))
         .Down if barkdown.layout.is_soft_wrap(rows, k + 1) => .Send(Msg.Edit(.Caret { at: rows[k + 1].offset_at_x(layout.caret_x, layout.serif), extend }))
         .Home => .Send(Msg.Edit(.Caret { at: rows[k].start, extend }))
-        .End => .Send(Msg.Edit(.Caret { at: rows[k].end, extend }))
+        .End => .Send(Msg.Edit(.Caret { at: rows[k].stop(), extend }))
         _ => key_reply(key, mods)
     }
 }

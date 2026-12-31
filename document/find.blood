@@ -82,10 +82,10 @@ pub fn Find.replace(mut f: Find, mut d: Document) {
     if !f.is_showing(d) || f.at >= f.hits.len() { return f.step(mut d, true) }
     let hit = f.hits[f.at]
     if d.selection() != .Some(hit) { return f.step(mut d, true) }
-    d.replace([hit], f.with)
-    f.replaced += 1
+    let after = d.replace([hit], f.with)
+    if after is .Some(_) { f.replaced += 1 }
     // Not into what was just put there.
-    f.origin = hit.0 + f.with.len()
+    f.origin = after ?? hit.1
     f.search(mut d, f.query.clone())
     if f.hits.is_empty() { f.note = "1 replaced" }
 }
@@ -94,12 +94,12 @@ pub fn Find.replace(mut f: Find, mut d: Document) {
 pub fn Find.replace_all(mut f: Find, mut d: Document) {
     let found = find_all(d.text, f.query)
     if found.is_empty() { return f.search(mut d, f.query.clone()) }
-    d.replace(found, f.with)
-    f.replaced += 1
+    let changes = d.replace(found, f.with) is .Some(_)
+    if changes { f.replaced += 1 }
     f.hits = find_all(d.text, f.query)
     f.at = 0
     f.shown = .None
-    f.note = "${found.len()} replaced"
+    f.note = "${if changes { found.len() } else { 0 }} replaced"
 }
 
 /// Takes the last replacement back and searches again.
@@ -110,22 +110,57 @@ pub fn Find.undo(mut f: Find, mut d: Document) {
     f.search(mut d, f.query.clone())
 }
 
-/// Puts `with` in place of `ranges`, which go from top to bottom.
-pub fn Document.replace(mut d: Document, ranges: Vec<(u64, u64)>, with: str) {
-    if ranges.is_empty() { return }
-    let (start, end) = (ranges[0].0, ranges[ranges.len() - 1].1)
-    let out = ""
+/// Puts `with` in place of `ranges`, which go from top to bottom. Answers where
+/// the first one ends now; `.None` when that changes nothing.
+pub fn Document.replace(mut d: Document, ranges: Vec<(u64, u64)>, with: str) -> Option<u64> {
+    if ranges.is_empty() { return .None }
+    let cells = CellWalk {}
+    let start = ranges[0].0
     let at = start
-    for (from, to) in ranges {
-        out.push(d.text[at..from])
-        out.push(with)
-        at = to
+    let out = ""
+    let first: Option<u64> = .None
+    let k: u64 = 0
+    while k < ranges.len() {
+        let (from, to) = ranges[k]
+        let cell = cells.around(d, from, to)
+        if cell is .Some(c) {
+            // All of a cell at once: what is beside a match decides what has to be
+            // escaped.
+            if k == 0 {
+                start = c.start
+                at = start
+            }
+            out.push(d.text[at..c.start])
+            let text = ""
+            at = c.start
+            while k < ranges.len() && ranges[k].1 <= c.end {
+                text.push(d.text[at..ranges[k].0])
+                text.push(with)
+                at = ranges[k].1
+                k += 1
+                if first is .None { first = .Some(start + out.len() + barkdown.source.in_cell(text).len()) }
+            }
+            text.push(d.text[at..c.end])
+            out.push(barkdown.source.in_cell(text))
+            if barkdown.source.ends_open(text) { out.push(" ") }
+            at = c.end
+        } else {
+            out.push(d.text[at..from])
+            // A table without outer pipes: no cell is known, but a new pipe would
+            // make one.
+            if cells.in_table && !d.text[from..to].contains("|") { out.push(barkdown.source.in_cell(with)) } else { out.push(with) }
+            if first is .None { first = .Some(start + out.len()) }
+            at = to
+            k += 1
+        }
     }
-    if out == d.text[start..end] { return }
+    if out == d.text[start..at] { return .None }
+    let caret = first ?? start
     as_step(mut d, .None) { mut d =>
-        splice(mut d, start, end, out)
-        place(mut d, start + with.len())
+        splice(mut d, start, at, out)
+        place(mut d, caret)
     }
+    .Some(caret)
 }
 
 priv fn show(mut f: Find, mut d: Document) {

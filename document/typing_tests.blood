@@ -29,8 +29,12 @@ test "Enter on a blank line between blocks changes nothing" {
 test "Shift+Enter breaks the line inside a paragraph" {
     assert after_with("on‸e", .Enter, SHIFT) == "on\n‸e"
 }
-test "a table row goes on with another row" {
-    assert after("| a |\n|---|\n| b |‸", .Enter) == "| a |\n|---|\n| b |\n‸"
+test "a table row goes on with another row, in the source as well" {
+    let d = doc("| a |\n|---|\n| b‸ |")
+    let _ = d.toggle_table_source()
+    press(mut d, .End)
+    press(mut d, .Enter)
+    assert drawn(d) == "| a |\n|---|\n| b |\n‸"
 }
 
 test "Enter in a list goes on with its marker" {
@@ -165,7 +169,7 @@ test "Backspace at a block's start and Delete at its end join blocks" {
     assert after("one‸\n\ntwo", .Delete) == "one‸two"
     assert after("> q\n\n‸two", .Backspace) == "> q‸two"
     assert after("‸one", .Backspace) == "‸one"
-    // Code, tables and rules are stepped into, not joined.
+    // Code and rules are stepped into, not joined.
     assert after("```\na\n```\n\n‸two", .Backspace) == "```\na‸\n```\n\ntwo"
 }
 test "cut and copy hand over the text, nothing selected hands over nothing" {

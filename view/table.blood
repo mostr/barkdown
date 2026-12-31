@@ -4,6 +4,19 @@ namespace barkdown.view
 /// Half the space between two columns.
 priv const CELL_PAD_X: f32 = 12.0
 
+/// No column is narrower, so that an empty one can be seen and written in.
+priv const LEAST_W: f32 = 44.0
+
+/// Where the cell being edited is in the block, and its text in that.
+priv struct EditedCell {
+    box: ui.Rect
+    text: ui.Rect
+    layout: EditorLayout
+}
+
+/// The node of a cell in the table that is block `ix`.
+priv fn cell_id(ix: u64, row: u64, column: u64) -> ui.Id { block_id(ix).child("tbl").index(row).index(column).child("cell") }
+
 /// The first column starts at the margin, with the rest of the text.
 priv fn cell_left(column: u64) -> f32 { if column == 0 { 0.0 } else { CELL_PAD_X } }
 
@@ -15,24 +28,41 @@ fn Pen.render_table(mut p: Pen, rows: Vec<Vec<barkdown.blocks.Cell>>, aligns: Ve
     v.col("tbl", ui.Box { w: .Fixed(at.width), style: v.style(ui.Style { clip_children: true }) }) { mut v =>
         for ri in 0..rows.len() {
             let tallest = line_h
+            let edited: Option<EditedCell> = .None
             v.row_ix(ri, ui.Box { w: .Fill, align: .Start }) { mut v =>
                 let x = at.x
                 for ci in 0..widths.len() {
                     v.col_ix(ci, ui.Box { w: .Fixed(widths[ci]), pad: ui.Insets { left: cell_left(ci), top: barkdown.layout.CELL_PAD_Y, right: CELL_PAD_X, bottom: barkdown.layout.CELL_PAD_Y, specified: true } }) { mut v =>
                         let from = p.rows.len()
-                        if ci < rows[ri].len() && !rows[ri][ci].runs.is_empty() {
-                            let spot = Spot { x: x + cell_left(ci), y: y + barkdown.layout.CELL_PAD_Y, width: widths[ci] - cell_left(ci) - CELL_PAD_X, align: aligns.get(ci) ?? .None, ..at }
+                        let spot = Spot { x: x + cell_left(ci), y: y + barkdown.layout.CELL_PAD_Y, width: widths[ci] - cell_left(ci) - CELL_PAD_X, align: aligns.get(ci) ?? .None, ..at }
+                        if p.editor_in(ri, ci) is .Some(e) {
+                            let layout = lay_out_cell(e, ri == 0, spot, look, mut v)
+                            let h: f32 = 0.0
+                            v.col("cell", ui.Box { w: .Fill }) { mut v => h = paint_editor(e, layout, "", .None, look, spot.width, mut v) }
+                            tallest = std.num.max(tallest, h)
+                            // It is not there to be clicked on: see `table_reply`.
+                            p.rows.push(barkdown.layout.RenderedRow { x: spot.x, y: spot.y, w: spot.width, h, at: e.start })
+                            edited = .Some(EditedCell { box: ui.Rect.new(x, y, widths[ci], 0.0), text: ui.Rect.new(spot.x, spot.y, spot.width, h), layout })
+                        } else if ci < rows[ri].len() && !rows[ri][ci].runs.is_empty() {
                             // The header row is bold.
                             let runs = if ri == 0 { in_bold(rows[ri][ci].runs) } else { rows[ri][ci].runs.clone() }
                             tallest = std.num.max(tallest, p.render_runs(runs, barkdown.layout.BODY_PT * look.scale, spot, mut v))
                         } else {
                             v.spacer("e", .Fill, .Fixed(line_h))
-                            p.rows.push(barkdown.layout.RenderedRow { x: x + cell_left(ci), y: y + barkdown.layout.CELL_PAD_Y, w: widths[ci] - cell_left(ci) - CELL_PAD_X, h: line_h, at: p.block_start() + rows[ri][std.num.min(ci, rows[ri].len() - 1)].start, is_void: true })
+                            // One that the row lacks is behind its last pipe.
+                            let start = p.block_start() + rows[ri][std.num.min(ci, rows[ri].len() - 1)].start
+                            let there = if ci < rows[ri].len() { start } else { barkdown.source.line_end(p.app.file().doc.text, start) }
+                            p.rows.push(barkdown.layout.RenderedRow { x: spot.x, y: spot.y, w: spot.width, h: line_h, at: there })
                         }
                         if ci > 0 { p.rows[from].follows = .Cell }
                     }
                     x += widths[ci]
                 }
+            }
+            // A click anywhere in the row's height is a click in the cell.
+            if move edited is .Some(c) {
+                c.box.h = tallest + 2.0 * barkdown.layout.CELL_PAD_Y
+                p.cell = .Some(move c)
             }
             y += tallest + 2.0 * barkdown.layout.CELL_PAD_Y
             if ri + 1 < rows.len() {
@@ -45,25 +75,51 @@ fn Pen.render_table(mut p: Pen, rows: Vec<Vec<barkdown.blocks.Cell>>, aligns: Ve
     y - at.y
 }
 
+/// The editor, if it is on this cell.
+priv fn Pen.editor_in(p: Pen, row: u64, column: u64) -> Option<barkdown.document.Editor> {
+    if p.editor is .Some(e) && e.area == (barkdown.document.Area.Cell { row, column }) { .Some(e.clone()) } else { .None }
+}
+
 /// One width per column for every row, so the columns line up. Measured in
 /// bold, the widest a cell can be.
 priv fn Pen.column_widths(p: Pen, rows: Vec<Vec<barkdown.blocks.Cell>>, avail: f32, mut v: ui.View<Msg>) -> Vec<f32> {
     let look = p.app.look()
     let widths: Vec<f32> = []
-    for row in rows {
-        for ci in 0..row.len() {
-            let w = cell_left(ci) + CELL_PAD_X + 1.0
-            for run in in_bold(row[ci].runs) {
-                w += if run.image is .Some(target) && p.picture(target) is .Some(pic) {
-                    pic.fit(avail, look.scale).w
-                } else {
-                    v.measure_text(run.text, font_for(run.style, look, barkdown.layout.BODY_PT * look.scale))
+    let n = rows.fold(0u64) { most, row => std.num.max(most, row.len()) }
+    for ci in 0..n { widths.push(cell_left(ci) + CELL_PAD_X + LEAST_W * look.scale) }
+    for ri in 0..rows.len() {
+        for ci in 0..n {
+            let w: f32 = 0.0
+            if p.editor_in(ri, ci) is .Some(e) {
+                // Its source, and the caret behind it.
+                w = barkdown.layout.cell_rows(e.text, std.f32.MAX, look.scale, tight(look), true) { t, style, size => v.measure_text(t, font_for(style, look, size)) }.fold(w) { most, r => std.num.max(most, r.w + CARET_W) }
+            } else if ci < rows[ri].len() {
+                let line: f32 = 0.0
+                for run in in_bold(rows[ri][ci].runs) {
+                    line = if run.hard { 0.0 } else if run.image is .Some(target) && p.picture(target) is .Some(pic) {
+                        line + pic.fit(avail, look.scale).w
+                    } else {
+                        line + v.measure_text(run.text, font_for(run.style, look, barkdown.layout.BODY_PT * look.scale))
+                    }
+                    w = std.num.max(w, line)
                 }
             }
-            if ci == widths.len() { widths.push(w) } else { widths[ci] = std.num.max(widths[ci], w) }
+            widths[ci] = std.num.max(widths[ci], cell_left(ci) + CELL_PAD_X + 1.0 + w)
         }
     }
     barkdown.layout.fit_columns(widths, avail)
+}
+
+/// The source of a cell where its text is drawn, aligned like that.
+priv fn lay_out_cell(e: barkdown.document.Editor, is_header: bool, at: Spot, look: barkdown.state.Look, mut v: ui.View<Msg>) -> EditorLayout {
+    let rows = barkdown.layout.cell_rows(e.text, at.width, look.scale, tight(look), is_header) { t, style, size => v.measure_text(t, font_for(style, look, size)) }
+    for r in mut rows {
+        let spare = std.num.max(at.width - r.w, 0.0)
+        r.x += match at.align { .Right => spare, .Center => spare / 2.0, _ => 0.0 }
+    }
+    let caret_row = barkdown.layout.row_of(rows, e.sel.caret)
+    let caret_x = x_of(rows[caret_row], e.sel.caret, look, mut v)
+    EditorLayout { rows, caret_row, caret_x, goal_x: caret_x, serif: look.serif, plain: false }
 }
 
 priv fn in_bold(runs: Vec<barkdown.blocks.Run>) -> Vec<barkdown.blocks.Run> {

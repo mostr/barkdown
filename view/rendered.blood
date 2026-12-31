@@ -18,6 +18,10 @@ struct Pen {
     block: u64
     tasks: u64 = 0
     rows: Vec<barkdown.layout.RenderedRow> = []
+    /// The cell being edited, in the table that is drawn.
+    editor: Option<barkdown.document.Editor> = .None
+    /// Where that ended up.
+    cell: Option<EditedCell> = .None
 }
 
 /// Where a node draws inside its block, and how its text sits.

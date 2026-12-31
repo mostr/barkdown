@@ -54,9 +54,8 @@ const PASTES: [str; 7] = ["x\n\ny", "```\nq\n```", "\n", "- l1\n- l2", "| a |\n|
 
 fn unmarked(t: str) -> str { t.replace("*", "").replace("_", "").replace("\n", "") }
 
-fn session(seed: u64, steps: u64) -> str {
+fn session(seed: u64, steps: u64, start: str) -> str {
     let r = seed * 7919 + 17
-    let start = SEEDS[seed % 9]
     let m = barkdown.document.Document.new(start)
     let log: str = "seed ${seed}:"
     for step in 0..steps {
@@ -65,6 +64,8 @@ fn session(seed: u64, steps: u64) -> str {
         let plain = ui.Mods {}
         let shift = ui.Mods { shift: true }
         let before = m.text.clone()
+        // A row that lacks the cell gets it with the first mark.
+        let adds_cell = m.editor is .Some(e) && e.is_cell() && e.text.is_empty()
         log.push(" ${op}/${n % 14}")
         if m.editor is .None || op == 0 {
             let c = if m.blocks.len() == 0 { 1 } else { m.blocks.len() }
@@ -84,7 +85,7 @@ fn session(seed: u64, steps: u64) -> str {
         else if op == 17 { m.enter_end() }
         else if op == 18 { let _ = m.key(.Enter, plain) }
         else if op == 19 { let _ = m.key(.Char { ch: 'z' }, ui.Mods { cmd: true, shift: n % 2 == 0 }) }
-        else if op == 20 { if n % 5 == 0 { let _ = m.key(.Char { ch: 'a' }, ui.Mods { cmd: true }) } }
+        else if op == 20 { if n % 5 == 0 { let _ = m.key(.Char { ch: 'a' }, ui.Mods { cmd: true }) } else if n % 5 == 1 { let _ = m.toggle_table_source() } }
         else if op == 21 { let _ = m.key(.Char { ch: 'b' }, ui.Mods { cmd: true }) }
         else if op == 22 { let _ = m.key(.Char { ch: 'i' }, ui.Mods { cmd: true }) }
         else if op == 23 { let _ = m.key(if n % 2 == 0 { ui.KeyIn.Up } else { ui.KeyIn.Down }, ui.Mods { cmd: true, shift: n % 3 > 0 }) }
@@ -96,7 +97,7 @@ fn session(seed: u64, steps: u64) -> str {
         else { let _ = m.key(.End, plain) }
         // Formatting only ever adds or removes marks (and, on a new line at the
         // end, the blank line before it).
-        if (op == 21 || op == 22) && unmarked(before) != unmarked(m.text) { return "format ate text: before=${before.replace("\n", "\\n")} after=${m.text.replace("\n", "\\n")} ${log}" }
+        if (op == 21 || op == 22) && !adds_cell && unmarked(before) != unmarked(m.text) { return "format ate text: before=${before.replace("\n", "\\n")} after=${m.text.replace("\n", "\\n")} ${log}" }
         let bad = fault(m)
         if bad.len() > 0 { return "${bad}: op ${op}/${n} before=${before.replace("\n", "\\n")} after=${m.text.replace("\n", "\\n")} ${log}" }
     }
@@ -108,9 +109,20 @@ fn session(seed: u64, steps: u64) -> str {
 
 fn sessions(from: u64, to: u64) -> str {
     let s = from
-    while s < to { let r = session(s, 60); if r.len() > 0 { return r }
+    while s < to { let r = session(s, 60, SEEDS[s % 9]); if r.len() > 0 { return r }
         s += 1 }
     ""
+}
+
+const TABLES: [str; 4] = [
+    "| a | b |\n|---|---|\n| 1 | 2 |"
+    "x\n\n|a||\n|:-|-:|\n| `c` | `d\\|e` | f |\n| ż |\n\ny"
+    "| a<br>b | c\\\\ |\n|---|---|\n|  |  |\n"
+    "a | b\n--|--\n1 | 2\n\n  | c |\n  |---|\n  | d |"
+]
+
+test "random edits in tables keep the editor and document in step" {
+    for s in 0..400 { assert session(s, 60, TABLES[s % 4]) == "" }
 }
 
 test "random edits keep the editor and document in step (a)" { assert sessions(0, 250) == "" }

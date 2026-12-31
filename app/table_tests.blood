@@ -24,3 +24,133 @@ test "Cmd+Opt+T with the find box open gives the keyboard to the table" {
     say(mut d, "x")
     assert d.app.file().doc.text == "one\n\n| x |  |\n|---|---|\n|  |  |"
 }
+
+const TABLE: str = "| aa | bb |\n|---|---|\n| cc |  |\n| dd |"
+
+/// Presses and lets go at the middle of `r`.
+fn click_middle(mut d: Desk, r: ui.Rect) {
+    send(mut d, ui.Input.Down { x: r.x + r.w / 2.0, y: r.y + r.h / 2.0 })
+    send(mut d, ui.Input.Up { x: r.x + r.w / 2.0, y: r.y + r.h / 2.0 })
+}
+
+test "a table stays drawn while a cell is edited, and nothing in it moves" {
+    let d = open("${TABLE}\n\nend")
+    let (bb, cc, end) = (word_rect(d, "bb"), word_rect(d, "cc"), word_rect(d, "end"))
+    let _ = click_word(mut d, "aa")
+    assert is_editing(d) && word_rect(d, "aa").x < 0.0
+    for (word, was) in [("bb", bb), ("cc", cc), ("end", end)] {
+        let now = word_rect(d, word)
+        assert (now.x - was.x).abs() < 0.5 && (now.y - was.y).abs() < 0.5
+    }
+    say(mut d, "x")
+    assert d.app.file().doc.text.starts_with("| xaa | bb |")
+}
+test "a click in an empty or missing cell goes there" {
+    for (row, want) in [("cc", "| cc | x |"), ("dd", "| dd | x |")] {
+        let d = open(TABLE)
+        let (bb, at) = (word_rect(d, "bb"), word_rect(d, row))
+        click_middle(mut d, ui.Rect.new(bb.x, at.y, bb.w, at.h))
+        say(mut d, "x")
+        assert d.app.file().doc.text.contains(want)
+    }
+}
+test "a click in another cell goes there, also from the cell being edited" {
+    let d = open(TABLE)
+    let _ = click_word(mut d, "aa")
+    assert click_word(mut d, "cc").starts_with("cc")
+    assert click_word(mut d, "bb").starts_with("bb")
+}
+test "the caret of a cell is found where its text is" {
+    let d = open(TABLE)
+    let bb = word_rect(d, "bb")
+    let _ = click_word(mut d, "bb")
+    let at = rect(d, barkdown.view.caret_of(d.app.file().doc.editor ?? barkdown.document.Editor.new(0, 0, "", 0)))
+    assert (at.x - bb.x).abs() < 1.0 && (at.y - bb.y).abs() < 6.0
+}
+test "a drag in a cell selects there, one out of the table goes on in the source" {
+    let d = open("| some words | bb |\n|---|---|\n| cc | dd |\n\nend")
+    let (some, cc, end) = (word_rect(d, "some"), word_rect(d, "cc"), word_rect(d, "end"))
+    send(mut d, ui.Input.Down { x: some.x + 1.0, y: some.y + some.h / 2.0 })
+    send(mut d, ui.Input.Move { x: some.x + some.w - 0.5, y: some.y + some.h / 2.0 })
+    assert drawn(d.app.file().doc).starts_with("| «some» words")
+    send(mut d, ui.Input.Move { x: some.x + some.w - 0.5, y: cc.y + cc.h / 2.0 })
+    assert d.app.file().doc.editor is .Some(e) && e.text == "some words"
+    send(mut d, ui.Input.Move { x: some.x + some.w, y: end.y + 60.0 })
+    assert d.app.file().doc.editor is .Some(e) && e.last_block() == 1
+}
+test "the source switch has a shortcut, and a setting for good" {
+    let d = open(TABLE)
+    let _ = click_word(mut d, "aa")
+    hit(mut d, .Char { ch: '/' }, CMD)
+    assert d.app.file().doc.editor is .Some(e) && e.text == TABLE
+    hit(mut d, .Char { ch: '/' }, CMD)
+    assert d.app.file().doc.editor is .Some(e) && e.text == "aa"
+    let app = showing(TABLE)
+    app.config = barkdown.config.parse("tables = source\nmode = edit")
+    assert app.config.problems.is_empty()
+    let s = open_in(move app, 800.0, 600.0)
+    let _ = click_word(mut s, "aa")
+    assert s.app.file().doc.editor is .Some(e) && e.text == TABLE
+}
+test "leaving reading mode with the caret in a table goes on in the cell" {
+    let d = reading(TABLE)
+    let r = word_rect(d, "bb")
+    click_middle(mut d, r)
+    hit(mut d, .Char { ch: 'e' }, CMD)
+    assert d.app.file().doc.editor is .Some(e) && e.text == "bb"
+}
+test "a line break in a cell is drawn, while reading and while editing" {
+    let d = open("| one<br>two | x |\n|---|---|")
+    let (one, two) = (word_rect(d, "one"), word_rect(d, "two"))
+    assert two.y > one.y + 5.0 && (two.x - one.x).abs() < 0.5
+    let _ = click_word(mut d, "one")
+    let before = rect(d, barkdown.view.block_id(0)).h
+    hit(mut d, .End, PLAIN)
+    hit(mut d, .Enter, SHIFT)
+    assert rect(d, barkdown.view.block_id(0)).h > before + 10.0
+}
+test "End stays on its line of a cell, before the break" {
+    let d = open("| one<br>two | x |\n|---|---|")
+    let _ = click_word(mut d, "one")
+    hit(mut d, .End, PLAIN)
+    hit(mut d, .End, PLAIN)
+    assert drawn(d.app.file().doc).starts_with("| one‸<br>two")
+    hit(mut d, .Down, PLAIN)
+    assert drawn(d.app.file().doc).starts_with("| one<br>two‸")
+}
+test "a click into a selected table goes to a cell" {
+    let d = open("${TABLE}\n\nend")
+    let _ = click_word(mut d, "end")
+    hit(mut d, .Backspace, PLAIN)
+    assert d.app.file().doc.editor is .Some(e) && e.selected() == TABLE
+    click_block(mut d, 0)
+    assert d.app.file().doc.editor is .Some(e) && e.is_cell()
+}
+/// What the editor paints, in one.
+fn cell_paint(d: Desk) -> str { std.text.join(painted(d), "") }
+test "the backslash of a pipe is not shown in a cell, only in the source" {
+    let d = open("| aa | `x\\|y` |\n|---|---|\n| cc | dd |")
+    let _ = click_word(mut d, "aa")
+    hit(mut d, .End, PLAIN)
+    say(mut d, "|b")
+    assert d.app.file().doc.text.starts_with("| aa\\|b |") && cell_paint(d) == "aa|b"
+    hit(mut d, .Tab, PLAIN)
+    assert cell_paint(d).contains("x|y") && !cell_paint(d).contains("\\")
+    hit(mut d, .Char { ch: '/' }, CMD)
+    assert cell_paint(d).contains("\\")
+}
+test "a click beside a pipe in a cell lands on the nearer side of it" {
+    let d = open("| aa\\|bb |\n|---|")
+    let _ = click_block(mut d, 0)
+    let r = rect(d, barkdown.view.block_id(0))
+    let w = 0.6 * barkdown.layout.BODY_PT
+    for (at, want) in [(2.2f32, "| aa‸\\|bb |"), (2.8, "| aa\\|‸bb |"), (4.2, "| aa\\|b‸b |")] {
+        for start in [0.0f32, 6.0] {
+            for x in [start, at] {
+                send(mut d, ui.Input.Down { x: r.x + x * w, y: r.y + 20.0 })
+                send(mut d, ui.Input.Up { x: r.x + x * w, y: r.y + 20.0 })
+            }
+            assert drawn(d.app.file().doc).starts_with(want)
+        }
+    }
+}

@@ -217,7 +217,7 @@ priv fn show_caret(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.A
     if w.rect_of(barkdown.view.mark_id(app.file().doc.focus() ?? 0, 0)) is .Some(mark) { target = mark }
     // Of a block too tall to show whole, its start.
     if app.is_reading() { target.h = std.num.min(target.h, view.h / 2.0) }
-    if target.h + 2.0 * MARGIN > view.h && w.rect_of(barkdown.view.caret_id(id)) is .Some(line) { target = line }
+    if target.h + 2.0 * MARGIN > view.h && app.file().doc.editor is .Some(e) && w.rect_of(barkdown.view.caret_of(e)) is .Some(line) { target = line }
     let dy = distance_into(view, target, MARGIN)
     scroll_by(mut w, mut app, view, dy)
     // Far away: be there at once instead of rushing past everything.

@@ -1,6 +1,8 @@
 /// Making tables, so that nobody has to know the Markdown for them.
 namespace barkdown.document
 
+/// Room to type in, and the pipe after it.
+priv const EMPTY_CELL: str = "  |"
 /// The first cell of a row, after its pipe and a space.
 priv const FIRST_CELL: u64 = 2
 
@@ -8,7 +10,7 @@ priv const FIRST_CELL: u64 = 2
 /// one, the caret in its first cell. False where it would only be text, as after
 /// a code block that nothing closes.
 pub fn Document.insert_table(mut d: Document) -> bool {
-    let table = "|  |  |${empty_rows(2).0}"
+    let table = "${empty_row(2)}${empty_rows(2).0}"
     if d.blocks.is_empty() {
         put_table(mut d, 0, d.text.len(), "", table)
         return true
@@ -46,15 +48,25 @@ priv fn rest_of_table(d: Document, e: Editor) -> Option<(str, u64)> {
 /// The dashes and an empty row under a header, and how far from their end the
 /// first cell is.
 priv fn empty_rows(columns: u64) -> (str, u64) {
-    let row = "  |".repeat(columns)
-    ("\n|${"---|".repeat(columns)}\n|${row}", row.len() - 1)
+    let row = empty_row(columns)
+    ("\n|${"---|".repeat(columns)}\n${row}", row.len() - FIRST_CELL)
 }
 
-/// Where the header ends when the caret is where `rest_of_table` left it, with
-/// nothing typed since.
-priv fn untouched_header(e: Editor) -> Option<u64> {
-    if !e.is_one_block() || e.has_selection() { return .None }
-    let end = barkdown.source.line_end(e.text, 0)
-    let (rows, back) = empty_rows(barkdown.blocks.row_cells(e.text[0..end]).len())
-    if e.text[end..] == rows && e.sel.caret + back == e.text.len() { .Some(end) } else { .None }
+priv fn empty_row(columns: u64) -> str { "|${EMPTY_CELL.repeat(columns)}" }
+
+/// Takes the rows that Enter added under a header away again, if nothing was typed
+/// since, and goes on in the source: whoever draws the line of dashes too wants to
+/// write it all.
+priv fn take_back_rows(mut d: Document) -> bool {
+    let .Some(e) = d.editor else { return false }
+    if e.has_selection() || e.is_gap() || e.last_block() != e.block || e.block >= d.blocks.len() { return false }
+    let ix = e.block
+    let (start, end) = (d.blocks[ix].start, content_end(d, ix))
+    let header = barkdown.source.line_end(d.text, start)
+    let (rows, back) = empty_rows(barkdown.blocks.row_cells(d.text[start..header]).len())
+    if d.text[header..end] != rows || e.start + e.sel.caret + back != end { return false }
+    splice(mut d, header, end, "\n|")
+    switch_table(mut d, ix, true)
+    place(mut d, header + 2)
+    true
 }

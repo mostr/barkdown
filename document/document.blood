@@ -12,6 +12,10 @@ pub struct Document {
     pub version: u64 = 1
     /// Whitespace-separated words in the text.
     pub words: u64 = 0
+    /// Tables are edited as source, not cell by cell.
+    pub tables_in_source: bool = false
+    /// The table that is edited the other way, while the caret is in it.
+    switched: Option<u64> = .None
     history: History = History {}
     /// What the last few changes left as it was, the newest last.
     kept: Vec<barkdown.blocks.Kept> = []
@@ -44,6 +48,7 @@ pub fn Document.kept_since(d: Document, version: u64) -> barkdown.blocks.Kept {
 /// Puts the caret into block `block`. An empty document takes block 0 as a
 /// virtual one.
 pub fn Document.enter(mut d: Document, block: u64, caret: u64) -> bool {
+    if d.switched != .Some(block) || d.blocks.is_empty() { d.switched = .None }
     if d.blocks.is_empty() {
         if block != 0 { return false }
         d.editor = .Some(Editor.new(0, d.text.len(), "", caret))
@@ -51,7 +56,12 @@ pub fn Document.enter(mut d: Document, block: u64, caret: u64) -> bool {
     }
     if block >= d.blocks.len() { return false }
     add_code_line(mut d, block)
-    d.editor = .Some(editor_on(d, block, caret))
+    let at = edit_range(d, block).0 + caret
+    let e = editor_for(d, block, at, at)
+    e.set_caret(if at > e.start { at - e.start } else { 0 }, false)
+    // Undo takes cells one by one.
+    if e.is_cell() { d.history.streak = .None }
+    d.editor = .Some(move e)
     true
 }
 
@@ -63,7 +73,10 @@ pub fn Document.blank() -> Document {
 }
 
 /// Back to just reading.
-pub fn Document.leave(mut d: Document) { d.editor = .None }
+pub fn Document.leave(mut d: Document) {
+    d.editor = .None
+    d.switched = .None
+}
 
 /// Opens a fresh line after the last block. The text only changes once
 /// something is typed.
@@ -210,6 +223,7 @@ priv fn on_editor(mut d: Document, change: |mut Editor| -> ()) {
 /// the caret landed: on a block, or in the gap after one.
 priv fn sync(mut d: Document) {
     let .Some(e) = std.mem.replace(mut d.editor, .None) else { return }
+    if e.area is .Cell { row, column } { return sync_cell(mut d, move e, row, column) }
     let start = std.num.min(e.start, d.text.len())
     let end = std.num.clamp(e.end, start, d.text.len())
     let caret = start + e.sel.caret

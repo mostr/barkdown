@@ -1,0 +1,103 @@
+/// The rows of a table as they are written.
+namespace barkdown.source
+
+/// One row: what is between its pipes, spaces included, and the end of the last
+/// pipe.
+pub struct TableRow {
+    pub cells: Vec<md.Span>
+    pub end: u64
+}
+
+/// The rows of the table `text`, its line of dashes left out. `.None` unless each
+/// begins and ends with a pipe: without those, the text of a cell could change
+/// what the line is.
+pub fn table_rows(text: str) -> Option<Vec<TableRow>> {
+    let rows: Vec<TableRow> = []
+    let at: u64 = 0
+    let line: u64 = 0
+    while at < text.len() {
+        let end = line_end(text, at)
+        if line != 1 { rows.push(table_row(text, at, end)?) }
+        line += 1
+        at = end + 1
+    }
+    if line < 2 { .None } else { .Some(rows) }
+}
+
+priv fn table_row(text: str, from: u64, to: u64) -> Option<TableRow> {
+    let at = skip_spaces(text, from, to)
+    if at >= to || text.byte(at) != '|' { return .None }
+    let cells: Vec<md.Span> = []
+    let start = at + 1
+    let i = start
+    while i < to {
+        if text.byte(i) == '\\' {
+            i += 2
+            continue
+        }
+        if text.byte(i) == '|' {
+            cells.push(md.Span { start, end: i })
+            start = i + 1
+        }
+        i += 1
+    }
+    // What follows the last pipe would be one more cell.
+    if cells.is_empty() || !text[start..to].trim().is_empty() { .None } else { .Some(TableRow { cells, end: start }) }
+}
+
+/// The text of a cell without the spaces around it. In an empty one, behind the
+/// first of them.
+pub fn cell_text(text: str, cell: md.Span) -> md.Span {
+    let from = cell.start
+    let to = cell.end
+    while from < to && is_blank(text.byte(from)) { from += 1 }
+    if from == to { from = std.num.min(cell.start + 1, cell.end); return md.Span { start: from, end: from } }
+    while is_blank(text.byte(to - 1)) { to -= 1 }
+    md.Span { start: from, end: to }
+}
+
+/// `text` as it can stand in a cell: on one line, and no pipe ends it.
+pub fn in_cell(text: str) -> str {
+    if !text.contains("|") && !text.contains("\n") { return text.clone() }
+    let out = ""
+    let from: u64 = 0
+    let i: u64 = 0
+    while i < text.len() {
+        let b = text.byte(i)
+        if b == '\\' && i + 1 < text.len() && text.byte(i + 1) != '\n' {
+            i += 1
+        } else if b == '|' || b == '\n' {
+            out.push(text[from..i])
+            // A backslash before the tag would make it text.
+            if b == '\n' && ends_open(text[from..i]) { out.push(" ") }
+            out.push(if b == '|' { "\\|" } else { "<br>" })
+            from = i + 1
+        }
+        i += 1
+    }
+    out.push(text[std.num.min(from, text.len())..])
+    out
+}
+
+/// Whether `at` is between the two characters of a `\|`.
+pub fn is_in_pipe(text: str, at: u64) -> bool { at < text.len() && text.byte(at) == '|' && ends_open(text[0..at]) }
+
+/// Whether a backslash at the end of `text` would escape what comes next.
+pub fn ends_open(text: str) -> bool {
+    let n: u64 = 0
+    while n < text.len() && text.byte(text.len() - 1 - n) == '\\' { n += 1 }
+    n % 2 == 1
+}
+
+/// The length of the `<br>` at `at`, 0 when there is none.
+pub fn br_len(text: str, at: u64, to: u64) -> u64 {
+    let end = std.num.min(at + 6, to)
+    if at + 4 > end || !text.is_char_boundary(end) && text.byte(at) != '<' { return 0 }
+    for tag in ["<br>", "<br/>", "<br />"] {
+        if at + tag.len() > to { continue }
+        let same = true
+        for k in 0..tag.len() { if std.text.ascii_lower(text.byte(at + k)) != tag.byte(k) { same = false } }
+        if same { return tag.len() }
+    }
+    0
+}
