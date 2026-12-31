@@ -135,3 +135,68 @@ test "a definition elsewhere turns a callout into a link and back" {
     let there = "${text[..at + 1]}!${text[at + 1..]}"
     assert update_fault(mut blocks, there, at + 1, at + 2, "") == ""
 }
+
+/// The caret as it is painted.
+fn painted_caret(d: Desk) -> ui.Rect {
+    let decl = d.w.slab.v.decl
+    for p in decl.paints {
+        if p.mark.at.w != 1.5 { continue }
+        let around = rect(d, decl.id[p.node.to_u64()])
+        return ui.Rect.new(around.x + p.mark.at.x, around.y + p.mark.at.y, 1.5, p.mark.at.h)
+    }
+    ui.Rect.new(-1.0, -1.0, 0.0, 0.0)
+}
+/// What is wrong with the caret: it has to be seen, and no bar may cover it.
+fn caret_fault(d: Desk) -> str {
+    if d.app.file().doc.editor is .None { return "" }
+    let c = painted_caret(d)
+    if c.h <= 0.0 { return "no caret" }
+    if c.x < 1.0 || c.x > 799.0 { return "off the page" }
+    let k: u64 = 0
+    while live_bar(d, k).w > 0.0 {
+        let bar = live_bar(d, k)
+        if c.x < bar.x + bar.w && c.x + c.w > bar.x && c.y < bar.y + bar.h && c.y + c.h > bar.y { return "under a bar" }
+        k += 1
+    }
+    ""
+}
+test "the caret can be seen wherever a key takes it" {
+    let quotes = ["> [!NOTE]\n> one two", "> [!TIP]\n>\n> one\n>\n> - [ ] two\n> - three", "> [!CAUTION]\n> ```sh\n> rm x\n> ```", "> plain\n> quote", "> a\n>\n> > b\n> c", ">tight", "- item\n\n  > inside", "> ${"long words ".repeat(20)}"]
+    let keys: Vec<(ui.KeyIn, ui.Mods)> = [(.Down, PLAIN), (.Up, PLAIN), (.Right, PLAIN), (.Left, PLAIN), (.Down, OPT), (.Up, OPT), (.Left, OPT), (.Right, OPT), (.Left, CMD), (.Right, CMD), (.Home, PLAIN), (.End, PLAIN), (.Up, CMD), (.Down, CMD), (.Down, SHIFT), (.Left, SHIFT)]
+    for q in quotes {
+        let d = open("above\n\n${q}\n\nbelow")
+        click_block(mut d, 0)
+        // All the way through and back, with every other key in between.
+        for (way, back) in [(ui.KeyIn.Down, ui.KeyIn.Up), (.Right, .Left)] { for step in 0..24u64 {
+            hit(mut d, if step < 12 { way } else { back }, PLAIN)
+            assert caret_fault(d) == ""
+            let (key, mods) = keys[(step * 7 + 3) % keys.len()]
+            hit(mut d, key, mods)
+            assert caret_fault(d) == ""
+        } }
+        assert d.app.file().doc.text == "above\n\n${q}\n\nbelow"
+    }
+}
+test "a click beside the text of a quote shows the caret" {
+    for x in [-2.0f32, 0.0, 1.5, 4.0, 12.0, 19.0, 24.0] {
+        let d = open("> [!NOTE]\n> one\n\n> two")
+        for ix in [0u64, 1, 1, 0, 0] {
+            let r = rect(d, barkdown.view.block_id(ix))
+            for y in [r.y + 14.0, r.y + 20.0] {
+                send(mut d, ui.Input.Down { x: r.x + x, y })
+                send(mut d, ui.Input.Up { x: r.x + x, y })
+                assert caret_fault(d) == ""
+            }
+        }
+    }
+}
+test "what is typed after moving into a callout is in it" {
+    for (key, times) in [(ui.KeyIn.Down, 1u64), (.Down, 2), (.Right, 6)] {
+        let d = open("above\n\n> [!NOTE]\n> one")
+        click_word(mut d, "above")
+        hit(mut d, .End, PLAIN)
+        for _ in 0..times { hit(mut d, key, PLAIN) }
+        say(mut d, "x")
+        assert std.text.join([line.clone() for line in d.app.file().doc.text.split("\n") if !line.starts_with(">")], "|") == "above|"
+    }
+}

@@ -146,6 +146,23 @@ pub fn Document.step_block(mut d: Document, down: bool) {
     } else {
         enter_from_below(mut d, e.block - 1)
     }
+    d.leave_marks(.None)
+}
+
+/// Takes a caret that was moved in among the `>`s of a quote to the text behind
+/// them: they are drawn as a bar, and what is typed before them ends the quote.
+/// Only from right behind them, where the selection `left_from` was, does it go
+/// on to the start of the line: there a line can be put above the quote.
+pub fn Document.leave_marks(mut d: Document, left_from: Option<(u64, u64)>) {
+    let .Some(e) = d.editor else { return }
+    if e.has_selection() || e.is_gap() || e.is_code() { return }
+    // In HTML a `>` is drawn as it is.
+    if e.block < d.blocks.len() && (d.blocks[e.block].node.is_code() || d.blocks[e.block].node is .Raw { .. }) { return }
+    let start = barkdown.source.line_start(e.text, e.sel.caret)
+    let body = barkdown.source.quote_body(e.text, start, barkdown.source.line_end(e.text, start))
+    if e.sel.caret >= body { return }
+    let goes_on = if left_from is .Some((_, was)) { was > e.start + start && was <= e.start + body } else { false }
+    d.set_caret(if goes_on { start } else { body }, false)
 }
 
 /// Puts the caret on the heading that the link fragment `slug` names.

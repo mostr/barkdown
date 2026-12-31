@@ -94,9 +94,11 @@ Barkdown draws the five kinds as callouts. These are pictures of the app:
 | Ordinary quotes look as before | The earlier tests for them still pass |
 | All five kinds feel like Barkdown | Yes, said the owner |
 
-All 582 tests pass, 12 of them new.
+All 588 tests pass, 18 of them new.
 
 **Found on the way:** the first version passed every test, but the coloured box was missing in the app. It showed only in a picture of the real window. The box has a test of its own now.
+
+**Found by the owner and fixed:** moving into a callout with the arrow keys hid the cursor. It stood before the `>`, under the bar, and typing there broke the quote. All quotes had this problem before. Keys now go to the text. Left still goes in front of the `>`, to write above a quote, and the cursor is drawn beside the bar there. Checked in the app with real key presses, and a test looks for a hidden cursor in eight kinds of quote.
 
 **Good to know:** while a callout is edited, it looks like an ordinary quote, without its colour. While a selection reaches from a callout into the next block, its text moves a little.
 

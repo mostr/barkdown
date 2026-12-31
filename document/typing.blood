@@ -43,7 +43,13 @@ pub fn Document.key(mut d: Document, key: ui.KeyIn, mods: ui.Mods) -> Outcome {
         _ => ()
     }
     let deletes = mods == (ui.Mods {}) && (key is .Backspace || key is .Delete)
-    as_step(mut d, if deletes { .Delete } else { .None }) { mut d => apply_key(mut d, key, mods) }
+    let was = d.selection()
+    let outcome = as_step(mut d, if deletes { .Delete } else { .None }) { mut d => apply_key(mut d, key, mods) }
+    match ui.edit_key(key, mods) {
+        .Move { right, extend: false, .. } => d.leave_marks(if right { .None } else { was })
+        _ => if !mods.shift && (key is .Up | .Down | .Home | .End) { d.leave_marks(.None) }
+    }
+    outcome
 }
 
 priv fn apply_key(mut d: Document, key: ui.KeyIn, mods: ui.Mods) -> Outcome {
