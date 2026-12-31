@@ -142,11 +142,12 @@ pub struct Look {
     pub plex: bool
     /// The text is set in Literata.
     pub serif: bool
+    pub diagrams: barkdown.config.DiagramTheme
 }
 
 pub fn App.look(app: App) -> Look {
     let c = app.config
-    Look { light: c.light, scale: c.zoom.to_f32() / 100.0, measure: c.width, plex: app.has_plex, serif: c.font == .Serif && app.has_literata }
+    Look { light: c.light, scale: c.zoom.to_f32() / 100.0, measure: c.width, plex: app.has_plex, serif: c.font == .Serif && app.has_literata, diagrams: c.diagrams }
 }
 
 /// How many turns the keyboard waits for its block to be drawn.

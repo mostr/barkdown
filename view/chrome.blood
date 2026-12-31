@@ -8,6 +8,8 @@ priv const TITLE_H: f32 = 30.0
 priv const TITLE_SIDE: f32 = 84.0
 /// Footer width taken by its controls, gaps and padding.
 priv const FOOTER_FIXED: f32 = 478.0
+/// And by the button for the diagrams, which only pages with some have.
+priv const DIAGRAMS_BUTTON: f32 = 55.0
 /// A shortened text says nothing below this many characters.
 priv const MIN_CELLS: u64 = 6
 
@@ -33,6 +35,7 @@ priv fn draw_title(app: barkdown.state.App, mut v: ui.View<Msg>) {
 priv fn draw_footer(app: barkdown.state.App, mut v: ui.View<Msg>) {
     let light = app.look().light
     let font = bar_font(app.look(), STATUS_PT)
+    let has_diagram = app.file().doc.blocks.any({ b => b.node.has_diagram() })
     v.row("footer", ui.Box { w: .Fill, h: .Hug, gap: 2.0, align: .Center, pad: ui.Insets.xy(SIDE_PAD - 7.0, 6.0) }) { mut v =>
         let look = ui.Style {
             color: .Some(muted(light))
@@ -49,6 +52,7 @@ priv fn draw_footer(app: barkdown.state.App, mut v: ui.View<Msg>) {
         button("mode", if app.is_reading() { "read" } else { "edit" }, Msg.Do(.ToggleReading), control, mut v)
         button("theme", if light { "light" } else { "dark" }, Msg.Do(.ToggleTheme), control, mut v)
         button("font", app.config.font.name(), Msg.Do(.ToggleFont), control, mut v)
+        if has_diagram { button("diagrams", app.config.diagrams.name(), Msg.Do(.CycleDiagrams), control, mut v) }
         button("measure", app.config.width.name(), Msg.Do(.CycleWidth), control, mut v)
         // Zoom: smaller, the level (click resets), larger.
         button("zoom_out", "−", Msg.Do(.ZoomOut), sign, mut v)
@@ -59,7 +63,7 @@ priv fn draw_footer(app: barkdown.state.App, mut v: ui.View<Msg>) {
         let message = if app.hover.is_empty() { app.status.clone() } else if app.is_reading() { app.hover.clone() } else { "Cmd+click: ${app.hover}" }
         let meta = v.style(ui.Style { color: .Some(muted(light)), font, pad: ui.Insets.xy(10.0, 0.0) })
         // The message gets what the controls and the word count leave.
-        let cells = cells_in(v.vp().w - FOOTER_FIXED, font, mut v)
+        let cells = cells_in(v.vp().w - FOOTER_FIXED - (if has_diagram { DIAGRAMS_BUTTON } else { 0.0 }), font, mut v)
         let left = cells - std.num.min(cells, words.len())
         if !message.is_empty() && left >= MIN_CELLS { v.text("status", ui.tokens.fit(message, left, .Middle), meta) }
         v.text("words", words, meta)

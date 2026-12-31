@@ -36,6 +36,7 @@ priv fn run_command(mut app: barkdown.state.App, command: barkdown.config.Comman
             app.check_font()
         }
         .CycleWidth => app.config.width = app.config.width.next()
+        .CycleDiagrams => app.config.diagrams = app.config.diagrams.next()
         .ZoomIn => app.config.zoom_by(ZOOM_STEP)
         .ZoomOut => app.config.zoom_by(-ZOOM_STEP)
         .ZoomReset => app.config.zoom = 100
