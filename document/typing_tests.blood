@@ -226,3 +226,19 @@ test "undo takes back a line removed from a quote" {
     undo(mut d)
     assert d.text == "> a\n>\n> b"
 }
+test "a list in a quote goes on like any other" {
+    for (case, result) in [
+        ("> - a‸", "> - a\n> - ‸"), ("> - a ‸b\n> - c", "> - a \n> - ‸b\n> - c"), ("> - [x] a‸", "> - [x] a\n> - [ ] ‸"), ("> > * a‸", "> > * a\n> > * ‸"), (">- a‸", ">- a\n>- ‸")
+        ("> [!TIP] t\n> - a‸", "> [!TIP] t\n> - a\n> - ‸"), ("> - a\n>     - b‸", "> - a\n>     - b\n>     - ‸"), ("> - a\n> - ‸b", "> - a\n> - \n> - ‸b")
+        // The numbers behind it go up, to the end of the quote.
+        ("> 1. a‸\n> 2. b\n>\n> 3. c", "> 1. a\n> 2. ‸\n> 3. b\n>\n> 4. c"), ("> 1. a‸\n> 1. b", "> 1. a\n> 2. ‸\n> 1. b"), ("> 1. a‸\n>    more\n> 2. b\n> text", "> 1. a\n> 2. ‸\n>    more\n> 3. b\n> text")
+        // An empty item steps out, then ends the list, then the quote.
+        ("> - a\n>     - ‸", "> - a\n> - ‸"), ("> - a\n> - ‸", "> - a\n>\n> ‸"), ("> - a\n>\n> - ‸", "> - a\n>\n> ‸"), ("> - ‸", "> ‸"), ("> - a\n>\n> ‸", "> - a\n\n‸")
+    ] { assert after(case, .Enter) == result }
+}
+test "Tab and Shift+Tab nest a list in a quote behind its >" {
+    assert after("> - a\n> - b‸", .Tab) == "> - a\n>     - b‸" && after("> > - ‸", .Tab) == "> >     - ‸"
+    assert after_with("> - a\n>     - b‸", .Tab, SHIFT) == "> - a\n> - b‸" && after_with("> - a‸", .Tab, SHIFT) == "> - a‸"
+    assert after("> - «a\n> - b»", .Tab) == ">     - «a\n>     - b»" && after_with(">     - «a\n>\n>     - b»", .Tab, SHIFT) == "> - «a\n>\n> - b»"
+    assert after("> a‸", .Tab) == "> a    ‸"
+}
