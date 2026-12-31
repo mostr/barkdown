@@ -62,9 +62,9 @@ pub enum Node {
     Diagram { text: str, lines: Vec<u64>, language: str }
     Rule
     Quote { children: Vec<Node> }
-    /// `label` stands for the word in the source that makes a quote a callout, and
-    /// `apart` says that a blank line follows it. It has at least one child.
-    Callout { kind: Callout, label: Run, apart: bool, children: Vec<Node> }
+    /// `label` is its title: what follows the word that makes a quote a callout, or
+    /// the name of its kind. `apart` says that a blank line comes next.
+    Callout { kind: Callout, label: Vec<Run>, apart: bool, children: Vec<Node> }
     /// `start` is the first item's number (ordered lists).
     List { ordered: bool, start: u64, items: Vec<Item>, tight: bool }
     Table { rows: Vec<Vec<Cell>>, aligns: Vec<md.Align> }

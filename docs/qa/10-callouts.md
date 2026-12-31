@@ -20,6 +20,11 @@
 > rm -r sessions
 > ```
 
+> [!WARNING] What's the risk here?
+> A title of your own takes the place of the label.
+
+> [!TIP] It can have **bold** and `code`, and needs no text below
+
 Text after a callout, then an ordinary quote.
 
 > This one is only a quote.

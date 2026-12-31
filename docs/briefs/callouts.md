@@ -4,7 +4,9 @@ Status: done · Updated: 2026-12-31
 
 **Problem.** Agents and people mark a risk or a note in Markdown with a line like `[!WARNING]`. GitHub draws it as a coloured box. Barkdown shows it as an ordinary grey quote with the code word in front: "[!WARNING] Everyone is signed out once." So the text that matters most is paler than the rest, and easy to skip.
 
-**Recommendation.** Draw GitHub's five kinds (note, tip, important, warning, caution) as callouts: a label in plain words, a coloured line at the side, and text as dark as the rest of the page. Follow GitHub's rules for what counts as one, so a file means the same in both places.
+**Recommendation.** Draw GitHub's five kinds (note, tip, important, warning, caution) as callouts: a label in plain words, a coloured line at the side, and text as dark as the rest of the page. Follow GitHub's rules for what counts as one, so a file means the same in both places. The one exception is a title of its own.
+
+**Added later: titles.** Text behind the word takes the place of the label, as in Obsidian and GitLab: `> [!WARNING] What's the risk here?`. GitHub shows such a callout as an ordinary quote, without colour. The owner chose this form. Left out: a bold first line as the title, which would keep the colour on GitHub, but shows "Warning" above it there.
 
 ### Decision: how strongly should they stand out?
 
@@ -34,7 +36,7 @@ One new concept: a callout is its own kind of block, not a quote with a special 
 ## Risks
 
 - **An old quote changes its look.** Only if it starts with one of the five words alone on its line, and GitHub would draw it as a callout too. Nothing in the file changes, so it can be taken back at any time.
-- **Colour alone does not reach everybody.** The label always names the kind.
+- **Colour alone does not reach everybody.** The label names the kind. A title of its own does not, unless it says so: then only the colour tells.
 
 ## Evidence
 
@@ -53,7 +55,7 @@ quote(p)    "[!WARNING]| |Cannot be undone."
 |---|---|
 | `[!WARNING]` alone on the first line, text below | Callout |
 | The same in small letters | Callout |
-| Text on the same line as `[!WARNING]` | Ordinary quote |
+| Text on the same line as `[!WARNING]` | Ordinary quote. A title in Barkdown, see above |
 | An unknown word, like `[!DANGER]` | Ordinary quote |
 | Inside a list | Ordinary quote |
 | `[!NOTE]` with no text at all | Ordinary quote |
@@ -64,13 +66,13 @@ quote(p)    "[!WARNING]| |Cannot be undone."
 
 ## Out of scope
 
-- Other kinds, own titles and folding a callout
+- Other kinds and folding a callout
 - A command or button that inserts one
 - A special look for decisions, or for checked and assumed claims
 
 ## How we will know
 
-- The six samples above look the same in Barkdown and on GitHub: callout or ordinary quote.
+- The samples above look the same in Barkdown and on GitHub: callout or ordinary quote. Titles are the exception.
 - Lists, code and links inside a callout work as they do in a quote, and a task in it can be ticked while reading.
 - Clicking into a callout shows its source, and leaving it brings the callout back. Undo works as before.
 - Ordinary quotes look exactly as they do today.
@@ -86,7 +88,7 @@ Barkdown draws the five kinds as callouts. These are pictures of the app:
 
 | Promised | Result |
 |---|---|
-| The six samples look as on GitHub | Yes, and 18 more unusual ones I checked there. All are tests now |
+| The samples look as on GitHub | Yes, except for titles, and 18 more unusual ones I checked there. All are tests now |
 | Tasks inside can be ticked while reading | Yes, tested |
 | Lists, code and links inside work as in a quote | Yes. Links and clicks are tested, code and lists are drawn as in the pictures |
 | Clicking shows the source, leaving brings the callout back | Yes, tested. The text stays in place, in both fonts |
@@ -94,7 +96,7 @@ Barkdown draws the five kinds as callouts. These are pictures of the app:
 | Ordinary quotes look as before | The earlier tests for them still pass |
 | All five kinds feel like Barkdown | Yes, said the owner |
 
-All 588 tests pass, 18 of them new.
+All 591 tests pass, 21 of them new.
 
 **Found on the way:** the first version passed every test, but the coloured box was missing in the app. It showed only in a picture of the real window. The box has a test of its own now.
 

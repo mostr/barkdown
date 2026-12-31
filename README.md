@@ -18,7 +18,7 @@ This is an early version. It is tested, but young, so keep a backup of texts you
 
 - **Renders while you type:** headings, lists, tasks, quotes, tables, code, links, pictures and emoji (GitHub-flavoured Markdown).
 - **Colours code** in Blood, C, Diff, JavaScript, JSON, Python, Rust, Shell, SQL and TypeScript.
-- **Callouts:** a quote that starts with `[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]` or `[!CAUTION]` on a line of its own gets a label and a colour, as on GitHub.
+- **Callouts:** a quote that starts with `[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]` or `[!CAUTION]` gets a label and a colour, as on GitHub. Text behind the word, like `[!WARNING] What can go wrong?`, takes the place of the label.
 - **Draws Mermaid diagrams:** flowcharts, sequence and state diagrams, and pies. Double-click one to edit its source, press Esc to see it again.
 - **Several files in one window,** with a sidebar. Each keeps its place, selection and undo.
 - **Search** in all open files, find and replace in one.

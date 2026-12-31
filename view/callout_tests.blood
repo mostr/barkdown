@@ -31,7 +31,7 @@ test "what GitHub draws as a callout is one here" {
     }
 }
 test "what GitHub draws as a quote stays one" {
-    for text in ["> [!NOTE] body", "> [!DANGER]\n> body", "> [!NOTE]", "> [!NOTE]\n>\n>", "- a\n\n  > [!NOTE]\n  > body", "> > [!NOTE]\n> > body", "> **[!NOTE]**\n> body", "> **[!NOTE]\n> body**", "> `[!NOTE]\n> body`", "> first\n> [!NOTE]\n> body"] {
+    for text in ["> [!NOTE]body", "> [!DANGER] title\n> body", "> [!DANGER]\n> body", "> [!NOTE]", "> [!NOTE]\n>\n>", "- a\n\n  > [!NOTE]\n  > body", "> > [!NOTE]\n> > body", "> **[!NOTE]**\n> body", "> **[!NOTE]\n> body**", "> `[!NOTE]\n> body`", "> first\n> [!NOTE]\n> body"] {
         assert labels(text).starts_with("[!")
     }
     // Here the word is a link, to where the definition says.
@@ -199,4 +199,45 @@ test "what is typed after moving into a callout is in it" {
         say(mut d, "x")
         assert std.text.join([line.clone() for line in d.app.file().doc.text.split("\n") if !line.starts_with(">")], "|") == "above|"
     }
+}
+
+/// What stands on the first line of the callout in `text`, nothing if it is none.
+fn title_of(text: str) -> str {
+    let .Callout { label, .. } = barkdown.blocks.parse_blocks(text)[0].node else { return "no callout" }
+    std.text.join([r.text.clone() for r in label], "")
+}
+test "text behind the word is the title in its place" {
+    let d = open("> [!WARNING] Risky?\n> body\n\n> [!WARNING]\n> usual")
+    assert word_rect(d, "Risky?").w > 0.0 && word_rect(d, "Risky?").y < word_rect(d, "body").y
+    assert ink_of(d, "Risky?") == ink_of(d, "Warning") && font_of(d, "Risky?") == font_of(d, "Warning")
+    assert labels_on(d) == "Warning"
+    for (source, title) in [
+        ("[!NOTE] What's the risk here?\n> body", "What's the risk here?"), ("[!note]   spaces  \n> body", "spaces"), ("[!NOTE] hard\\\n> body", "hard")
+        ("[!NOTE] some **bold** and `code`\n> body", "some bold and code"), ("[!NOTE] R&amp;D 日本 ż\n>\n> body", "R&D 日本 ż"), ("[!NOTE] lazy\nbody", "lazy")
+        ("[!NOTE] **all**\n> - body", "all"), ("[!NOTE] [docs](https://e.com)\n> body", "docs"), ("[!NOTE] [!TIP]\n> body", "[!TIP]"), ("[!NOTE] \n> body", "Note")
+    ] {
+        assert title_of("> ${source}") == title
+        assert word_rect(open("> ${source}"), "body").w > 0.0
+    }
+}
+test "a title needs no text below it" {
+    for text in ["> [!TIP] alone", "> [!TIP] alone\n>", "> [!TIP] alone\n\nnext"] {
+        assert title_of(text) == "alone"
+        let box = rect(open(text), barkdown.view.block_id(0).child("callout"))
+        assert box.h > 40.0 && box.h < 60.0
+    }
+}
+test "a title is clicked, copied and wrapped like other text" {
+    let text = "> [!CAUTION] one two\n> three\n\nnext"
+    for word in ["one", "two", "three"] { assert lands(text, word) }
+    let d = reading(text)
+    drag(mut d, "two", "three")
+    assert copied(mut d) == "two\nthree"
+    assert fits("> [!NOTE] ${"long title ".repeat(30)}\n> body")
+    let e = open(text)
+    let (body, below) = (word_rect(e, "three"), rect(e, barkdown.view.block_id(1)).y)
+    click_word(mut e, "two")
+    assert (live_rect(e, "three").y + live_rect(e, "three").h / 2.0 - body.y - body.h / 2.0).abs() < 0.6 && (rect(e, barkdown.view.block_id(1)).y - below).abs() < 0.6
+    say(mut e, "x")
+    assert e.app.file().doc.text == "> [!CAUTION] one xtwo\n> three\n\nnext"
 }

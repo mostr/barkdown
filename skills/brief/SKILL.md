@@ -71,7 +71,7 @@ Use the smallest view that makes the point, next to the short text it supports. 
 | A choice | `### Decision: <question>` and a task list, one box per option |
 | How parts relate, flows, states | `mermaid`: flowchart, sequence, state or pie |
 | Options with several trade-offs, before and after | A table |
-| A serious risk, an unchecked assumption, "not reproduced" | A callout: `> [!WARNING]`, `> [!IMPORTANT]`, with the text on the next line |
+| A serious risk, an unchecked assumption, "not reproduced" | A callout: `> [!WARNING]`, `> [!IMPORTANT]`, with the text on the next line. A title that says more may follow the word: `> [!WARNING] What is the risk here?`. GitHub shows a callout with a title as an ordinary quote |
 | Proof | A short code block with the command and its output |
 | A choice about looks | A picture of each option, linked with alt text |
 

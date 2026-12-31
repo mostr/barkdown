@@ -70,8 +70,8 @@ fn Pen.render(mut p: Pen, node: barkdown.blocks.Node, at: Spot, mut v: ui.View<M
             let h: f32 = 0.0
             v.stack("callout", ui.Box { w: .Fixed(at.width), h: .Hug, style: box }) { mut v =>
                 v.col("in", ui.Box { w: .Fill, pad: ui.Insets.xy(indent, pad) }) { mut v =>
-                    let space = barkdown.layout.under_label(children[0], apart, scale)
-                    v.col("label", ui.Box { w: .Fill, pad: bottom_pad(space) }) { mut v => h = space + p.render_runs([label.clone()], barkdown.layout.text_size(0, scale), Spot { callout: .Some(kind), ..inner }, mut v) }
+                    let space = barkdown.layout.under_label(children, apart, scale)
+                    v.col("label", ui.Box { w: .Fill, pad: bottom_pad(space) }) { mut v => h = space + p.render_runs(label, barkdown.layout.text_size(0, scale), Spot { callout: .Some(kind), ..inner }, mut v) }
                     v.col("body", ui.Box { w: .Fill }) { mut v => h += p.render_all(children, .None, Spot { y: inner.y + h, ..inner }, mut v) }
                 }
                 h += 2.0 * pad

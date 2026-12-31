@@ -17,7 +17,7 @@ pub fn estimate(node: barkdown.blocks.Node, width: f32, scale: f32, char_w: f32,
         }
         .Para { runs } => line * rows_for(length(runs), width, char_w)
         .Quote { children } => std.num.max(stacked(children, .None, width - QUOTE_INDENT, scale, char_w), line)
-        .Callout { apart, children, .. } => line + under_label(children[0], apart, scale) + 2.0 * CALLOUT_PAD_Y * scale + stacked(children, .None, width - 2.0 * QUOTE_INDENT, scale, char_w)
+        .Callout { label, apart, children, .. } => line * rows_for(length(label), width - 2.0 * QUOTE_INDENT, char_w) + under_label(children, apart, scale) + 2.0 * CALLOUT_PAD_Y * scale + stacked(children, .None, width - 2.0 * QUOTE_INDENT, scale, char_w)
         .Code { text, lines, language } | .Diagram { text, lines, language } => strip_height(language, picks, scale) + CODE_LINE_H * scale * source_rows_for(text, lines.len(), width, code_w) + 2.0 * CODE_PAD_Y
         .Raw { text, lines } => CODE_LINE_H * scale * source_rows_for(text, lines.len(), width, code_w)
         .Rule => line

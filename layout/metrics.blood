@@ -66,9 +66,11 @@ pub fn space_between(above: barkdown.blocks.Node, below: barkdown.blocks.Node, s
     pt * scale
 }
 
-/// The space between the label of a callout and its `first` block: what the
+/// The space between the label of a callout and the first of its blocks: what the
 /// editor has there, so that entering it moves nothing. Code gets a little, too.
-pub fn under_label(first: barkdown.blocks.Node, apart: bool, scale: f32) -> f32 {
+pub fn under_label(children: Vec<barkdown.blocks.Node>, apart: bool, scale: f32) -> f32 {
+    if children.is_empty() { return 0.0 }
+    let first = children[0]
     (if apart { SPACE } else if first is .List { .. } { ITEM_SPACE } else if is_set_apart(first) { 6.0 } else { 0.0 }) * scale
 }
 
