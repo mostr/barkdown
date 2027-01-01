@@ -106,4 +106,10 @@ It was built twice. The first version was as plain as agreed, and the reader fou
 
 **Found in a review of the first version and fixed,** the worst of it: a box in an agent's answer could tick a decision in the file, stopping the agent could close the window, and closing the file left the agent waiting for good.
 
-**Still open:** once the agent has the notes, Barkdown cannot tell whether it is still at work, only what it said last. A note is a single line of text. Copies of old reviews are never deleted (part of #40). With two briefs in review, an answer shows only once its file is on the page. If the output of `--review` goes into a file, Barkdown cannot tell that the agent is gone.
+**Still open.** Five things this version cannot do yet:
+
+- **Notice that the agent has stopped.** After I send my comments, the panel shows the last thing the agent said. If the agent crashes or gives up, that sentence simply stays there.
+- **Take a longer comment.** A note is one line, without line breaks.
+- **Clean up.** Barkdown keeps a copy of the brief from each review and never deletes it. The next step, marks for changes, does that after 30 days.
+- **Point to an answer in another file.** With two briefs in review at once, I see an answer only when I switch to its file.
+- **See every agent leave during a review.** Usually the panel says "No agent is listening" within seconds. Some agents write the output of `--review` into a file, and then the panel may go on saying that the agent is listening.
