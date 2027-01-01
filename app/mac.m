@@ -8,12 +8,22 @@
 #include <string.h>
 #include <unistd.h>
 
-// Started from a terminal, the app goes on in a process of its own, so the
-// prompt comes back and closing the terminal does not close the window. AppKit
-// cannot live in a fork: the program is started anew, with the same arguments
-// and folder. True when that worked and this process should end.
+// Started from a terminal, a script or an agent, the app goes on in a process of
+// its own, so the command comes back and the window does not close with whatever
+// started it. AppKit cannot live in a fork: the program is started anew, with
+// the same arguments and folder. True when that worked and this process should
+// end.
 bool barkdown_detach(void) {
-    if (!isatty(STDIN_FILENO) && !isatty(STDOUT_FILENO) && !isatty(STDERR_FILENO)) return false;
+    // Set for the new process, which does not do this again.
+    static const char *const DETACHED = "BARKDOWN_DETACHED";
+    bool done = getenv(DETACHED) != NULL;
+    unsetenv(DETACHED);
+    // Finder, the Dock and `open` have macOS itself start it, which is process 1,
+    // in a group of its own. It sends the files to that very process, so that one
+    // has to stay. Process 1 also takes over what a shell left behind in the
+    // background, but that is still in the group of the shell.
+    bool by_macos = getppid() == 1 && getpgrp() == getpid();
+    if (done || by_macos) return false;
     char path[4096];
     uint32_t size = sizeof path;
     if (_NSGetExecutablePath(path, &size) != 0) return false;
@@ -37,15 +47,17 @@ bool barkdown_detach(void) {
         posix_spawn_file_actions_destroy(&files);
         return false;
     }
-    // Without a terminal on any of these the new process does not do this again.
+    // Nobody waits for the end of what the new process could print.
     int bad = posix_spawn_file_actions_addopen(&files, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
     bad |= posix_spawn_file_actions_addopen(&files, STDOUT_FILENO, "/dev/null", O_WRONLY, 0);
     bad |= posix_spawn_file_actions_addopen(&files, STDERR_FILENO, "/dev/null", O_WRONLY, 0);
-    bad |= posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETSID);
+    bad |= posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETSID | POSIX_SPAWN_CLOEXEC_DEFAULT);
+    bad |= setenv(DETACHED, "1", 1);
     pid_t pid = 0;
     bool ok = bad == 0 && posix_spawn(&pid, path, &files, &attr, *_NSGetArgv(), *_NSGetEnviron()) == 0;
     posix_spawnattr_destroy(&attr);
     posix_spawn_file_actions_destroy(&files);
+    unsetenv(DETACHED);
     return ok;
 }
 

@@ -1,0 +1,28 @@
+// What `barkdown` makes of the words behind it.
+namespace barkdown.tests
+
+/// The files in the command line `typed`, each followed by a bar.
+fn files_in(typed: str) -> str {
+    let out = ""
+    for f in barkdown.app.read_arguments(typed.split(" ")).files { out = "${out}${f}|" }
+    out
+}
+fn refused_in(typed: str) -> str { barkdown.app.read_arguments(typed.split(" ")).unknown ?? "" }
+
+test "a flag that Barkdown does not know is named, wherever it stands" {
+    for (typed, flag) in [
+        ("--raedonly notes.md", "--raedonly"), ("notes.md -x --other", "-x"), ("--help", "--help"), ("-", "-"), ("-dash.md", "-dash.md")
+        // Close to those of macOS.
+        ("--NSQuit", "--NSQuit"), ("-Applesauce", "-Applesauce"), ("-NSfw", "-NSfw"), ("-psn", "-psn")
+    ] { assert refused_in(typed) == flag }
+}
+test "files are opened in the order given, also one whose name starts with a dash" {
+    for (typed, files) in [("notes.md ideas.md", "notes.md|ideas.md|"), ("./-dash.md", "./-dash.md|"), (" notes.md", "notes.md|"), ("", "")] {
+        assert refused_in(typed) == "" && files_in(typed) == files
+    }
+}
+test "settings that macOS and its users pass are let through, and their values are not files" {
+    for typed in ["-psn_0_12345 notes.md", "-AppleLanguages (pl) notes.md", "notes.md -NSQuitAlwaysKeepsWindows NO", "notes.md -ApplePersistenceIgnoreState"] {
+        assert refused_in(typed) == "" && files_in(typed) == "notes.md|"
+    }
+}

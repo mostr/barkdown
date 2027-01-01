@@ -71,7 +71,7 @@ ln -s /Applications/Barkdown.app/Contents/MacOS/Barkdown ~/.local/bin/barkdown
 barkdown notes.md ideas.md      # when ~/.local/bin is in your PATH
 ```
 
-The prompt comes back at once. When Barkdown is running already, its window takes the files.
+The prompt comes back at once, also in a script. A flag it does not know is named, and nothing opens. When Barkdown is running already, its window takes the files.
 
 ## Using it
 

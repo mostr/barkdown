@@ -55,17 +55,24 @@ extern service Mac {
 }
 
 pub fn main() -> u8 {
-    provide { Mac, std.sys.SystemEnv, std.sys.SystemFs, ui.WindowHost, ui.desktop.DesktopSys } {
+    provide { Mac, std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemStdio, ui.WindowHost, ui.desktop.DesktopSys } {
         provide { ui.desktop.Host.Live } { start() }
     }
 }
 
+/// What a command answers when it was called in a wrong way.
+priv const BAD_USAGE: u8 = 2
+
 /// Hands the files to the Barkdown that is running, or becomes that one.
-priv fn start() -> u8 needs { Mac, ui.WindowHost, std.sys.Fs, std.sys.Env, ui.desktop.Host } {
+priv fn start() -> u8 needs { Mac, ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Stdio, ui.desktop.Host } {
     let home = std.sys.Env.var("HOME") ?? ""
     let config = barkdown.config.location(home, std.sys.Env.var("XDG_CONFIG_HOME") ?? "")
-    // Flags (macOS adds `-psn_...`) are skipped.
-    let paths = std.os.args().filter { a => !a.is_empty() && !a.starts_with("-") }.map { p => absolute(p) }
+    let args = read_arguments(std.os.args())
+    if args.unknown is .Some(flag) {
+        std.sys.Stdio.eprintln(refusal(flag))
+        return BAD_USAGE
+    }
+    let paths = args.files.map { p => absolute(p) }
     let packed = std.bytes.Bytes.new()
     for p in paths {
         packed.push_str(p)

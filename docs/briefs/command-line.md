@@ -1,6 +1,6 @@
 # Starting Barkdown from a command should answer, and come back
 
-Status: waiting for a decision · Updated: 2027-01-01
+Status: done · Updated: 2027-01-01
 
 **Problem.** People and agents open files with `barkdown notes.md`. Two things go wrong, every time:
 
@@ -11,7 +11,7 @@ Status: waiting for a decision · Updated: 2027-01-01
 
 ### Decision: what happens to the files next to an unknown flag?
 
-- [ ] **Open nothing** (recommended): name the flag and fail, as most commands do. An agent notices a failure and corrects itself. Costs a second try after a typo
+- [x] **Open nothing** (recommended): name the flag and fail, as most commands do. An agent notices a failure and corrects itself. Costs a second try after a typo
 - [ ] **Open them anyway**: name the flag, but report success. The file is there at once, but agents and scripts often miss a message when the command succeeded
 
 ## Reproduction
@@ -50,5 +50,29 @@ Each with its own settings folder (`XDG_CONFIG_HOME`), which keeps it apart from
 
 - `--raedonly` is named, with Barkdown running and not running, with and without a terminal. Nothing opens, and the command fails (or as decided above).
 - Without a terminal the command is back within a second, and the window stays after the shell that started it is closed.
+- The same when a script starts it in the background with `&` and ends at once.
 - In a terminal, two files open as before, and a second start still hands its files to the open window.
 - **With the built app:** opening a file from Finder, and starting from the Dock, each give one window with the right file, running and not running.
+
+## Outcome
+
+Starting from a command now answers and comes back. Every start was tried with the built app, under another name so that the installed one stayed out of it.
+
+| Promise | Result |
+|---|---|
+| An unknown flag is named, nothing opens, the command fails | Yes, in all four cases, with exit code 2 |
+| Without a terminal the command is back within a second | Yes, in 0.01 seconds. The window stayed when the shell that started it was killed |
+| The same in the background with `&` | Yes. A review found that the first version missed this |
+| In a terminal two files open, a second start uses the same window | Yes |
+| A file opened from Finder, or a start without one, gives one window | Yes, running and not running. Done with `open`, which goes the same way as Finder and the Dock. Nobody clicked in Finder itself |
+
+```text
+$ barkdown --raedonly notes.md
+barkdown: unknown flag --raedonly
+Usage: barkdown [file ...]
+For a file whose name starts with a dash, write ./ before it: barkdown ./-notes.md
+```
+
+**Also found and fixed:** the value of a setting for macOS was taken for a file. `-AppleLanguages (pl)` tried to open `(pl)`.
+
+**Still open:** whether an older macOS passes other flags of its own. Those that start with `-psn_`, `-NS` and `-Apple` are let through.

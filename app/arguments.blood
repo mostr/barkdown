@@ -1,0 +1,43 @@
+/// What the command `barkdown` was given.
+namespace barkdown.app
+
+pub struct Arguments {
+    /// As they were typed.
+    files: Vec<str>
+    /// The first flag that nobody knows.
+    unknown: Option<str>
+}
+
+pub fn read_arguments(args: [str]) -> Arguments {
+    let files: Vec<str> = []
+    let is_value = false
+    for a in args {
+        if is_value {
+            is_value = false
+        } else if is_setting(a) {
+            is_value = true
+        } else if a.starts_with("-") {
+            // macOS numbers the apps it starts.
+            if !a.starts_with("-psn_") { return Arguments { files: [], unknown: .Some(a.clone()) } }
+        } else if !a.is_empty() { files.push(a.clone()) }
+    }
+    Arguments { files, unknown: .None }
+}
+
+/// Whether `arg` sets something of macOS for this one start, as in
+/// `-AppleLanguages (pl)`. AppKit reads these itself.
+priv fn is_setting(arg: str) -> bool {
+    for prefix in ["-NS", "-Apple"] {
+        if !arg.starts_with(prefix) || arg.len() == prefix.len() { continue }
+        let next = arg.byte(prefix.len())
+        if next >= 65 && next <= 90 { return true }
+    }
+    false
+}
+
+/// What the terminal says about `flag`, which nobody knows.
+pub fn refusal(flag: str) -> str {
+    "barkdown: unknown flag ${flag}
+Usage: barkdown [file ...]
+For a file whose name starts with a dash, write ./ before it: barkdown ./-notes.md"
+}
