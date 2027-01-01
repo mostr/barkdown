@@ -96,6 +96,7 @@ It was built twice. The first version was as plain as agreed, and the reader fou
 **Added after the third look:**
 
 - **Each comment says what became of it:** waiting, done or not done, with a line from the agent on what it changed or why not. "Done" is the agent's word. A click on the comment leads to the change.
+- **I can reply to what the agent said** about a comment, done or not. The card reads like a talk, and the agent gets all of it when I send.
 - **Earlier rounds stay in the panel,** folded: "Round 1: 2 done, 1 not done". What was not done comes back in the next round, to send again, change or delete. An agent cannot begin a new round before every comment has its answer.
 - **Quoted text reads as it does on the page.** The agent still gets it as it stands in the file.
 - **What the agent says about its work is marked as its words,** and goes once all comments are answered.

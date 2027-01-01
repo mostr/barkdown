@@ -21,12 +21,19 @@ pub struct Note {
     /// The same as they read on the page.
     pub shown: str
     pub text: str
+    /// What was said about a comment in the rounds before, and what the reader says to
+    /// that now.
+    pub thread: Vec<Said>
     /// Of a question, or what the agent did about a comment.
     pub answer: str
     pub fate: Fate
     /// The reading that it was first written in, when that is an earlier one.
     pub round: u64
 }
+
+/// One turn in the talk about a comment.
+@derive(std.Json)
+pub struct Said { pub by_agent: bool, pub text: str }
 
 /// What became of a comment, as the agent says.
 @derive(Copy, Eq, Show, std.Json)

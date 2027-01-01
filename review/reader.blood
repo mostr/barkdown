@@ -41,8 +41,9 @@ pub struct Draft {
     pub about: str
     pub shown: str
     pub text: str = ""
-    /// The comment that this changes.
+    /// The comment that this changes, or replies to.
     pub number: Option<u64> = .None
+    pub is_reply: bool = false
 }
 
 pub fn Review.has_agent(r: Review) -> bool { r.quiet < PATIENCE }
@@ -121,12 +122,15 @@ pub fn Review.settled(r: Review) -> u64 { r.notes.list.fold(0u64) { n, note => i
 pub fn Review.add(mut r: Review) -> bool {
     let .Some(d) = std.mem.replace(mut r.draft, .None) else { return false }
     let text = d.text.trim().clone()
-    if text.is_empty() { return false }
+    if text.is_empty() {
+        r.drop_idle(d)
+        return false
+    }
     if d.number is .Some(n) && r.find(n) is .Some(k) {
-        r.notes.list[k].text = text
+        if d.is_reply { r.notes.list[k].say(text) } else { r.notes.list[k].text = text }
         return true
     }
-    r.notes.list.push(Note { number: r.notes.next, asks: d.asks, block: d.block, from: d.from, to: d.to, source: d.source.clone(), about: d.about.clone(), shown: d.shown.clone(), text, answer: "", fate: .Open, round: 0 })
+    r.notes.list.push(Note { number: r.notes.next, asks: d.asks, block: d.block, from: d.from, to: d.to, source: d.source.clone(), about: d.about.clone(), shown: d.shown.clone(), text, thread: [], answer: "", fate: .Open, round: 0 })
     r.notes.next += 1
     true
 }
@@ -139,6 +143,55 @@ pub fn Review.edit(mut r: Review, number: u64) {
     let n = r.notes.list[k]
     if n.asks { return }
     r.draft = .Some(Draft { asks: false, block: n.block, from: n.from, to: n.to, source: n.source.clone(), about: n.about.clone(), shown: n.shown.clone(), text: n.text.clone(), number: .Some(number) })
+}
+
+/// The same comment in another round, as number `number`; it was in round `from`.
+pub fn Note.again(n: Note, number: u64, from: u64) -> Note {
+    let thread: Vec<Said> = [Said { by_agent: s.by_agent, text: s.text.clone() } for s in n.thread]
+    if !n.answer.is_empty() { thread.push(Said { by_agent: true, text: n.answer.clone() }) }
+    Note { number, asks: false, block: n.block, from: n.from, to: n.to, source: n.source.clone(), about: n.about.clone(), shown: n.shown.clone(), text: n.text.clone(), thread, answer: "", fate: n.fate, round: if n.round > 0 { n.round } else { from } }
+}
+
+/// What the reader said last in the talk about it, after the agent; "" before.
+pub fn Note.replied(n: Note) -> str {
+    if n.thread.is_empty() || n.thread[n.thread.len() - 1].by_agent { "" } else { n.thread[n.thread.len() - 1].text.clone() }
+}
+
+/// Puts `text` under what the agent said, in place of an earlier reply to that.
+priv fn Note.say(mut n: Note, text: str) {
+    if !n.replied().is_empty() { let _ = n.thread.try_remove(n.thread.len() - 1) }
+    n.thread.push(Said { by_agent: false, text: text.clone() })
+}
+
+/// Opens a reply to comment `number`. One of an earlier round, `round`, comes into
+/// this one for it, done or not.
+pub fn Review.reply(mut r: Review, number: u64, round: u64) {
+    let at = number
+    if round > 0 {
+        let note: Option<Note> = .None
+        for o in r.rounds { for n in o.notes { if o.number == round && n.number == number && !n.asks { note = .Some(n.again(r.notes.next, round)) } } }
+        let .Some(n) = move note else { return }
+        // It may be here already.
+        let here = r.notes.list.find_index({ m => m.round == n.round && m.text == n.text && m.about == n.about })
+        if here is .Some(k) { at = r.notes.list[k].number } else {
+            at = r.notes.next
+            r.notes.list.push(move n)
+            r.notes.next += 1
+        }
+    }
+    let .Some(k) = r.find(at) else { return }
+    let n = r.notes.list[k]
+    r.draft = .Some(Draft { asks: false, block: n.block, from: n.from, to: n.to, source: n.source.clone(), about: n.about.clone(), shown: n.shown.clone(), text: n.replied(), number: .Some(at), is_reply: true })
+}
+
+/// Puts the draft away.
+pub fn Review.cancel(mut r: Review) { if move std.mem.replace(mut r.draft, .None) is .Some(d) { r.drop_idle(d) } }
+
+/// What was done came into this round only for the reply that was not written.
+priv fn Review.drop_idle(mut r: Review, d: Draft) {
+    if !d.is_reply || d.number is .None { return }
+    let .Some(k) = r.find(d.number ?? 0) else { return }
+    if r.notes.list[k].fate == .Done && r.notes.list[k].replied().is_empty() { let _ = r.notes.list.try_remove(k) }
 }
 
 /// Takes comment `number` away.

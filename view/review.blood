@@ -115,7 +115,7 @@ priv fn key_style(look: barkdown.state.Look, mut v: ui.View<Msg>) -> ui.StyleId 
 }
 
 priv fn draw_writing(d: barkdown.review.Draft, look: barkdown.state.Look, mut v: ui.View<Msg>) {
-    v.field("q", if d.asks { "Ask the agent…" } else { "Your comment…" }, d.text, box_field(d.text, look, mut v), |move text| Msg.Review(.Draft { text }))
+    v.field("q", if d.asks { "Ask the agent…" } else if d.is_reply { "Your reply…" } else { "Your comment…" }, d.text, box_field(d.text, look, mut v), |move text| Msg.Review(.Draft { text }))
     v.on_key(.Enter, ui.Mods {}, Msg.Review(.Send))
     v.on_key(.Escape, ui.Mods {}, Msg.Review(.Cancel))
     v.row("foot", ui.Box { w: .Fill, h: .Hug, gap: 4.0, align: .Center, pad: ui.Insets.xy(6.0, 2.0) }) { mut v =>
@@ -123,7 +123,7 @@ priv fn draw_writing(d: barkdown.review.Draft, look: barkdown.state.Look, mut v:
         v.space()
         let action = action_style(look, mut v)
         button("cancel", "Cancel", Msg.Review(.Cancel), action, mut v)
-        button("send", if d.asks { "Ask" } else if d.number is .Some(_) { "Change" } else { "Add" }, Msg.Review(.Send), action, mut v)
+        button("send", if d.asks { "Ask" } else if d.is_reply { "Reply" } else if d.number is .Some(_) { "Change" } else { "Add" }, Msg.Review(.Send), action, mut v)
     }
 }
 
@@ -179,7 +179,7 @@ priv fn solid_button(key: str, label: str, move msg: Msg, is_wide: bool, inks: (
 /// agent says.
 priv fn card_state(n: barkdown.review.Note, is_sent: bool) -> (str, barkdown.blocks.Callout) {
     if n.asks { return ("You asked", note_kind(true)) }
-    if !is_sent { return if n.round > 0 { ("Not done in round ${n.round}, goes along again", .Warning) } else { ("Comment, not sent yet", note_kind(false)) } }
+    if !is_sent { return if n.round > 0 { ("${if n.fate == .Done { "Done" } else { "Not done" }} in round ${n.round}, goes along again", .Warning) } else { ("Comment, not sent yet", note_kind(false)) } }
     match n.fate {
         .Open => ("Comment, waiting for the agent", note_kind(false))
         .Done => ("✓ Done", .Tip)
@@ -214,7 +214,8 @@ priv fn agent_state(r: barkdown.review.Review) -> (str, barkdown.blocks.Callout)
 /// Under the notes once they are sent.
 priv fn draw_sent(app: barkdown.state.App, width: f32, mut v: ui.View<Msg>) {
     v.col("finish", ui.Box { w: .Fill, h: .Hug, gap: 8.0, pad: ui.Insets.xy(PANEL_PAD, 12.0) }) { mut v =>
-        draw_words(app, "then", "The page follows by itself when the agent changes the file.", width - 2.0 * PANEL_PAD, true, mut v)
+        let waits = if app.file().review is .Some(r) { r.notes.list.any({ n => n.fate == .NotDone }) } else { false }
+        draw_words(app, "then", if waits { "You can reply when the agent shows you the file again." } else { "The page follows by itself when the agent changes the file." }, width - 2.0 * PANEL_PAD, true, mut v)
         button("close", "Close panel", Msg.Review(.Close), action_style(app.look(), mut v), mut v)
     }
 }
@@ -253,10 +254,15 @@ priv fn draw_card(app: barkdown.state.App, n: barkdown.review.Note, round: u64, 
         v.text("kind", says, v.style(ui.Style { color: .Some(callout_ink(kind, light)), font: small }))
         if !n.shown.is_empty() { v.text("about", ui.tokens.fit("“${n.shown.replace("\n", " ")}”", cells_in(inner, small, mut v), .Right), v.style(ui.Style { color: .Some(muted(light)), font: small })) }
         draw_words(app, "text", n.text, inner, false, mut v)
+        for k in 0..n.thread.len() { draw_words(app, "said${k}", "**${if n.thread[k].by_agent { "Agent" } else { "You" }}:** ${n.thread[k].text}", inner, n.thread[k].by_agent, mut v) }
+        let inks = (link(light), code_bg(light), sel(light))
+        let can_reply = if app.file().review is .Some(r) { !r.notes.done && (round > 0 && n.fate != .Open || !n.thread.is_empty()) } else { false }
+        if !n.asks && is_sent && can_reply { v.row("change", ui.Box { w: .Fill, h: .Hug }) { mut v => solid_button("reply", "Reply", Msg.Review(.Reply { number: n.number, round }), false, inks, look, mut v) } }
         if !n.asks && !is_sent {
             v.row("change", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
-                solid_button("edit", "Edit", Msg.Review(.Edit { number: n.number }), false, (link(light), code_bg(light), sel(light)), look, mut v)
-                solid_button("remove", "Delete", Msg.Review(.Remove { number: n.number }), false, (link(light), code_bg(light), sel(light)), look, mut v)
+                if can_reply { solid_button("reply", if n.replied().is_empty() { "Reply" } else { "Change reply" }, Msg.Review(.Reply { number: n.number, round }), false, inks, look, mut v) }
+                solid_button("edit", "Edit", Msg.Review(.Edit { number: n.number }), false, inks, look, mut v)
+                solid_button("remove", "Delete", Msg.Review(.Remove { number: n.number }), false, inks, look, mut v)
             }
         }
         if n.asks {

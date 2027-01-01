@@ -114,10 +114,10 @@ test "decisions are open until one of their boxes is ticked" {
     assert open_in("# Decision: none yet\n\n- x\n\n- [ ] not in one") == "none yet" && open_in("- [ ] a task") == ""
 }
 test "a note stays with its text when blocks come and go above it, and with its place when the text changes" {
-    let note = Note { number: 1, asks: false, block: 1, from: 0, to: 1, source: "b", about: "", shown: "", text: "", answer: "", fate: .Open, round: 0 }
+    let note = Note { number: 1, asks: false, block: 1, from: 0, to: 1, source: "b", about: "", shown: "", text: "", thread: [], answer: "", fate: .Open, round: 0 }
     let (yes, both) = ("- [ ] yes\n- [ ] no", "# A\n\n- [ ] yes\n- [ ] no\n\n# B\n\n- [ ] yes\n- [ ] no")
     // Ticking a box is no other text.
-    for text in [both.replace("A\n\n- [ ] yes", "A\n\n- [x] yes"), both] { assert Note { number: 1, asks: false, block: 1, from: 0, to: 1, source: yes.clone(), about: "", shown: "", text: "", answer: "", fate: .Open, round: 0 }.place(text, barkdown.blocks.parse_blocks(text)) == 1 }
+    for text in [both.replace("A\n\n- [ ] yes", "A\n\n- [x] yes"), both] { assert Note { number: 1, asks: false, block: 1, from: 0, to: 1, source: yes.clone(), about: "", shown: "", text: "", thread: [], answer: "", fate: .Open, round: 0 }.place(text, barkdown.blocks.parse_blocks(text)) == 1 }
     for (text, at) in [("a\n\nb", 1u64), ("new\n\na\n\nb", 2), ("b", 0), ("a\n\nc\n\nd", 1), ("a", 0), ("", 0)] {
         assert note.place(text, barkdown.blocks.parse_blocks(text)) == at
     }
@@ -164,12 +164,12 @@ test "what the agent says about each comment is kept, and what was not done come
         assert seen() is .Some(again) && again.notes.list.len() == 1
         let .Some(s) = seen() else { assert false }
         let carried = s.notes.list[0]
-        assert carried.text == "two" && carried.fate == .NotDone && carried.answer == "It is needed\nbelow" && carried.round == 1
+        assert carried.text == "two" && carried.fate == .NotDone && carried.answer.is_empty() && carried.thread.len() == 1 && carried.thread[0].by_agent && carried.thread[0].text == "It is needed\nbelow" && carried.round == 1
         assert s.rounds.len() == 1 && s.rounds[0].number == 1 && s.rounds[0].label() == "1 done, 1 not done, 1 question"
         assert s.rounds[0].notes[0].answer == "Made it shorter" && s.rounds[0].notes[1].answer == "So."
         // Sent again as it is, and not done again, it still says where it is from.
         finish(PAGE)?
-        assert outcome(next).contains("- comment 1, on \"last\": two\n")
+        assert outcome(next).contains("- comment 1, on \"last\": two\n    you said: It is needed below\n")
         next.take()?
         assert unsettled(AT).len() == 1 && settle(AT, 1, false, "Still needed")? == ""
         let _ = listen(AT, PAGE)?

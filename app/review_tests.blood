@@ -420,3 +420,47 @@ test "earlier rounds stay in the panel, folded, and what was not done is there t
         assert finish_label(d) == "Finish without comments"
     }
 }
+test "a reply goes under what the agent said, also to something done, and the agent gets the whole talk" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let (d, l) = reviewed("one\n\nlast")?
+        note_on(mut d, "one", false, "cut")
+        note_on(mut d, "last", false, "drop")
+        // Nobody has said anything yet.
+        assert !is_drawn(d, card_button(1, "reply"))
+        click(mut d, finish_id())
+        go_on(mut d)
+        l.take()?
+        assert barkdown.review.settle(folder(), 1, true, "Gone")? == "" && barkdown.review.settle(folder(), 2, false, "Shall I move it?")? == ""
+        let next = barkdown.review.listen(folder(), "one\n\nlast")?
+        next.beat()?
+        go_on(mut d)
+        click(mut d, card_button(1, "reply"))
+        assert is_writing(d)
+        say(mut d, "Yes")
+        hit(mut d, .Enter, PLAIN)
+        go_on(mut d)
+        assert !is_writing(d) && shows(d, "Yes") && shows(d, "drop")
+        // Said once more, it takes the place of the first.
+        click(mut d, card_button(1, "reply"))
+        say(mut d, "Oh ")
+        hit(mut d, .Enter, PLAIN)
+        go_on(mut d)
+        let cards = barkdown.view.panel_id().child("in").child("list").child("cards")
+        click(mut d, cards.child("round1").child("fold"))
+        let reply_to_done = cards.child("round1").index(1).child("change").child("reply")
+        click(mut d, reply_to_done)
+        hit(mut d, .Escape, PLAIN)
+        go_on(mut d)
+        assert finish_label(d) == "Send 1 comment and finish"
+        click(mut d, reply_to_done)
+        say(mut d, "Not all of it")
+        hit(mut d, .Enter, PLAIN)
+        go_on(mut d)
+        assert finish_label(d) == "Send 2 comments and finish"
+        click(mut d, finish_id())
+        go_on(mut d)
+        let said = next.outcome() ?? ""
+        assert said.contains(": drop\n    you said: Shall I move it?\n    the reader replied: ") && said.contains("Yes") && said.contains("Oh") && !said.contains("replied: Yes\n    the reader")
+        assert said.contains(": cut\n    you said: Gone\n    the reader replied: Not all of it\n")
+    }
+}

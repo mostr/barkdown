@@ -41,7 +41,7 @@ priv fn carried_over(old: str) -> Notes needs { std.sys.Fs } {
     let from = std.num.parse_u64(barkdown.paths.basename(old)) ?? 0
     for n in settled_notes(old) {
         if n.asks || n.fate != .NotDone { continue }
-        notes.list.push(Note { number: notes.next, asks: false, block: n.block, from: n.from, to: n.to, source: n.source.clone(), about: n.about.clone(), shown: n.shown.clone(), text: n.text.clone(), answer: n.answer.clone(), fate: .NotDone, round: if n.round > 0 { n.round } else { from } })
+        notes.list.push(n.again(notes.next, from))
         notes.next += 1
     }
     notes
@@ -117,7 +117,10 @@ pub fn Listener.outcome(l: Listener) -> Option<str> needs { std.sys.Fs } {
     let questions: Vec<str> = []
     for note in notes.list {
         let line = "- ${if note.asks { "" } else { "comment ${note.number}, " }}${about(note)}: ${one_line(note.text)}"
-        if !note.asks { comments.push(line) } else if text_at(l.reading, reply_file(note.number)) is .None { questions.push(line) }
+        if !note.asks {
+            for s in note.thread { line = "${line}\n    ${if s.by_agent { "you said" } else { "the reader replied" }}: ${one_line(s.text)}" }
+            comments.push(line)
+        } else if text_at(l.reading, reply_file(note.number)) is .None { questions.push(line) }
     }
     push_part(mut out, "Comments:", comments)
     if !comments.is_empty() { out.push("Change only what a comment asks for, where it asks for it. Leave all other text as it is, word for word. If something else should change because of it, or could be better, say so instead of changing it.\n") }

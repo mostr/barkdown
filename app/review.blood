@@ -12,7 +12,10 @@ priv fn on_review(mut app: barkdown.state.App, move msg: barkdown.view.ReviewMsg
         .Begin { asks } => r.draft = .Some(begin(app, asks))
         .Draft { text } => if move std.mem.replace(mut r.draft, .None) is .Some(d) { r.draft = .Some(barkdown.review.Draft { text, ..d }) }
         .Send => if r.add() { work = .Some(.KeepNotes) }
-        .Cancel => r.draft = .None
+        .Cancel => {
+            r.cancel()
+            work = .Some(.KeepNotes)
+        }
         // What is half written counts too.
         .Done => if r.add() && r.unanswered() > 0 || !was_warned && !barkdown.view.what_is_open(app, r).is_empty() {
             r.is_warned = true
@@ -26,6 +29,10 @@ priv fn on_review(mut app: barkdown.state.App, move msg: barkdown.view.ReviewMsg
         .ToggleRound { number } => for o in mut r.rounds { if o.number == number { o.is_open = !o.is_open } }
         .Close => if r.notes.done { return app.files[app.active].scroll.wait_for_focus() }
         .Edit { number } => r.edit(number)
+        .Reply { number, round } => if !r.notes.done {
+            r.reply(number, round)
+            work = .Some(.KeepNotes)
+        }
         .Remove { number } => if r.remove(number) { work = .Some(.KeepNotes) }
     }
     // The box may hang below what is on the screen.
