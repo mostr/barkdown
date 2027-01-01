@@ -38,6 +38,8 @@ test "a question reaches the agent at once and its answer comes back, a comment 
         finish(PAGE.replace("[ ] here", "[x] here"))?
         let said = outcome(l)
         assert said.contains("Comments:\n- on \"last\": Shorter, please\n") && !said.contains("Why") && !said.contains("Decisions still open")
+        // Nobody wants the rest rewritten.
+        assert said.contains("Change only what a comment asks for")
         // The window is done with it.
         assert seen() is .None
     }
@@ -52,7 +54,7 @@ test "what is still open at Done is said, and nothing to say is said too" {
         l.take()?
         let next = listen(AT, "fine")?
         finish("fine")?
-        assert outcome(next).contains("no comments")
+        assert outcome(next).contains("no comments") && !outcome(next).contains("Change only")
     }
 }
 test "an agent that comes back gets what it has not heard, and a new review starts empty" {
@@ -139,6 +141,6 @@ test "a comment can be changed and taken back until Done, and its number never c
         let .Some(now) = seen() else { assert false }
         assert !now.remove(3)
         finish(PAGE)?
-        assert outcome(l).contains("Comments:\n- on \"last\": changed\nQuestions")
+        assert outcome(l).contains("Comments:\n- on \"last\": changed\n")
     }
 }

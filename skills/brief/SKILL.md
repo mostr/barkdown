@@ -36,6 +36,7 @@ Where the command `barkdown` knows `--review`, run `barkdown --review <file>` so
 - It prints `question 1, on "...": ...`. Answer in a few sentences with `barkdown --reply <file> 1`, and the answer on standard input (`<<'END'`), as quotes in the shell would change it. Look things up if you have to, but do not start other work meanwhile.
 - A question is not a request. Change nothing because of it, and leave the file alone until the command ends.
 - At the end it prints all comments and the decisions that are still open. Read the file again for the ticked boxes, then update the brief.
+- **Change only what a comment asks for, where it asks for it.** Leave all other text as it is, word for word: the reader knows it already and should not have to read it again. If something else has to change because of it, or could be better, say so and let them decide.
 - If it stops early, start it again: it goes on where it was. If it says that the user closed the file, ask them first.
 
 Otherwise give the user the path.

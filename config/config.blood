@@ -47,6 +47,8 @@ pub struct Config {
     pub sidebar: Option<bool> = .None
     /// In points; `.None` follows the window.
     pub sidebar_width: Option<u64> = .None
+    /// The same for the panel of a review.
+    pub review_width: Option<u64> = .None
     /// Edits are saved when the user moves on to another file or another app.
     pub autosave: bool = true
     /// Asks GitHub once a day whether there is a newer version.
@@ -61,11 +63,14 @@ priv const MIN_ZOOM: u64 = 70
 priv const MAX_ZOOM: u64 = 200
 priv const MIN_SIDEBAR: u64 = 100
 priv const MAX_SIDEBAR: u64 = 2000
+priv const MIN_REVIEW: u64 = 200
 
 /// One step up or down, as far as it goes.
 pub fn Config.zoom_by(mut c: Config, step: i64) { c.zoom = std.num.clamp(c.zoom.to_i64() + step, MIN_ZOOM.to_i64(), MAX_ZOOM.to_i64()).to_u64() }
 
 pub fn Config.widen_sidebar(mut c: Config, width: f32) { c.sidebar_width = .Some(std.num.clamp(width + 0.5, MIN_SIDEBAR.to_f32(), MAX_SIDEBAR.to_f32()).to_u64()) }
+
+pub fn Config.widen_review(mut c: Config, width: f32) { c.review_width = .Some(std.num.clamp(width + 0.5, MIN_REVIEW.to_f32(), MAX_SIDEBAR.to_f32()).to_u64()) }
 
 /// Where the config file is, given the user's home folder and what
 /// `XDG_CONFIG_HOME` says.
@@ -101,7 +106,7 @@ pub fn parse(text: str) -> Config {
 
 /// The settings and what each can be, in the order they are added to the file.
 /// A new one also has its field in `Config`, and its line in `set` and `value`.
-priv const SETTINGS: [(str, str); 11] = [
+priv const SETTINGS: [(str, str); 12] = [
     ("theme", "dark or light")
     ("font", "mono or serif")
     ("diagrams", "paper, ink or tint")
@@ -110,6 +115,7 @@ priv const SETTINGS: [(str, str); 11] = [
     ("mode", "edit or read")
     ("sidebar", "on, auto or off")
     ("sidebar_width", "a number from 100 to 2000")
+    ("review_width", "a number from 200 to 2000")
     ("tabs", "on or off")
     ("autosave", "on or off")
     ("check_updates", "on or off")
@@ -127,6 +133,7 @@ priv fn Config.set(mut c: Config, name: str, value: str) -> Option<()> {
         "mode" => c.reading = choice(word, ["edit", "read"])? == 1
         "sidebar" => c.sidebar = if word == "auto" { .None } else { .Some(is_on(word)?) }
         "sidebar_width" => c.sidebar_width = .Some(number(value, MIN_SIDEBAR, MAX_SIDEBAR)?)
+        "review_width" => c.review_width = .Some(number(value, MIN_REVIEW, MAX_SIDEBAR)?)
         "tabs" => c.tabs = is_on(word)?
         "autosave" => c.autosave = is_on(word)?
         "check_updates" => c.check_updates = is_on(word)?
@@ -146,6 +153,7 @@ pub fn Config.value(c: Config, name: str) -> str {
         "mode" => if c.reading { "read" } else { "edit" }
         "sidebar" => if c.sidebar is .Some(on) { on_off(on) } else { "auto" }
         "sidebar_width" => if c.sidebar_width is .Some(w) { "${w}" } else { "" }
+        "review_width" => if c.review_width is .Some(w) { "${w}" } else { "" }
         "tabs" => on_off(c.tabs)
         "autosave" => on_off(c.autosave)
         "check_updates" => on_off(c.check_updates)

@@ -63,6 +63,7 @@ pub fn Listener.outcome(l: Listener) -> Option<str> needs { std.sys.Fs } {
         if !note.asks { comments.push(line) } else if text_at(l.reading, reply_file(note.number)) is .None { questions.push(line) }
     }
     push_part(mut out, "Comments:", comments)
+    if !comments.is_empty() { out.push("Change only what a comment asks for, where it asks for it. Leave all other text as it is, word for word. If something else should change because of it, or could be better, say so instead of changing it.\n") }
     push_part(mut out, "Questions that got no answer:", questions)
     push_part(mut out, "Decisions still open. Do not take them for a yes:", ["- ${d}" for d in open_decisions(barkdown.blocks.parse_blocks(text_at(l.reading, "done.md") ?? ""))])
     if comments.is_empty() && questions.is_empty() { out.push("The reader has no comments.\n") }

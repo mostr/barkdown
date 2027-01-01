@@ -33,7 +33,7 @@ priv fn sidebar_width(app: barkdown.state.App, window_w: f32) -> f32 {
     if !app.has_sidebar() { return 0.0 }
     let wanted = if app.config.sidebar_width is .Some(w) { w.to_f32() } else { std.num.clamp(window_w * 0.25, SIDEBAR_MIN, SIDEBAR_MAX) }
     // With the panel of a review at the other side, the page needs the room more.
-    let most = if app.file().review is .Some(_) { window_w * 0.18 } else { window_w / 2.0 }
+    let most = if review_width(app, window_w) > 0.0 { window_w * 0.18 } else { window_w / 2.0 }
     std.num.clamp(wanted, SIDEBAR_LEAST, std.num.max(most, SIDEBAR_LEAST))
 }
 

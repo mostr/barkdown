@@ -59,7 +59,7 @@ priv fn begin(doc: barkdown.document.Document, asks: bool) -> barkdown.review.Dr
         }
     }
     let about = doc.text[lo..hi].trim()
-    barkdown.review.Draft { asks, block, from: std.num.max(lo, start) - start, to: std.num.min(hi, end) - start, source: doc.text[start..end].clone(), about: about[0..about.floor_char_boundary(std.num.min(about.len(), ABOUT_ROOM))].clone() }
+    barkdown.review.Draft { asks, block, from: std.num.max(lo, start) - start, to: std.num.min(hi, end) - start, source: doc.text[start..end].clone(), about: if about.len() > ABOUT_ROOM { "${about[0..about.floor_char_boundary(ABOUT_ROOM)]}…" } else { about.clone() } }
 }
 
 /// Begins bold text and the like.

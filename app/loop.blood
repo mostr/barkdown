@@ -181,7 +181,7 @@ fn finish_turn(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: ba
 pub fn pointer_over(w: ui.Scene<barkdown.view.Msg>, app: barkdown.state.App) -> ui.PointerCursor {
     let over = w.hovered()
     // The sidebar's edge shows that it can be dragged.
-    if over == barkdown.view.grip_id() { return .ResizeEW }
+    if over == barkdown.view.grip_id() || over == barkdown.view.review_grip_id() { return .ResizeEW }
     if app.is_reading() { return .Default }
     // Right after reading, nothing is hovered until the pointer moves.
     if over.is_none() {

@@ -6,12 +6,18 @@ namespace barkdown.view
 priv const NOTE_SCALE: f32 = 0.87
 priv const PANEL_MIN: f32 = 250.0
 priv const PANEL_MAX: f32 = 340.0
+/// The user can go narrower, or wider.
+priv const PANEL_LEAST: f32 = 200.0
 priv const PANEL_PAD: f32 = 16.0
 priv const CARD_PAD: f32 = 12.0
 priv const MENU_W: f32 = 184.0
 priv const WRITE_W: f32 = 420.0
 
 pub fn panel_id() -> ui.Id { ui.key("root").child("body").child("review") }
+/// The edge between the page and the panel, to drag.
+pub fn review_grip_id() -> ui.Id { panel_id().child("grip") }
+/// Brings the panel back.
+pub fn show_review_id() -> ui.Id { ui.key("root").child("body").child("page").child("away").child("show") }
 /// The card of note `number`.
 pub fn card_id(number: u64) -> ui.Id { panel_id().child("in").child("list").child("cards").index(number) }
 
@@ -24,7 +30,10 @@ priv fn note_field(app: barkdown.state.App, d: barkdown.review.Draft) -> ui.Id {
 priv fn near_block(app: barkdown.state.App, ix: u64) -> u64 { std.num.min(ix, std.num.max(app.file().doc.blocks.len(), 1) - 1) }
 
 priv fn review_width(app: barkdown.state.App, window_w: f32) -> f32 {
-    if app.file().review is .Some(_) { std.num.clamp(window_w * 0.3, PANEL_MIN, PANEL_MAX) } else { 0.0 }
+    let .Some(r) = app.file().review else { return 0.0 }
+    if r.is_hidden { return 0.0 }
+    // However wide it was made, more than half stays for the rest.
+    if app.config.review_width is .Some(w) { std.num.min(w.to_f32(), std.num.max(window_w * 0.45, PANEL_LEAST)) } else { std.num.clamp(window_w * 0.3, PANEL_MIN, PANEL_MAX) }
 }
 
 /// What is left of a window `window_w` wide for the page.
@@ -128,22 +137,40 @@ priv fn draw_review(app: barkdown.state.App, r: barkdown.review.Review, width: f
     let light = look.light
     let small = bar_font(look, STATUS_PT)
     v.row("review", ui.Box { w: .Fixed(width), h: .Fill, style: v.style(ui.Style { bg: .Some(code_bg(light)) }) }) { mut v =>
-        v.rect("edge", ui.Box { w: .Fixed(1.0), h: .Fill, style: v.style(ui.Style { bg: .Some(hairline(light)) }) })
+        v.row("grip", ui.Box { w: .Fixed(GRIP_W), h: .Fill }) { mut v =>
+            let window_w = v.vp().w
+            v.on_drag(|ev| if ev.kind is .Move { .Some(Msg.ResizeReview { width: window_w - ev.rect.x - ev.x + ev.start_x }) } else { .None })
+            let ink = if v.hover_within(review_grip_id()) { muted(light) } else { hairline(light) }
+            v.rect("edge", ui.Box { w: .Fixed(1.0), h: .Fill, style: v.style(ui.Style { bg: .Some(ink) }) })
+        }
         v.col("in", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             v.col("head", ui.Box { w: .Fill, h: .Hug, gap: 4.0, pad: ui.Insets.xy(PANEL_PAD, 12.0) }) { mut v =>
-                v.text("title", "Your review", v.style(ui.Style { color: .Some(strong(light)), font: mono_font(barkdown.blocks.RunStyle { bold: true }, look, TITLE_PT) }))
+                v.row("top", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
+                    v.text("title", "Your review", v.style(ui.Style { color: .Some(strong(light)), font: mono_font(barkdown.blocks.RunStyle { bold: true }, look, TITLE_PT) }))
+                    v.space()
+                    button("hide", "Hide", Msg.Do(.ToggleReview), action_style(look, mut v), mut v)
+                }
                 let here = r.has_agent()
                 v.text("agent", if here { "● The agent is listening" } else { "○ No agent is listening" }, v.style(ui.Style { color: .Some(if here { callout_ink(.Tip, light) } else { callout_ink(.Warning, light) }), font: small }))
             }
             v.scroll("list", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(PANEL_PAD, 4.0) }) { mut v =>
                 v.col("cards", ui.Box { w: .Fill, h: .Hug, gap: 10.0 }) { mut v =>
-                    let inner = width - 1.0 - 2.0 * PANEL_PAD
+                    let inner = width - GRIP_W - 2.0 * PANEL_PAD
                     if r.notes.list.is_empty() { draw_words(app, "how", "Select text in the page, then press **A** to ask about it or **C** to comment.\n\nQuestions go to the agent at once. Comments wait here until you send them.", inner, true, mut v) }
                     for n in r.notes.list { draw_card(app, n, inner, mut v) }
                 }
             }
-            draw_finish(app, r, width - 1.0, mut v)
+            draw_finish(app, r, width - GRIP_W, mut v)
         }
+    }
+}
+
+/// Where the panel was, a way to bring it back.
+priv fn draw_show_review(app: barkdown.state.App, r: barkdown.review.Review, mut v: ui.View<Msg>) {
+    let light = app.look().light
+    let n = r.notes.list.len()
+    v.row("away", ui.Box { w: .Fill, h: .Hug, justify: .End, pad: ui.Insets.xy(BAR_W + 4.0, 10.0), style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
+        button("show", if n == 0 { "Show review" } else { "Show review (${n})" }, Msg.Do(.ToggleReview), v.style(ui.Style { bg: .Some(link(light)), hover_bg: .Some(strong(light)), color: .Some(bg(light)), font: bar_font(app.look(), STATUS_PT), radius: 6.0, pad: ui.Insets.xy(10.0, 6.0) }), mut v)
     }
 }
 
@@ -162,18 +189,16 @@ priv fn draw_card(app: barkdown.state.App, n: barkdown.review.Note, width: f32, 
     let inner = width - 2.0 * CARD_PAD
     v.col_ix(n.number, ui.Box { w: .Fixed(width), h: .Hug, gap: 6.0, pad: ui.Insets.xy(CARD_PAD, 10.0), style: v.style(ui.Style { bg: .Some(bg(light)), border: .Some(hairline(light)), border_w: 1.0, radius: 8.0 }) }) { mut v =>
         v.on_click(Msg.Review(.Show { number: n.number }))
-        v.row("top", ui.Box { w: .Fill, h: .Hug, gap: 2.0, align: .Center }) { mut v =>
-            v.text("kind", if n.asks { "You asked" } else { "Comment, not sent yet" }, v.style(ui.Style { color: .Some(callout_ink(note_kind(n.asks), light)), font: small }))
-            v.space()
-            if !n.asks {
-                let action = v.style(ui.Style { color: .Some(muted(light)), font: small, pad: ui.Insets.xy(4.0, 2.0), hover_color: .Some(paper(light)) })
-                button("edit", "Edit", Msg.Review(.Edit { number: n.number }), action, mut v)
-                button("remove", "Remove", Msg.Review(.Remove { number: n.number }), action, mut v)
-            }
-        }
+        v.text("kind", if n.asks { "You asked" } else { "Comment, not sent yet" }, v.style(ui.Style { color: .Some(callout_ink(note_kind(n.asks), light)), font: small }))
         if !n.about.is_empty() { v.text("about", ui.tokens.fit("“${n.about.replace("\n", " ")}”", cells_in(inner, small, mut v), .Right), v.style(ui.Style { color: .Some(muted(light)), font: small })) }
         draw_words(app, "text", n.text, inner, false, mut v)
-        if n.asks {
+        if !n.asks {
+            let action = v.style(ui.Style { color: .Some(link(light)), font: bar_font(look, STATUS_PT), bg: .Some(code_bg(light)), hover_bg: .Some(sel(light)), radius: 5.0, pad: ui.Insets.xy(10.0, 4.0) })
+            v.row("change", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
+                button("edit", "Edit", Msg.Review(.Edit { number: n.number }), action, mut v)
+                button("remove", "Delete", Msg.Review(.Remove { number: n.number }), action, mut v)
+            }
+        } else {
             v.rect("line", ui.Box { w: .Fill, h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(hairline(light)) }) })
             if n.answer.is_empty() { v.text("waiting", "Waiting for the answer…", v.style(ui.Style { color: .Some(muted(light)), font: small })) } else { draw_words(app, "answer", n.answer, inner, false, mut v) }
         }

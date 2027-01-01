@@ -28,6 +28,8 @@ pub enum Msg {
     CloseFile { file: u64 }
     /// The sidebar's edge was dragged.
     ResizeSidebar { width: f32 }
+    /// And that of the panel of a review.
+    ResizeReview { width: f32 }
     /// The search box over all files. Go to the chosen result, or to number `at`.
     SwitcherQuery { text: str }
     SwitcherStep { down: bool }

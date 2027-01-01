@@ -6,7 +6,7 @@ const BRIEF: str = "# Plan\n\nKeep it in one place.\n\n### Decision: where?\n\n-
 
 fn finish_id() -> ui.Id { barkdown.view.panel_id().child("in").child("finish").child("done") }
 fn finish_label(d: Desk) -> str { text_of(d, finish_id().child("label")) }
-fn card_button(n: u64, key: str) -> ui.Id { barkdown.view.card_id(n).child("top").child(key) }
+fn card_button(n: u64, key: str) -> ui.Id { barkdown.view.card_id(n).child("change").child(key) }
 fn is_writing(d: Desk) -> bool { d.app.file().review is .Some(r) && r.draft is .Some(_) }
 /// The note box, wherever it is open.
 fn note_box(d: Desk) -> ui.Id { if barkdown.view.box_block(d.app) is .Some(ix) { barkdown.view.note_box_id(ix) } else { ui.Id.none() } }
@@ -255,5 +255,39 @@ test "a review stays with its brief when that is saved under another name" {
         go_on(mut d)
         note_on(mut d, "last", true, "Why?")
         assert is_drawn(d, finish_id()) && l.questions().len() == 1
+    }
+}
+test "the panel is hidden and shown by key and by button, and notes can be written without it" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let (d, l) = reviewed(BRIEF)?
+        let narrow = rect(d, barkdown.view.scroll_id()).w
+        let pill = barkdown.view.show_review_id()
+        assert !is_drawn(d, pill)
+        hit(mut d, .Char { ch: '2' }, CMD)
+        assert !is_drawn(d, finish_id()) && rect(d, barkdown.view.scroll_id()).w > narrow + 200.0 && text_of(d, pill) == "Show review"
+        note_on(mut d, "last", true, "Why?")
+        assert l.questions().len() == 1 && text_of(d, pill) == "Show review (1)"
+        click(mut d, pill)
+        assert is_drawn(d, finish_id()) && shows(d, "Why?")
+        click(mut d, barkdown.view.panel_id().child("in").child("head").child("top").child("hide"))
+        assert !is_drawn(d, finish_id()) && is_drawn(d, pill)
+    }
+}
+test "the panel is as wide as its edge is dragged, and stays so" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let (d, _) = reviewed(BRIEF)?
+        let (before, grip) = (rect(d, barkdown.view.panel_id()), rect(d, barkdown.view.review_grip_id()))
+        send(mut d, ui.Input.Down { x: grip.x + 3.0, y: 200.0 })
+        for dx in [20.0f32, 60.0, 80.0] { send(mut d, ui.Input.Move { x: grip.x + 3.0 - dx, y: 200.0 }) }
+        send(mut d, ui.Input.Up { x: grip.x - 77.0, y: 200.0 })
+        let after = rect(d, barkdown.view.panel_id())
+        assert (after.w - before.w - 80.0).abs() < 2.0 && (after.x + after.w - before.x - before.w).abs() < 1.0
+        assert d.app.config.review_width is .Some(w) && (w.to_f32() - after.w).abs() < 2.0
+        let c = barkdown.config.parse("review_width = 400")
+        assert c.review_width == .Some(400) && c.problems.is_empty() && barkdown.config.parse("review_width = 5").problems.len() == 1
+        // However wide it was made, the page keeps its room.
+        d.app.config.review_width = .Some(2000)
+        redraw(mut d)
+        assert rect(d, barkdown.view.scroll_id()).w > 200.0
     }
 }

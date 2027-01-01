@@ -44,6 +44,7 @@ pub fn on(mut app: barkdown.state.App, move msg: barkdown.view.Msg, mut cmds: ui
         .SwitchTo { file } => if app.find_file(file) is .Some(ix) { app.switch_to(ix) }
         .CloseFile { file } => app.work.push(barkdown.state.Job { file, work: .Close })
         .ResizeSidebar { width } => app.config.widen_sidebar(width)
+        .ResizeReview { width } => app.config.widen_review(width)
         .SwitcherQuery { text } => app.search_files(text)
         .SwitcherStep { down } => app.step_switcher(down)
         .SwitcherGo { at } => app.go_to_hit(at)

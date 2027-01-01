@@ -99,9 +99,10 @@ pub fn draw_noting(app: barkdown.state.App, mut v: ui.View<Msg>) -> Vec<barkdown
                     v.on_input(|move ev| if ev.kind is .Down { .. } { .Send(below) } else { .Pass })
                 }
                 draw_scrollbar(app, mut v)
+                if app.file().review is .Some(r) && r.is_hidden { draw_show_review(app, r, mut v) }
                 if app.switcher is .Some(found) { draw_switcher(app, found, page_w, mut v) } else if app.file().find is .Some(f) { draw_find(app, f, page_w, mut v) }
             }
-            if app.file().review is .Some(r) { draw_review(app, r, review_width(app, window_w), mut v) }
+            if app.file().review is .Some(r) && !r.is_hidden { draw_review(app, r, review_width(app, window_w), mut v) }
         }
         if !app.config.problems.is_empty() { draw_problem(app, mut v) }
         if !app.news.newer.is_empty() { draw_news(app, mut v) }

@@ -82,7 +82,7 @@ barkdown --review plan.md               # opens it, prints your questions, and y
 barkdown --reply plan.md 1 "Because…"   # puts an answer beside question 1
 ```
 
-In the window, select some text and press A to ask or C to comment. A panel beside the page shows the answers and all your comments, which you can change until you send them. Notes are kept beside Barkdown's settings, never in your file. The [brief skill](skills/brief/SKILL.md) tells an agent how to use this.
+In the window, select some text and press A to ask or C to comment. A panel beside the page shows the answers and all your comments, which you can edit or delete until you send them. Drag its edge to resize it, and hide it with Cmd+2. Notes are kept beside Barkdown's settings, never in your file. The [brief skill](skills/brief/SKILL.md) tells an agent how to use this.
 
 ## Using it
 
@@ -130,6 +130,7 @@ zoom_reset = none          # no shortcut
 | `tabs` | `off` | `on` shows tabs from the second file on |
 | `sidebar` | `auto` | `on`, `off`, or `auto`: from the second file on |
 | `sidebar_width` | a quarter of the window | 100 to 2000 points, never more than half of the window |
+| `review_width` | a third of the window | of the panel of a review: 200 to 2000 points, never more than half of the window |
 | `theme` | `dark` | or `light` |
 | `font` | `mono` | `serif` sets the text in Literata; code stays mono |
 | `diagrams` | `paper` | the colours of Mermaid diagrams: `paper`, `ink` for greys with stronger outlines, or `tint` for boxes in light blue. Colours that a diagram brings itself stay. The bar at the bottom has a button for it on pages with a Mermaid block |
@@ -142,6 +143,7 @@ zoom_reset = none          # no shortcut
 | `new_file`, `open_file`, `close_file` | `cmd+n`, `cmd+o`, `cmd+w` | |
 | `save`, `save_as` | `cmd+s`, `cmd+shift+s` | |
 | `toggle_sidebar` | `cmd+1` | |
+| `toggle_review` | `cmd+2` | the panel of a review |
 | `search_files` | `cmd+p` | |
 | `find`, `replace` | `cmd+f`, `cmd+r` | |
 | `toggle_reading` | `cmd+e` | |
