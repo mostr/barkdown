@@ -1,0 +1,116 @@
+/// Lines in the margin beside what another program changed, what it said before,
+/// and how many there are.
+namespace barkdown.view
+
+/// The line, left of the text, and the part around it that takes a click.
+priv const LINE_W: f32 = 3.0
+priv const LINE_HIT: f32 = 16.0
+priv const LINE_GAP: f32 = 6.0
+/// Where something was taken out there is no text to stand beside.
+priv const GONE_W: f32 = 12.0
+priv const GONE_HIT: f32 = 14.0
+
+/// Beside the text for the lines, also while it is edited.
+priv const GUTTER: f32 = 24.0
+
+priv fn lines_id() -> ui.Id { scroll_id().child("sheet").child("lines") }
+
+/// The line of mark `k`, and the box with what it said before.
+pub fn change_id(k: u64) -> ui.Id { lines_id().index(k).child("hit") }
+pub fn was_id() -> ui.Id { lines_id().child("was").child("panel") }
+
+/// What says how many there are in a file without a review.
+pub fn changes_id() -> ui.Id { ui.key("root").child("body").child("page").child("news").child("bar") }
+
+/// Mark `k` from `top` to `bottom`, below the upper end of the column.
+@derive(Copy)
+priv struct ChangeLine { k: u64, top: f32, bottom: f32 }
+
+/// Notes where the marks of block `ix` are, which is `h` tall and was drawn from
+/// `top` on. There are none in a text that is mostly new.
+priv fn note_lines(app: barkdown.state.App, ix: u64, rows: Vec<barkdown.layout.RenderedRow>, top: f32, h: f32, mut lines: Vec<ChangeLine>) {
+    let .Some(c) = app.file().changes else { return }
+    if c.is_rewritten { return }
+    let b = app.file().doc.blocks[ix]
+    for k in 0..c.marks.len() {
+        let m = c.marks[k]
+        if m.block != ix { continue }
+        let (from, to) = if !m.is_gone && m.start == b.start && m.end + 1 >= b.end { (0.0f32, h) } else { reach_of(rows, m.start, m.end, h) }
+        lines.push(ChangeLine { k, top: top + from, bottom: top + to })
+    }
+}
+
+/// From where to where the source `lo..hi` is drawn in a block `h` tall. What
+/// shows no source, like a diagram, is there as a whole.
+priv fn reach_of(rows: Vec<barkdown.layout.RenderedRow>, lo: u64, hi: u64, h: f32) -> (f32, f32) {
+    let (top, bottom) = (h, 0.0f32)
+    for r in rows {
+        let at = if r.pieces.is_empty() { r.at } else { r.pieces[0].src.start }
+        if at < lo || at >= hi && hi > lo { continue }
+        top = std.num.min(top, r.y)
+        bottom = std.num.max(bottom, r.y + r.h)
+        // Just where it begins.
+        if hi == lo { return (top, top) }
+    }
+    if bottom > top { (top, bottom) } else if hi == lo { (h, h) } else { (0.0, h) }
+}
+
+/// Draws the lines over the column, whose text starts `left` from its edge.
+priv fn draw_changes(app: barkdown.state.App, lines: Vec<ChangeLine>, left: f32, width: f32, mut v: ui.View<Msg>) {
+    let .Some(c) = app.file().changes else { return }
+    let ink = change_ink(app.look().light)
+    v.stack("lines", ui.Box { w: .Fill, h: .Hug, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
+        for l in lines {
+            let is_gone = c.marks[l.k].is_gone
+            let (w, tall) = if is_gone { (GONE_W, GONE_HIT) } else { (LINE_HIT, std.num.max(l.bottom - l.top, 1.0)) }
+            let y = if is_gone { l.top - GONE_HIT / 2.0 } else { l.top }
+            v.col_ix(l.k, ui.Box { w: .Hug, h: .Hug, pad: top_left(left - LINE_GAP - w, y) }) { mut v =>
+                v.row("hit", ui.Box { w: .Fixed(w), h: .Fixed(tall), align: .Center, justify: .End }) { mut v =>
+                    v.on_click(Msg.Changes(.Open { at: l.k }))
+                    let style = v.style(ui.Style { bg: .Some(ink), radius: LINE_W / 2.0 })
+                    let line_w = if is_gone { GONE_W } else if c.at == .Some(l.k) { LINE_W + 2.0 } else { LINE_W }
+                    v.rect("line", ui.Box { w: .Fixed(line_w), h: .Fixed(if is_gone { LINE_W } else { tall }), style })
+                }
+            }
+        }
+        for l in lines { if c.open == .Some(l.k) { draw_was(app, c.marks[l.k], left, l.bottom, width, mut v) } }
+    }
+}
+
+/// What a part said before, hanging below it.
+priv fn draw_was(app: barkdown.state.App, m: barkdown.changes.Mark, x: f32, y: f32, width: f32, mut v: ui.View<Msg>) {
+    let look = app.look()
+    let w = std.num.min(WRITE_W, width)
+    v.col("was", ui.Box { w: .Hug, h: .Hug, pad: top_left(x, y + 6.0), style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
+        v.col("panel", box_panel(w, look, mut v)) { mut v =>
+            v.on_input(|move _ev| .Take)
+            v.col("in", ui.Box { w: .Fill, h: .Hug, gap: 6.0, pad: ui.Insets.xy(8.0, 6.0) }) { mut v =>
+                let label = if m.is_gone { "Taken out here" } else if m.was.is_empty() { "New. There was nothing here before." } else { "Before" }
+                v.text("label", label, v.style(ui.Style { color: .Some(muted(look.light)), font: bar_font(look, HINT_PT) }))
+                if !m.was.is_empty() { draw_words(app, "text", m.was, w - 2.0 * BOX_PAD - 16.0, false, mut v) }
+            }
+        }
+    }
+}
+
+/// In the corner of a page without a review.
+priv fn draw_change_bar(c: barkdown.changes.Changes, look: barkdown.state.Look, mut v: ui.View<Msg>) {
+    v.row("news", ui.Box { w: .Fill, h: .Hug, justify: .End, pad: ui.Insets.xy(BAR_W + 4.0, 10.0), style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
+        let style = v.style(ui.Style { bg: .Some(bg(look.light)), border: .Some(hairline(look.light)), border_w: 1.0, radius: 6.0 })
+        v.row("bar", ui.Box { w: .Hug, h: .Hug, gap: 4.0, align: .Center, pad: ui.Insets.xy(10.0, 5.0), style }) { mut v =>
+            v.text("what", c.label(), v.style(ui.Style { color: .Some(paper(look.light)), font: bar_font(look, STATUS_PT) }))
+            let action = action_style(look, mut v)
+            if !c.is_rewritten { button("next", "Next (N)", Msg.Changes(.Next), action, mut v) }
+            button("clear", "Clear (Esc)", Msg.Changes(.Clear), action, mut v)
+        }
+    }
+}
+
+/// In the panel of a review, `width` wide.
+priv fn draw_change_row(c: barkdown.changes.Changes, width: f32, look: barkdown.state.Look, mut v: ui.View<Msg>) {
+    v.row("changes", ui.Box { w: .Fixed(width), h: .Hug, align: .Center, pad: ui.Insets { left: PANEL_PAD, top: 0.0, right: PANEL_PAD, bottom: 10.0, specified: true } }) { mut v =>
+        v.text("what", "${c.label()} since you last read it", v.style(ui.Style { color: .Some(change_ink(look.light)), font: bar_font(look, STATUS_PT) }))
+        v.space()
+        if !c.is_rewritten { button("next", "Next (N)", Msg.Changes(.Next), action_style(look, mut v), mut v) }
+    }
+}

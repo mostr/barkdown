@@ -10,6 +10,8 @@ pub struct Review {
     /// The folder of this reading.
     folder: str
     pub notes: Notes
+    /// The brief as it was at the end of the reading before, to compare with.
+    pub before: Option<str> = .None
     /// What is being written.
     pub draft: Option<Draft> = .None
     /// Done was pressed while something is open, and the reader is asked again.
@@ -57,7 +59,9 @@ pub fn look(mut seen: Option<Review>, folder: str) -> bool needs { std.sys.Fs } 
         if now.is_empty() { return had }
         let notes = notes_in(now)
         if notes.done { return had }
-        seen = .Some(Review { home: folder.clone(), folder: now, notes: move notes })
+        let number = std.num.parse_u64(barkdown.paths.basename(now)) ?? 1
+        let before = text_at(std.path.join(folder, "${number - std.num.min(number, 1)}"), "done.md")
+        seen = .Some(Review { home: folder.clone(), folder: now, notes: move notes, before })
     }
     let .Some(r) = std.mem.replace(mut seen, .None) else { return !is_same }
     let had = r.has_agent()

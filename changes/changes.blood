@@ -1,0 +1,105 @@
+/// What another program changed since the user last read a text, and where that is
+/// while the user goes on editing.
+namespace barkdown.changes
+
+/// With less than this in common, a part is not a changed one but another.
+priv const ALIKE: f32 = 0.4
+/// With more than this share of new parts there is nothing to point out.
+priv const MOST: f32 = 0.6
+
+pub struct Changes {
+    /// The text as it was last read, and as the other program left it.
+    old: str
+    new: str
+    found: Vec<Found>
+    /// Nearly all of it is new, so that marks say nothing.
+    pub is_rewritten: bool
+    /// Where it is now, for the document of `version`.
+    pub marks: Vec<Mark> = []
+    version: Option<u64> = .None
+    /// The mark that was gone to last, and the one whose old text is open.
+    pub at: Option<u64> = .None
+    pub open: Option<u64> = .None
+}
+
+/// A change before part `at` of the new text, or in it.
+priv struct Found { at: u64, was: str, is_gone: bool }
+
+pub struct Mark {
+    pub block: u64
+    pub start: u64
+    pub end: u64
+    /// What it said before; "" when it is new.
+    pub was: str
+    /// Taken out just before `start`, or behind the last block.
+    pub is_gone: bool
+}
+
+priv fn texts(text: str, parts: Vec<Part>) -> Vec<str> { [text[p.start..p.end].clone() for p in parts] }
+
+/// What changed from `old` to `new`; `.None` when that is nothing.
+pub fn compare(old: str, new: str) -> Option<Changes> {
+    if old == new { return .None }
+    let before = texts(old, parts_of(old, barkdown.blocks.parse_blocks(old)))
+    let now = texts(new, parts_of(new, barkdown.blocks.parse_blocks(new)))
+    let same = aligned(before, now)
+    let found: Vec<Found> = []
+    let (i, k) = (0u64, 0u64)
+    while i < before.len() || k < now.len() {
+        // As far as the next part that stayed.
+        let to = k
+        while to < now.len() && same[to] is .None { to += 1 }
+        let stop = if to < now.len() { same[to] ?? before.len() } else { before.len() }
+        for part in k..to {
+            // What it was, if that is among the next ones.
+            let was: Option<u64> = .None
+            for o in i..stop { if was is .None && likeness(before[o], now[part]) >= ALIKE { was = .Some(o) } }
+            if was is .Some(o) {
+                for gone in i..o { found.push(Found { at: part, was: before[gone].clone(), is_gone: true }) }
+                found.push(Found { at: part, was: before[o].clone(), is_gone: false })
+                i = o + 1
+            } else { found.push(Found { at: part, was: "", is_gone: false }) }
+        }
+        for gone in i..stop { found.push(Found { at: to, was: before[gone].clone(), is_gone: true }) }
+        i = stop + 1
+        k = to + 1
+    }
+    if found.is_empty() { return .None }
+    let touched: u64 = 0
+    for f in found { if !f.is_gone { touched += 1 } }
+    let is_rewritten = now.len() > 5 && touched.to_f32() > MOST * now.len().to_f32()
+    .Some(Changes { old: old.clone(), new: new.clone(), found, is_rewritten })
+}
+
+/// The same from the same old text, now that the file has changed once more.
+pub fn Changes.again(c: Changes, new: str) -> Option<Changes> { compare(c.old, new) }
+
+/// Finds the changes in the document as it is now. What the user wrote is none,
+/// and what they wrote over is none any more.
+pub fn Changes.follow(mut c: Changes, doc: barkdown.document.Document) {
+    if c.version == .Some(doc.version) { return }
+    c.version = .Some(doc.version)
+    let parts = parts_of(doc.text, doc.blocks)
+    let same = aligned(texts(c.new, parts_of(c.new, barkdown.blocks.parse_blocks(c.new))), texts(doc.text, parts))
+    let marks: Vec<Mark> = []
+    for f in c.found {
+        let k = same.find_index({ s => if s is .Some(at) { at == f.at || f.is_gone && at > f.at } else { false } })
+        if k is .Some(part) {
+            let p = parts[part]
+            marks.push(Mark { block: p.block, start: p.start, end: if f.is_gone { p.start } else { p.end }, was: f.was.clone(), is_gone: f.is_gone })
+        } else if f.is_gone && !doc.blocks.is_empty() {
+            let end = doc.blocks[doc.blocks.len() - 1].end
+            marks.push(Mark { block: doc.blocks.len() - 1, start: end, end, was: f.was.clone(), is_gone: true })
+        }
+    }
+    if marks.len() != c.marks.len() {
+        c.at = .None
+        c.open = .None
+    }
+    c.marks = move marks
+}
+
+/// "3 changes", or that it is mostly new.
+pub fn Changes.label(c: Changes) -> str {
+    if c.is_rewritten { "Mostly new" } else { "${c.marks.len()} change${if c.marks.len() == 1 { "" } else { "s" }}" }
+}

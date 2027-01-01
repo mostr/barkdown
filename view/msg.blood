@@ -16,6 +16,7 @@ pub enum Msg {
     Find(FindMsg)
     Language(LanguageMsg)
     Review(ReviewMsg)
+    Changes(ChangesMsg)
     /// Moves the page, not the caret.
     Travel(barkdown.state.Travel)
     Scrollbar(ScrollbarMsg)
@@ -97,6 +98,16 @@ pub enum LanguageMsg {
     /// Click on a language in it.
     Pick { at: u64 }
     Close
+}
+
+/// What another program changed.
+@derive(Copy, Eq, Show)
+pub enum ChangesMsg {
+    Next
+    /// Opens what mark `at` said before, or closes it.
+    Open { at: u64 }
+    /// The user has seen them.
+    Clear
 }
 
 /// Reading with an agent.

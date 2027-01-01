@@ -31,6 +31,8 @@ pub struct OpenFile {
     pub pressed: Option<(f32, f32)> = .None
     /// The x that a selection made with Shift+Up and Shift+Down keeps.
     pub goal_x: Option<f32> = .None
+    /// What another program changed since the user last read it.
+    pub changes: Option<barkdown.changes.Changes> = .None
     /// An agent asked for this file to be read.
     pub review: Option<barkdown.review.Review> = .None
     /// The file on disk as it was last read in the background.
@@ -126,6 +128,20 @@ pub fn OpenFile.is_untouched(f: OpenFile) -> bool { f.doc.file.path is .None && 
 /// blanks counts as empty.
 pub fn OpenFile.is_safe(f: OpenFile) -> bool {
     !f.doc.file.dirty || f.doc.file.path is .None && f.doc.text.trim().is_empty()
+}
+
+/// Marks what is new in the text since it was `old`, and since what was marked
+/// already.
+pub fn OpenFile.mark_changes(mut f: OpenFile, old: str) {
+    f.changes = if move std.mem.replace(mut f.changes, .None) is .Some(c) { c.again(f.doc.text) } else { barkdown.changes.compare(old, f.doc.text) }
+}
+
+/// Keeps the marks in their places after an edit.
+pub fn OpenFile.follow_changes(mut f: OpenFile) {
+    let .Some(c) = std.mem.replace(mut f.changes, .None) else { return }
+    c.follow(f.doc)
+    // All of it taken back or written over.
+    if !c.marks.is_empty() { f.changes = .Some(move c) }
 }
 
 /// What the file is called in the window.

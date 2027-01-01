@@ -156,6 +156,7 @@ priv fn draw_review(app: barkdown.state.App, r: barkdown.review.Review, width: f
                 v.text("agent", says, v.style(ui.Style { color: .Some(callout_ink(kind, light)), font: small }))
                 if !r.progress.is_empty() { draw_words(app, "progress", r.progress, width - GRIP_W - 2.0 * PANEL_PAD, false, mut v) }
             }
+            if app.file().changes is .Some(c) { draw_change_row(c, width - GRIP_W, look, mut v) }
             v.scroll("list", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(PANEL_PAD, 4.0) }) { mut v =>
                 v.col("cards", ui.Box { w: .Fill, h: .Hug, gap: 10.0 }) { mut v =>
                     let inner = width - GRIP_W - 2.0 * PANEL_PAD
@@ -194,8 +195,14 @@ priv fn draw_sent(app: barkdown.state.App, width: f32, mut v: ui.View<Msg>) {
     }
 }
 
-/// Where the panel was, a way to bring it back.
-priv fn draw_show_review(app: barkdown.state.App, r: barkdown.review.Review, mut v: ui.View<Msg>) {
+/// Over the corner of the page: what is new in a file without a review, or a way
+/// to bring the panel back.
+priv fn draw_corner(app: barkdown.state.App, mut v: ui.View<Msg>) {
+    let .Some(r) = app.file().review else {
+        if app.file().changes is .Some(c) { draw_change_bar(c, app.look(), mut v) }
+        return
+    }
+    if !r.is_hidden { return }
     let light = app.look().light
     let n = r.notes.list.len()
     v.row("away", ui.Box { w: .Fill, h: .Hug, justify: .End, pad: ui.Insets.xy(BAR_W + 4.0, 10.0), style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>

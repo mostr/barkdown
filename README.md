@@ -83,7 +83,7 @@ barkdown --reply plan.md 1 "Because…"   # puts an answer beside question 1
 barkdown --status plan.md "Updating…"   # tells you what it does with your comments
 ```
 
-In the window, select some text and press A to ask or C to comment. A panel beside the page shows the answers and all your comments, which you can edit or delete until you send them. Drag its edge to resize it, and hide it with Cmd+2. Notes are kept beside Barkdown's settings, never in your file. The [brief skill](skills/brief/SKILL.md) tells an agent how to use this.
+In the window, select some text and press A to ask or C to comment. A panel beside the page shows the answers and all your comments, which you can edit or delete until you send them. Drag its edge to resize it, and hide it with Cmd+2. Notes are kept beside Barkdown's settings, never in your file. When the agent shows you the file again, a line in the margin marks each part that changed since you last read it: N goes to the next one, and a click on a line opens what it said before. Any open file that another program changes gets these lines too, until you press Esc. The [brief skill](skills/brief/SKILL.md) tells an agent how to use this.
 
 ## Using it
 

@@ -1,0 +1,111 @@
+/// What is new in a text since it was last read, part by part.
+namespace barkdown.changes
+
+/// A paragraph, a heading, an item of a list, a row of a table, or a whole block
+/// of another kind: `start..end` in the document, without the sign of an item and
+/// its box. So ticking a box changes nothing.
+@derive(Copy, Eq, Show)
+pub struct Part { pub block: u64, pub start: u64, pub end: u64 }
+
+pub fn parts_of(text: str, blocks: Vec<barkdown.blocks.Block>) -> Vec<Part> {
+    let out: Vec<Part> = []
+    for ix in 0..blocks.len() {
+        let b = blocks[ix]
+        match b.node {
+            .List { items, .. } => push_items(mut out, text, ix, b.start, items, b.end)
+            .Table { rows, .. } => for row in rows { if !row.is_empty() { push_line(mut out, text, ix, b.start + row[0].start, b.end) } }
+            _ => push_part(mut out, text, ix, b.start, b.end)
+        }
+    }
+    out
+}
+
+/// The items of a list in the block that begins at `start`, as far as `end`.
+priv fn push_items(mut out: Vec<Part>, text: str, block: u64, start: u64, items: Vec<barkdown.blocks.Item>, end: u64) {
+    for i in 0..items.len() {
+        let .Some(from) = item_start(text, start, items[i]) else { continue }
+        let next = if i + 1 < items.len() { item_start(text, start, items[i + 1]) ?? end } else { end }
+        // What is in an item of its own list counts for itself.
+        let inner: Option<u64> = .None
+        for c in items[i].children { if inner is .None && c is .List { items: within, .. } && !within.is_empty() { inner = item_start(text, start, within[0]) } }
+        let last = line_start(text, std.num.min(inner ?? next, next))
+        push_part(mut out, text, block, after_sign(text, from), if last > from { last } else { next })
+        for c in items[i].children { if c is .List { items: within, .. } { push_items(mut out, text, block, start, within, if next == end { end } else { line_start(text, next) }) } }
+    }
+}
+
+/// Where the line with the first words of `item` starts.
+priv fn item_start(text: str, start: u64, item: barkdown.blocks.Item) -> Option<u64> {
+    if barkdown.blocks.first_source(item.children) is .Some(at) { .Some(line_start(text, start + at)) } else { .None }
+}
+
+priv fn line_start(text: str, at: u64) -> u64 { std.text.rskip_bytes(text, at) { b => b != '\n' } }
+
+/// Behind the sign of an item, and its box.
+priv fn after_sign(text: str, from: u64) -> u64 {
+    let at = std.text.skip_bytes(text, from) { b => b == ' ' || b == '\t' || b == '>' }
+    let digits = std.text.skip_bytes(text, at) { b => b >= '0' && b <= '9' }
+    let sign = if digits < text.len() { text.byte(digits) } else { 0 }
+    if !(digits == at && (sign == '-' || sign == '*' || sign == '+') || digits > at && (sign == '.' || sign == ')')) { return from }
+    let end = std.text.skip_bytes(text, digits + 1) { b => b == ' ' || b == '\t' }
+    for box in ["[ ] ", "[x] ", "[X] "] { if text[end..].starts_with(box) { return end + 4 } }
+    end
+}
+
+priv fn push_line(mut out: Vec<Part>, text: str, block: u64, at: u64, end: u64) {
+    push_part(mut out, text, block, line_start(text, at), std.num.min(std.text.skip_bytes(text, at) { b => b != '\n' }, end))
+}
+
+/// Without the blank space at its end.
+priv fn push_part(mut out: Vec<Part>, text: str, block: u64, start: u64, end: u64) {
+    let to = start + text[start..std.num.max(start, end)].trim_end().len()
+    if to > start { out.push(Part { block, start, end: to }) }
+}
+
+/// For each of `b` the one in `a` that it is the same as, in order.
+pub fn aligned(a: Vec<str>, b: Vec<str>) -> Vec<Option<u64>> {
+    let out: Vec<Option<u64>> = [Option<u64>.None for _ in 0..b.len()]
+    let head: u64 = 0
+    while head < a.len() && head < b.len() && a[head] == b[head] {
+        out[head] = .Some(head)
+        head += 1
+    }
+    let tail: u64 = 0
+    while tail < a.len() - head && tail < b.len() - head && a[a.len() - 1 - tail] == b[b.len() - 1 - tail] {
+        out[b.len() - 1 - tail] = .Some(a.len() - 1 - tail)
+        tail += 1
+    }
+    let (n, m) = (a.len() - head - tail, b.len() - head - tail)
+    // Two long texts with nothing in common are not worth the wait.
+    if n == 0 || m == 0 || n * m > MOST_PAIRS { return out }
+    // How many follow in common from each pair on.
+    let common: Vec<u32> = [0u32 for _ in 0..(n + 1) * (m + 1)]
+    for i in 0..n {
+        let x = n - 1 - i
+        for k in 0..m {
+            let y = m - 1 - k
+            common[x * (m + 1) + y] = if a[head + x] == b[head + y] { common[(x + 1) * (m + 1) + y + 1] + 1 } else { std.num.max(common[(x + 1) * (m + 1) + y], common[x * (m + 1) + y + 1]) }
+        }
+    }
+    let (x, y) = (0u64, 0u64)
+    while x < n && y < m {
+        if a[head + x] == b[head + y] {
+            out[head + y] = .Some(head + x)
+            x += 1
+            y += 1
+        } else if common[(x + 1) * (m + 1) + y] >= common[x * (m + 1) + y + 1] { x += 1 } else { y += 1 }
+    }
+    out
+}
+
+priv const MOST_PAIRS: u64 = 4_000_000
+
+/// How much of the longer one of two texts is in both, word by word.
+priv fn likeness(a: str, b: str) -> f32 {
+    let (x, y) = (a.split_whitespace(), b.split_whitespace())
+    let most = std.num.max(x.len(), y.len())
+    if most == 0 { return 0.0 }
+    let same: u64 = 0
+    for m in aligned(x, y) { if m is .Some(_) { same += 1 } }
+    same.to_f32() / most.to_f32()
+}

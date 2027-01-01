@@ -78,6 +78,7 @@ pub fn has_run_out(w: ui.Scene<barkdown.view.Msg>, app: barkdown.state.App) -> b
 /// the page before it was. Comes before every draw, so a switch never shows one
 /// file at the other's place.
 pub fn turn_page(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.App) {
+    app.files[app.active].follow_changes()
     let page = barkdown.view.scroll_id()
     let shown = app.file().id
     if app.on_page != shown {

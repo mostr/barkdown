@@ -84,6 +84,12 @@ pub fn follow_review(mut app: barkdown.state.App) -> bool needs { std.sys.Fs } {
     let was_on = app.file().review is .Some(_)
     let waiting = if app.file().review is .Some(r) { r.unanswered() } else { 0 }
     let changed = barkdown.review.look(mut app.files[app.active].review, folder)
+    if move std.mem.replace(mut app.files[app.active].review, .None) is .Some(r) {
+        if move std.mem.replace(mut r.before, .None) is .Some(old) {
+            app.files[app.active].changes = barkdown.changes.compare(barkdown.source.unix_lines_if_all(old), app.file().doc.text)
+        }
+        app.files[app.active].review = .Some(move r)
+    }
     if !was_on && app.file().review is .Some(_) { app.set_reading(true) }
     // It may be out of sight by now.
     if app.file().review is .Some(r) && r.unanswered() < waiting { app.status = "The agent answered" }
@@ -114,6 +120,8 @@ priv fn finish_review(mut app: barkdown.state.App, ix: u64) needs { std.sys.Fs, 
     if app.files[ix].doc.file.dirty { return }
     let .Some(r) = std.mem.replace(mut app.files[ix].review, .None) else { return }
     let is_sent = (try r.finish(app.files[ix].doc.text)).is_ok()
+    // What was new is read now.
+    if is_sent { app.files[ix].changes = .None }
     // The panel goes on to say what becomes of it.
     app.files[ix].review = .Some(move r)
     if !is_sent { tell(mut app, ix, "Not sent: the notes could not be saved") }

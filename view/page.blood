@@ -10,7 +10,7 @@ priv const SIDE_PAD: f32 = 26.0
 pub fn scroll_id() -> ui.Id { ui.key("root").child("body").child("page").child("scroll") }
 
 /// The column of blocks inside the scroll area.
-pub fn column_id() -> ui.Id { scroll_id().child("blocks") }
+pub fn column_id() -> ui.Id { scroll_id().child("sheet").child("blocks") }
 
 /// Laid out only while the page of `f` is, with the box it has open now: blocks
 /// of two files share their ids, so a block alone does not tell.
@@ -84,13 +84,19 @@ pub fn draw_noting(app: barkdown.state.App, mut v: ui.View<Msg>) -> Vec<barkdown
                 let top = page_top(app.file())
                 // While reading, the margins belong to the column: a drag often
                 // starts a little beside the text.
-                let (outside, inside) = if app.is_reading() { (0.0f32, margin) } else { (margin, 0.0f32) }
+                // Otherwise it has just the part where the lines beside changes stand.
+                let inside = if app.is_reading() { margin } else if app.file().changes is .Some(_) { GUTTER } else { 0.0 }
+                let outside = margin - inside
                 v.scroll("scroll", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(outside, 0.0) }) { mut v =>
-                    v.col("blocks", ui.Box { w: .Fixed(width + 2.0 * inside), h: .Hug, pad: ui.Insets { left: inside, top, right: inside, bottom: TOP_PAD, specified: true } }) { mut v =>
-                        pages = draw_blocks(app, width, top, mut drawn, mut v)
+                    v.stack("sheet", ui.Box { w: .Fixed(width + 2.0 * inside), h: .Hug }) { mut v =>
+                        let lines: Vec<ChangeLine> = []
+                        v.col("blocks", ui.Box { w: .Fixed(width + 2.0 * inside), h: .Hug, pad: ui.Insets { left: inside, top, right: inside, bottom: TOP_PAD, specified: true } }) { mut v =>
+                            pages = draw_blocks(app, width, top, mut drawn, mut lines, mut v)
+                        }
+                        // A drag may go on into any block.
+                        if app.is_reading() { v.on_input(|move ev| reading_reply(app, pages, margin, move ev)) }
+                        if !lines.is_empty() { draw_changes(app, lines, inside, width, mut v) }
                     }
-                    // A drag may go on into any block.
-                    if app.is_reading() { v.on_input(|move ev| reading_reply(app, pages, margin, move ev)) }
                     // The empty space under the text: clicking it starts a new line.
                     v.col("tail", ui.Box { w: .Fill, h: .Fixed(v.vp().h * EMPTY) }) { mut v =>
                         v.col_ix(page_number(app.file()), ui.Box { w: .Fill, h: .Fill }) { mut v => v.spacer("pad", .Fill, .Fill) }
@@ -99,7 +105,7 @@ pub fn draw_noting(app: barkdown.state.App, mut v: ui.View<Msg>) -> Vec<barkdown
                     v.on_input(|move ev| if ev.kind is .Down { .. } { .Send(below) } else { .Pass })
                 }
                 draw_scrollbar(app, mut v)
-                if app.file().review is .Some(r) && r.is_hidden { draw_show_review(app, r, mut v) }
+                draw_corner(app, mut v)
                 if app.switcher is .Some(found) { draw_switcher(app, found, page_w, mut v) } else if app.file().find is .Some(f) { draw_find(app, f, page_w, mut v) }
             }
             if app.file().review is .Some(r) && !r.is_hidden { draw_review(app, r, review_width(app, window_w), mut v) }
@@ -136,7 +142,9 @@ priv fn bind_keys(app: barkdown.state.App, mut v: ui.View<Msg>) {
         v.key(.Down, cmd, Msg.Travel(barkdown.state.Travel { by: .All, down: true }))
     }
     // A page that is not on disk is for writing: there Escape only leaves the block.
-    let leave = if app.is_reading() { Msg.Read(.Nothing) } else if app.file().doc.file.path is .Some(_) { Msg.Do(.ToggleReading) } else { Msg.Edit(.Blur) }
+    // In a review the lines stay until it is sent.
+    let has_lines = app.file().changes is .Some(_) && app.file().review is .None
+    let leave = if app.is_reading() && has_lines { Msg.Changes(.Clear) } else if app.is_reading() { Msg.Read(.Nothing) } else if app.file().doc.file.path is .Some(_) { Msg.Do(.ToggleReading) } else { Msg.Edit(.Blur) }
     v.key(.Escape, ui.Mods {}, if app.leaving is .Some(_) { Msg.StayOpen } else if in_note { Msg.Review(.Cancel) } else if app.file().language_field() is .Some(_) { Msg.Language(.Close) } else if app.file().find is .Some(_) { Msg.Find(.Close) } else { leave })
     if app.file().find is .Some(_) {
         v.key(.Char { ch: 'g' }, cmd, Msg.Find(.Step { forward: true }))
@@ -148,7 +156,7 @@ priv fn bind_keys(app: barkdown.state.App, mut v: ui.View<Msg>) {
 /// Draws the blocks near the visible part and leaves room for the others. While
 /// reading, it answers where each is in the column, the first one `top` from its
 /// upper end.
-priv fn draw_blocks(app: barkdown.state.App, width: f32, top: f32, mut drawn: Vec<barkdown.state.Drawn>, mut v: ui.View<Msg>) -> Vec<PageBlock> {
+priv fn draw_blocks(app: barkdown.state.App, width: f32, top: f32, mut drawn: Vec<barkdown.state.Drawn>, mut lines: Vec<ChangeLine>, mut v: ui.View<Msg>) -> Vec<PageBlock> {
     let pages: Vec<PageBlock> = []
     let y = top
     let i: u64 = 0
@@ -158,7 +166,7 @@ priv fn draw_blocks(app: barkdown.state.App, width: f32, top: f32, mut drawn: Ve
     while i < n {
         if !app.is_reading() && app.file().doc.editor is .Some(e) && e.block == i {
             // The gap is the space after its block, which itself renders.
-            let h: f32 = if e.is_gap() { draw_rendered(app, i, places, width, mut v).1 } else { 0.0 }
+            let h: f32 = if e.is_gap() { draw_rendered(app, i, places, width, y, mut lines, mut v).1 } else { 0.0 }
             h += draw_edited(app, e, width, mut v)
             drawn.push(barkdown.state.Drawn { ix: i, height: h, editor: edited_blocks(app.file()) })
             y += h
@@ -172,7 +180,7 @@ priv fn draw_blocks(app: barkdown.state.App, width: f32, top: f32, mut drawn: Ve
             y += h
             i = to
         } else {
-            let (rows, h) = draw_rendered(app, i, places, width, mut v)
+            let (rows, h) = draw_rendered(app, i, places, width, y, mut lines, mut v)
             drawn.push(barkdown.state.Drawn { ix: i, height: h })
             if app.is_reading() { pages.push(PageBlock { ix: i, top: y, rows: move rows }) }
             y += h
@@ -214,7 +222,7 @@ priv fn space_after(app: barkdown.state.App, ix: u64) -> f32 {
 
 /// Block `ix` rendered; a click focuses it at the character under the pointer.
 /// While reading, it answers its rows and height, and the column takes clicks.
-priv fn draw_rendered(app: barkdown.state.App, ix: u64, places: Vec<u64>, width: f32, mut v: ui.View<Msg>) -> (Vec<barkdown.layout.RenderedRow>, f32) {
+priv fn draw_rendered(app: barkdown.state.App, ix: u64, places: Vec<u64>, width: f32, top: f32, mut lines: Vec<ChangeLine>, mut v: ui.View<Msg>) -> (Vec<barkdown.layout.RenderedRow>, f32) {
     let ink = Pen { app, block: ix }
     let space = space_after(app, ix)
     let h: f32 = 0.0
@@ -234,6 +242,7 @@ priv fn draw_rendered(app: barkdown.state.App, ix: u64, places: Vec<u64>, width:
             }
         }
     }
+    note_lines(app, ix, ink.rows, top, h, mut lines)
     if !app.is_reading() { v.on_input(|move ev| rendered_reply(ix, ink.rows, app.hover, move ev)) }
     (if app.is_reading() { std.mem.take(mut ink.rows) } else { [] }, h + space)
 }

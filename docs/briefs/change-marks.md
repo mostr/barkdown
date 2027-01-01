@@ -1,6 +1,6 @@
 # See what changed since I last read it
 
-Status: agreed · Updated: 2027-01-01
+Status: built and waiting for a look · Updated: 2027-01-01
 
 **Problem.** ("I" is the reader.) An agent updates a brief after my comments, and I get the whole page again. To find out what it did with them, I have to read everything once more, or trust that it told me all. Today Barkdown only says "Reloaded: changed by another program".
 
@@ -62,3 +62,17 @@ Status: agreed · Updated: 2027-01-01
 - I want to be able to edit/delete pending comments
 - I want the agent to be directed to only change the part it was asked about, so the agent doesn't eagerly rewrite parts of the file that are either unrelated or loosely related
 
+## Outcome
+
+Built as decided: a click on a line opens the old text, and the lines stay until I send the review, or press Esc in any other file.
+
+| Promise | Result |
+|---|---|
+| I find every change with the key alone | Yes: N goes to the next one. Tried in the app with two versions of a real brief, 9 changes |
+| A changed list item marks that item | Yes, also in a nested list, and a row in a table |
+| My own edits and ticked boxes are never marked | Yes, in tests |
+| The lines can be told apart from the one beside a callout | They stand in the margin and have a colour of their own. Seen in light, not in dark |
+| A file that changes while I read keeps its place | Yes, in tests from before this |
+| Old copies go after 30 days | Yes, tried with a copy made to look old. They go when the next review of the same brief begins |
+
+**Still open:** copies of a brief that is never reviewed again stay. After a full rewrite there are no lines, only the words "Mostly new".

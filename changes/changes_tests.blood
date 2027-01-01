@@ -1,0 +1,50 @@
+// What counts as changed, and that it stays in its place.
+namespace barkdown.changes
+
+/// Each change as it is found in `doc`: "+" new, "~" changed from, "-" taken out.
+priv fn seen_in(old: str, new: str, doc: str) -> str {
+    let .Some(c) = compare(old, new) else { return "nothing" }
+    c.follow(barkdown.document.Document.new(doc))
+    let out: Vec<str> = []
+    for m in c.marks { out.push(if m.is_gone { "-${m.was}" } else if m.was.is_empty() { "+${doc[m.start..m.end]}" } else { "~${m.was}>${doc[m.start..m.end]}" }) }
+    std.text.join(out, "|")
+}
+priv fn seen(old: str, new: str) -> str { seen_in(old, new, new) }
+
+test "each part that is new, different or gone is found, and nothing else" {
+    let old = "# Plan\n\nKeep it in one place.\n\nThe end is near."
+    assert seen(old, old) == "nothing"
+    assert seen(old, old.replace("one place", "two places")) == "~Keep it in one place.>Keep it in two places."
+    assert seen(old, "# Plan\n\nKeep it in one place.\n\nQuite another thought here.\n\nThe end is near.") == "+Quite another thought here."
+    assert seen(old, "# Plan\n\nThe end is near.") == "-Keep it in one place."
+    assert seen(old, "# Plan\n\nKeep it in one place.") == "-The end is near."
+    // Blank lines are no text.
+    assert seen(old, old.replace("\n\n", "\n\n\n")) == "nothing"
+    // One goes and an unlike one comes.
+    assert seen("a\n\nold words\n\nb", "a\n\nnew thing entirely\n\nb") == "+new thing entirely|-old words"
+}
+test "in a list and a table, just the item or row counts" {
+    let old = "- one is here\n- **two** is here\n    - inner is here\n- [ ] three is here\n\n| a | b |\n|---|---|\n| c | d |\n| e | f |"
+    assert seen(old, old.replace("inner is", "inner was")) == "~inner is here>inner was here"
+    assert seen(old, old.replace("**two** is", "**two** was")) == "~**two** is here>**two** was here"
+    assert seen(old, old.replace("- one is here\n", "")) == "-one is here"
+    assert seen(old, old.replace("three is here\n", "three is here\n- quite new\n")) == "+quite new"
+    assert seen(old, old.replace("| c | d |", "| c | x |")) == "~| c | d |>| c | x |"
+    assert seen(old, old.replace("[ ]", "[x]")) == "nothing"
+}
+test "what the user does meanwhile is no change, and moves the marks along" {
+    let (old, new) = ("one is here\n\ntwo is here\n\n- [ ] yes\n- [ ] no", "one is here\n\ntwo was here\n\n- [ ] yes\n- [ ] no")
+    assert seen_in(old, new, "my own\n\none is here\n\ntwo was here\n\n- [x] yes\n- [ ] no") == "~two is here>two was here"
+    // Written over, it is the user's.
+    assert seen_in(old, new, "one is here\n\nmine now\n\n- [ ] yes\n- [ ] no") == ""
+}
+test "a text that is mostly new says so instead of marking everything" {
+    let old = "a b c\n\nd e f\n\ng h i\n\nj k l\n\nm n o\n\np q r"
+    assert compare(old, "1 2 3\n\n4 5 6\n\n7 8 9\n\n10 11 12\n\n13 14 15\n\np q r") is .Some(c) && c.is_rewritten && c.label() == "Mostly new"
+    assert compare(old, old.replace("d e f", "d e x")) is .Some(few) && !few.is_rewritten
+}
+test "the same old text counts when the file changes again" {
+    let .Some(c) = compare("one is here\n\nend", "one was here\n\nend") else { assert false }
+    assert c.again("one is here\n\nend") is .None
+    assert c.again("one was here\n\nthe end") is .Some(both) && both.found.len() == 2
+}

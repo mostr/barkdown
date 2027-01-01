@@ -27,9 +27,31 @@ pub fn listen(folder: str, brief: str) -> Listener needs { std.sys.Fs } fails { 
         put(folder, NEWEST, barkdown.paths.basename(reading))?
     }
     put(reading, LEFT, "")?
+    forget_old(folder, reading)
     // Goes on counting, so that the window sees a new agent at once.
     let beats = std.num.parse_u64((text_at(folder, BEAT) ?? "").trim()) ?? 0
     Listener { folder: folder.clone(), reading, beats }
+}
+
+/// How long the copies of a reading are kept, in nanoseconds: 30 days.
+priv const KEPT_NS: i64 = 2_592_000_000_000_000
+
+/// Deletes the folders of readings that ended long before the one in `reading` was
+/// last written to. The one just before it stays: changes are shown against that.
+priv fn forget_old(folder: str, reading: str) needs { std.sys.Fs } {
+    let number = std.num.parse_u64(barkdown.paths.basename(reading)) ?? 0
+    let now = written_at(std.path.join(reading, LEFT)) ?? 0
+    for n in 1..std.num.max(number, 2) - 1 {
+        let old = std.path.join(folder, "${n}")
+        let .Some(then) = written_at(std.path.join(old, NOTES)) else { continue }
+        if now - then < KEPT_NS { continue }
+        // Another time, if it does not work now.
+        let _ = (try std.sys.Fs.remove_tree(old)).is_ok()
+    }
+}
+
+priv fn written_at(path: str) -> Option<i64> needs { std.sys.Fs } {
+    try { Option.Some(std.sys.Fs.stat(path)?.modified.ns) } catch { std.sys.IoError { .. } => Option<i64>.None }
 }
 
 /// Says that the agent is there.
