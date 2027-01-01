@@ -81,6 +81,33 @@ priv fn tint_words(k: u64, boxes: Vec<ui.Rect>, asks: bool, light: bool, mut v: 
     }
 }
 
+/// Whether something in block `ix` is lit up.
+priv fn is_lit_up(app: barkdown.state.App, ix: u64) -> bool {
+    let .Some(l) = app.file().light else { return false }
+    let b = app.file().doc.blocks[ix]
+    l.from < b.end && l.to > b.start
+}
+
+/// The first stretch that is lit up, in whichever block.
+pub fn flash_id(app: barkdown.state.App) -> ui.Id {
+    let .Some(l) = app.file().light else { return ui.Id.none() }
+    let ix = app.file().doc.blocks.find_index({ b => l.from < b.end }) ?? 0
+    block_id(ix).child("marked").child("lit").index(0).child("m")
+}
+
+/// Lights up the words that a card is about, over the block they are in, `h` tall.
+priv fn draw_light(app: barkdown.state.App, ix: u64, rows: Vec<barkdown.layout.RenderedRow>, h: f32, width: f32, mut v: ui.View<Msg>) {
+    let .Some(l) = app.file().light else { return }
+    let light = app.look().light
+    let boxes = barkdown.layout.marked(rows, l.from, l.to)
+    // A diagram has no words to show.
+    if boxes.is_empty() { boxes.push(ui.Rect.new(0.0, 0.0, width, h)) }
+    let style = v.style(ui.Style { bg: .Some(mark_tint(light)), border: .Some(mark_edge(light)), border_w: 1.0, radius: 4.0 })
+    v.stack("lit", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+        for i in 0..boxes.len() { v.col_ix(i, ui.Box { w: .Hug, h: .Hug, pad: top_left(boxes[i].x, boxes[i].y) }) { mut v => v.rect("m", ui.Box { w: .Fixed(boxes[i].w), h: .Fixed(boxes[i].h), style }) } }
+    }
+}
+
 /// The colour of a question, or of a comment.
 priv fn note_kind(asks: bool) -> barkdown.blocks.Callout { if asks { .Note } else { .Important } }
 

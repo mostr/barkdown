@@ -78,11 +78,18 @@ test "selecting text offers to ask or comment right there, by click or key" {
         say(mut d, "Which one?")
         hit(mut d, .Enter, PLAIN)
         go_on(mut d)
-        assert !is_writing(d) && shows(d, "Which") && l.questions().is_empty()
+        // The box does not come back for words that have their note, nor after Escape.
+        assert !is_writing(d) && shows(d, "Which") && l.questions().is_empty() && note_box(d).is_none()
+        select_words(mut d, "Keep", "it")
+        say(mut d, "c")
+        hit(mut d, .Escape, PLAIN)
+        assert note_box(d).is_none()
+        select_words(mut d, "one", "place.")
         say(mut d, "a")
         say(mut d, "Why?")
         click(mut d, note_box(d).child("foot").child("send"))
         go_on(mut d)
+        assert note_box(d).is_none()
         assert l.questions() == ["question 2, on \"one place.\": Why?"]
     }
 }
@@ -522,5 +529,46 @@ test "a question that was open at the end still gets its answer" {
         assert barkdown.review.unsettled(folder()).len() == 1 && barkdown.review.reply(folder(), 1, "Therefore")? == "" && barkdown.review.unsettled(folder()).is_empty()
         go_on(mut d)
         assert shows(d, "Therefore")
+    }
+}
+test "a card scrolls to its very words, also deep in a long list, and lights them up for a moment" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let (d, l) = reviewed("${"- some item\n".repeat(50)}- needle here\n${"- some item\n".repeat(50)}\nend")?
+        // From the search, as it is far down.
+        hit(mut d, .Char { ch: 'f' }, CMD)
+        say(mut d, "needle")
+        hit(mut d, .Escape, PLAIN)
+        say(mut d, "a")
+        say(mut d, "Why?")
+        hit(mut d, .Enter, PLAIN)
+        go_on(mut d)
+        let page = rect(d, barkdown.view.scroll_id())
+        for key in [ui.KeyIn.Home, .End] {
+            hit(mut d, key, PLAIN)
+            assert !is_drawn(d, barkdown.view.flash_id(d.app))
+            click(mut d, card_id(1).child("text"))
+            let (light, word) = (rect(d, barkdown.view.flash_id(d.app)), word_rect(d, "needle"))
+            assert light.h > 0.0 && (light.x - word.x).abs() < 2.0 && (light.y - word.y).abs() < 12.0
+            assert light.y > page.y + 20.0 && light.y + light.h < page.y + page.h - 20.0
+            // And out again by itself.
+            for ms in [0u64, 1000, 1000] {
+                d.clock += ms * 1_000_000
+                if barkdown.app.fade_light(mut d.app, d.clock) { redraw(mut d) }
+            }
+            assert !is_drawn(d, barkdown.view.flash_id(d.app))
+        }
+        // A note of an earlier round has no tint, but this.
+        assert barkdown.review.reply(folder(), 1, "So")? == ""
+        click(mut d, finish_id())
+        go_on(mut d)
+        l.take()?
+        let next = barkdown.review.listen(folder(), read("/brief.md"))?
+        next.beat()?
+        go_on(mut d)
+        let round = barkdown.view.panel_id().child("in").child("list").child("cards").child("round1")
+        click(mut d, round.child("fold"))
+        hit(mut d, .Home, PLAIN)
+        click(mut d, round.index(1).child("text"))
+        assert rect(d, barkdown.view.flash_id(d.app)).h > 0.0 && word_rect(d, "needle").y > page.y
     }
 }

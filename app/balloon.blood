@@ -62,6 +62,24 @@ priv fn lift_of(box: ui.Rect, line: ui.Rect, page: ui.Rect) -> f32 {
     if box.y >= line.y + line.h && above >= page.y { box.y - above } else { std.num.min(over, std.num.max(box.y - page.y, 0.0)) }
 }
 
+/// How long words stay lit up.
+priv const LIGHT_NS: u64 = 1_600_000_000
+
+/// Puts the light out in time. True when that shows.
+pub fn fade_light(mut app: barkdown.state.App, now: u64) -> bool {
+    let .Some(l) = app.file().light else { return false }
+    if l.until == 0 {
+        app.files[app.active].light = .Some(barkdown.state.Light { until: now + LIGHT_NS, ..l })
+        return false
+    }
+    if now < l.until { return false }
+    app.files[app.active].light = .None
+    true
+}
+
+/// How long until the light has to go out.
+pub fn light_rest(app: barkdown.state.App, now: u64) -> Option<u64> { if app.file().light is .Some(l) { .Some(l.until - std.num.min(now, l.until)) } else { .None } }
+
 /// How long until the balloon may have to open or close, when nothing else happens.
 pub fn balloon_rest(app: barkdown.state.App, now: u64) -> Option<u64> {
     let .Some(c) = app.file().changes else { return .None }

@@ -21,9 +21,14 @@ priv fn on_review(mut app: barkdown.state.App, move msg: barkdown.view.ReviewMsg
     match move msg {
         .Begin { asks } => r.draft = .Some(begin(app, asks))
         .Draft { text } => if move std.mem.replace(mut r.draft, .None) is .Some(d) { r.draft = .Some(barkdown.review.Draft { text, ..d }) }
-        .Send => if r.add() { work = .Some(.KeepNotes) }
+        .Send => {
+            if r.add() { work = .Some(.KeepNotes) }
+            // Else the box would offer to begin another one.
+            app.files[app.active].doc.unselect()
+        }
         .Cancel => {
             r.cancel()
+            app.files[app.active].doc.unselect()
             work = .Some(.KeepNotes)
         }
         // What is half written counts too.
@@ -68,7 +73,11 @@ priv fn on_review(mut app: barkdown.state.App, move msg: barkdown.view.ReviewMsg
 priv fn show_place(mut f: barkdown.state.OpenFile, note: barkdown.review.Note, origins: Vec<barkdown.review.Origin>) {
     let block = note.place(f.doc.text, f.doc.blocks)
     if block >= f.doc.blocks.len() { return }
-    let at = std.num.min(f.doc.blocks[block].start + note.from, f.doc.blocks[block].end)
+    let (start, end) = (f.doc.blocks[block].start, f.doc.blocks[block].end)
+    // Its words, or all of where they were.
+    let (from, to) = note.words(f.doc.text[start..end]) ?? (0, end - start)
+    let at = start + from
+    let light = barkdown.state.Light { from: at, to: start + to }
     if move std.mem.replace(mut f.changes, .None) is .Some(c) {
         // What the agent says it changed for it, or else the change around the place,
         // or the first in its block.
@@ -79,11 +88,14 @@ priv fn show_place(mut f: barkdown.state.OpenFile, note: barkdown.review.Note, o
         if k is .Some(run) && !c.is_rewritten {
             c.at = .Some(run)
             at = c.marks[c.runs[run].from].start
+            light = barkdown.state.Light { from: at, to: c.marks[c.runs[run].to - 1].end }
         }
         f.changes = .Some(move c)
     }
     f.doc.point_at(at)
+    f.light = .Some(light)
     f.scroll.to_caret = true
+    f.scroll.to_light = 4
 }
 
 /// A note on the selection, or else on the part that was clicked last: in a list

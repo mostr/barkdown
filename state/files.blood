@@ -33,11 +33,17 @@ pub struct OpenFile {
     pub goal_x: Option<f32> = .None
     /// What another program changed since the user last read it.
     pub changes: Option<barkdown.changes.Changes> = .None
+    /// Words that are lit up for a moment, as the user asked where they are.
+    pub light: Option<Light> = .None
     /// An agent asked for this file to be read.
     pub review: Option<barkdown.review.Review> = .None
     /// The file on disk as it was last read in the background.
     pub seen: Option<barkdown.paths.Stamp> = .None
 }
+
+/// The source `from..to`, and until when; 0 before the first draw.
+@derive(Copy)
+pub struct Light { pub from: u64, pub to: u64, pub until: u64 = 0 }
 
 /// An app showing just `doc`.
 pub fn App.new(move doc: barkdown.document.Document) -> App { App { files: [OpenFile { doc }] } }

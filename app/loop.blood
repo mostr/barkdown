@@ -39,7 +39,7 @@ priv fn run(move app: barkdown.state.App, name: [u8]) -> u8 needs { Mac, ui.Wind
         }
         // Wake up in time to hide the scrollbar, or for the balloon of a change.
         let now = ui.WindowHost.now_ns()
-        r.set_idle_wait_ms(std.num.min(sleep_ms(app.scrollbar.rest(now)), sleep_ms(balloon_rest(app, now))))
+        r.set_idle_wait_ms(std.num.min(sleep_ms(app.scrollbar.rest(now)), std.num.min(sleep_ms(balloon_rest(app, now)), sleep_ms(light_rest(app, now)))))
         show_window(mut r, app)
         if !t.has_window {
             t.has_window = load_fonts(mut r, mut app)
@@ -160,6 +160,7 @@ fn finish_turn(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: ba
         if place_thumb(mut lease.session.scene, mut app) { run_out = true }
         show_thumb(mut lease.session.scene, mut app, ui.WindowHost.now_ns())
         if follow_pointer(lease.session.scene, mut app, ui.WindowHost.now_ns()) { run_out = true }
+        if fade_light(mut app, ui.WindowHost.now_ns()) { run_out = true }
     }
     if is_waiting || run_out { redraw(mut r) }
     let now = ui.WindowHost.now_ns()

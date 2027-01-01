@@ -175,6 +175,8 @@ pub struct Scroll {
     /// Turns left to bring the change into view that was gone to. How tall it is shows
     /// once it is drawn.
     pub to_change: u64 = 0
+    /// The same for the words that are lit up.
+    pub to_light: u64 = 0
     /// Bring the card that stands out into view.
     pub to_card: bool = false
     /// Turns left to hand the keyboard to the block with the caret.
@@ -192,7 +194,7 @@ pub enum Stretch { Line, Page, All }
 pub fn App.is_scroll_pending(app: App) -> bool { app.reveal || app.file().scroll.is_pending() }
 
 pub fn Scroll.is_pending(s: Scroll) -> bool {
-    s.to_caret || s.to_card || s.to_change > 0 || s.check_end || s.focus_turns > 0 || s.travel is .Some(_) || s.drag is .Some(_)
+    s.to_caret || s.to_card || s.to_change > 0 || s.to_light > 0 || s.check_end || s.focus_turns > 0 || s.travel is .Some(_) || s.drag is .Some(_)
 }
 
 /// The keyboard should go to the block with the caret once that is drawn.

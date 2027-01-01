@@ -133,6 +133,10 @@ pub fn after_input(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.A
         // Its beginning, with what there is room for.
         if w.rect_of(barkdown.view.change_id(k)) is .Some(line) { bring_into_view(mut w, mut app, view, ui.Rect.new(line.x, line.y, line.w, std.num.min(line.h, view.h * 0.7))) }
     }
+    if asked.to_light > 0 && w.rect_of(barkdown.view.flash_id(app)) is .Some(words) {
+        app.files[app.active].scroll.to_light = asked.to_light - 1
+        bring_into_view(mut w, mut app, view, words)
+    }
     if asked.to_card { show_card(mut w, mut app) }
     if asked.drag is .Some((x, y)) && app.file().dragging { follow_drag(mut w, mut app, x, y, view, column) }
     if asked.travel is .Some(way) {

@@ -233,12 +233,14 @@ priv fn draw_rendered(app: barkdown.state.App, ix: u64, places: Vec<u64>, width:
     // there lands in the block above instead of in a dead strip.
     v.col_ix(ix, ui.Box { w: .Fill, pad: bottom_pad(space) }) { mut v =>
         let has_box = box_block(app) == .Some(ix)
-        if !is_marked(app, ix) && !has_box && !places.contains(ix) {
+        let is_lit = is_lit_up(app, ix)
+        if !is_marked(app, ix) && !has_box && !is_lit && !places.contains(ix) {
             h = ink.render(app.file().doc.blocks[ix].node, Spot { width }, mut v)
         } else {
             v.stack("marked", ui.Box { w: .Fill, h: .Hug }) { mut v =>
                 v.col("body", ui.Box { w: .Fill }) { mut v => h = ink.render(app.file().doc.blocks[ix].node, Spot { width }, mut v) }
                 draw_note_marks(app, ix, places, ink.rows, mut v)
+                if is_lit { draw_light(app, ix, ink.rows, h, width, mut v) }
                 if is_marked(app, ix) { draw_marks(app, ix, ink.rows, mut v) }
                 // As tall as the block: the box hangs out of it and moves nothing.
                 if has_box { v.col("hung", ui.Box { w: .Fill, h: .Fixed(h) }) { mut v => draw_note_box(app, ix, ink.rows, h, width, mut v) } }
