@@ -13,10 +13,10 @@ Small, obvious changes get no brief. A sentence in the chat is enough. Too many 
 
 ## One brief per topic
 
-Write to `docs/briefs/<topic>.md`, unless the project keeps such documents elsewhere. If the topic has a brief already, update that one.
+Write to `docs/briefs/<topic>.md`, unless the project keeps such documents elsewhere. If the topic has a brief already, update that one. Two problems with the same decisions and risks share a brief; otherwise each gets its own.
 
 **Before the work**
-1. Look at how things are now. Reproduce the bug, run the check, read the source.
+1. Look at how things are now. Reproduce the bug, run the check, read the source. Try it on your own copy with its own settings, not on what the user has open. Limit the time of a command that may hang, and stop only what you started.
 2. Ask the user about what you cannot find out and cannot leave as a decision in the brief.
 3. Write the brief, give the user its path and name the open decisions.
 4. While a decision is open, build nothing that depends on it. Silence is not a yes. A brief with no open decision informs, and does not hold up the work.
@@ -50,17 +50,17 @@ Write to `docs/briefs/<topic>.md`, unless the project keeps such documents elsew
 Not: "Session persistence lacks distributed cache invalidation."
 But: "People who sign out on their phone stay signed in on their laptop for up to a day."
 
-**Decisions.** Real options, what each one costs, and the one you recommend with its reason. Include "do nothing" when it is a real option. Do not make up a decision to have one: what has an obvious answer goes into the recommendation. Only the user ticks a box. Once decided, keep the options that lost, and say why.
+**Decisions.** Real options, what each one costs, and the one you recommend with its reason. Include "do nothing" when it is a real option. Do not make up a decision to have one: what has an obvious answer goes into the recommendation. If the user could reasonably choose otherwise, it is a decision. Only the user ticks a box. Once decided, keep the options that lost, and say why.
 
 **What changes.** Only what is new or different, as a picture where parts relate. Where the order of steps is itself the risk, as in a data migration, give the few that matter: the order, the point of no return, the way back.
 
-**Evidence.** For everything checked, show how: a command and its output, a measurement, a picture, a link. "I looked into it" is not evidence. Reading the code is not the same as trying it, so say which one it was. An assumption the idea depends on is a risk.
+**Evidence.** For everything checked, show how: a command and its output, a measurement, a picture, a link. "I looked into it" is not evidence. Reading the code is not the same as trying it, so say which one it was. An assumption the idea depends on is a risk, so check it first if that takes minutes.
 
 **How we will know.** What a person can see or do, and what must still work as before. "Sign-out works everywhere" is too loose. "Sign out in one browser, reload the other, and it is signed out" is not. Say what needs a person to check. For a risky change, say how it is taken back.
 
 **Outcome.** Go through "How we will know" and put the result next to each promise. Name what was not checked, what was done differently than agreed and why, and what is still open.
 
-**Bugs.** Give the smallest steps, what was expected and what happened instead. If you could not reproduce it, say so at the top: everything after that is a guess. Keep the cause apart from the symptom. The same steps fail before the fix and pass after it.
+**Bugs.** Give the smallest steps, what was expected and what happened instead. If you could not reproduce it, say so at the top: everything after that is a guess. Name the cause after the steps, in a sentence or two about how the thing behaves, not where it is in the code. The steps and their result stand there once; Evidence adds only what else was checked. The same steps fail before the fix and pass after it.
 
 ## How to show it
 
@@ -82,7 +82,7 @@ Everything must read well as plain text, since briefs are also read on GitHub, i
 - It stands alone. No "as discussed", nothing that needs the chat.
 - Short sentences, plain words. Explain a technical term or leave it out.
 - Say what you do not know, and what would change your recommendation.
-- Then cut what does not help the reader understand or decide.
+- Then cut what does not help the reader understand or decide. Around 600 words is plenty for most; much more means that it holds too much detail or more than one topic.
 
 ## Shape
 
@@ -135,7 +135,7 @@ A list of signed-in devices.
 - Staying signed in for a week works as before.
 ````
 
-Status is one of: waiting for a decision, agreed, in progress, built and waiting for a look, done.
+Status is one of: waiting for a decision, agreed, in progress, built and waiting for a look, done. If only a part has to wait, say which part can start.
 
 ---
 
