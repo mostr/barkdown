@@ -1,6 +1,6 @@
 # See what changed since I last read it
 
-Status: waiting for a decision · Updated: 2027-01-01
+Status: agreed · Updated: 2027-01-01
 
 **Problem.** ("I" is the reader.) An agent updates a brief after my comments, and I get the whole page again. To find out what it did with them, I have to read everything once more, or trust that it told me all. Today Barkdown only says "Reloaded: changed by another program".
 
@@ -8,13 +8,13 @@ Status: waiting for a decision · Updated: 2027-01-01
 
 ### Decision: can I see what the text said before?
 
-- [ ] **Yes, when I ask for it** (recommended): a click on the line opens the old text below the new one, another click closes it. The page stays calm, and "what did it do with my comment?" gets a full answer. Somewhat more to build
+- [x] **Yes, when I ask for it** (recommended): a click on the line opens the old text below the new one, another click closes it. The page stays calm, and "what did it do with my comment?" gets a full answer. Somewhat more to build
 - [ ] **No, only that it changed**: simplest and calmest. But a changed sentence looks the same as a changed comma, and I cannot tell what is gone
 - [ ] **Always, old and new together**: nothing to click, but the page turns into a list of edits and stops reading like a brief
 
 ### Decision: when do the lines go away?
 
-- [ ] **When I say so** (recommended): at Done or Got it in a review, with Esc in any other file. Nothing disappears before I have seen it
+- [x] **When I say so** (recommended): at Done or Got it in a review, with Esc in any other file. Nothing disappears before I have seen it
 - [ ] **By themselves**, once a part was on the screen for a few seconds: nothing to do for me, but what I scrolled past too fast is lost
 
 ## What changes
@@ -55,3 +55,10 @@ Status: waiting for a decision · Updated: 2027-01-01
 - My own edits and ticked boxes are never marked.
 - The lines can be told apart from the one beside a callout, in light and dark.
 - A file that another program changes while I read keeps its place on the screen, as today.
+
+## Some more comments from me
+
+- I want the sidebar with questions/comments both resizable and toggleable. 
+- I want to be able to edit/delete pending comments
+- I want the agent to be directed to only change the part it was asked about, so the agent doesn't eagerly rewrite parts of the file that are either unrelated or loosely related
+
