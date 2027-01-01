@@ -12,6 +12,8 @@ pub struct Review {
     pub notes: Notes
     /// The brief as it was at the end of the reading before, to compare with.
     pub before: Option<str> = .None
+    /// Why what is different since the last reading was changed.
+    pub origins: Vec<Origin> = []
     /// The readings before, the last one first.
     pub rounds: Vec<Round> = []
     /// What is being written.
@@ -23,6 +25,8 @@ pub struct Review {
     pub is_taken: bool = false
     pub is_answered: bool = false
     pub progress: str = ""
+    /// The card that stands out, by its number and its round, 0 for this one.
+    pub lit: Option<(u64, u64)> = .None
     /// The panel is put away.
     pub is_hidden: bool = false
     beat: str = ""
@@ -67,7 +71,7 @@ pub fn look(mut seen: Option<Review>, folder: str) -> bool needs { std.sys.Fs } 
         let notes = notes_in(now)
         if notes.done { return had }
         let number = std.num.parse_u64(barkdown.paths.basename(now)) ?? 1
-        let before = text_at(std.path.join(folder, "${number - std.num.min(number, 1)}"), "done.md")
+        let before = text_before(std.path.join(folder, "${number - std.num.min(number, 1)}"))
         seen = .Some(Review { home: folder.clone(), folder: now, notes: move notes, before, rounds: rounds_before(folder, number) })
     }
     let .Some(r) = std.mem.replace(mut seen, .None) else { return !is_same }
@@ -82,6 +86,13 @@ pub fn look(mut seen: Option<Review>, folder: str) -> bool needs { std.sys.Fs } 
         r.is_taken = taken
         r.progress = move progress
         changed = read_fates(mut r.notes.list, r.folder) || changed
+    }
+    // Changes come after the end of a reading.
+    let number = std.num.parse_u64(barkdown.paths.basename(r.folder)) ?? 1
+    let origins = origins_in(if r.notes.done { r.folder.clone() } else { std.path.join(folder, "${number - std.num.min(number, 1)}") })
+    if std.json.encode(origins) != std.json.encode(r.origins) {
+        r.origins = move origins
+        changed = true
     }
     for note in mut r.notes.list {
         if !note.asks { continue }
@@ -229,6 +240,22 @@ pub fn Review.finish(mut r: Review, text: str) needs { std.sys.Fs } fails { std.
         note.answer = ""
     }
     r.keep()?
+}
+
+/// Remembers `known` as what the next reading is compared with. This one, once it is
+/// sent, is the last one; before that it is the one before.
+pub fn Review.remember(r: Review, known: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let number = std.num.parse_u64(barkdown.paths.basename(r.folder)) ?? 1
+    let last = if r.notes.done { r.folder.clone() } else { std.path.join(r.home, "${number - std.num.min(number, 1)}") }
+    // Without one there is nothing to compare with.
+    if text_at(last, "done.md") is .Some(_) { put(last, KNOWN, known)? }
+}
+
+/// Makes a note of a draft that would be lost. Half a question is none yet, so it
+/// waits with the comments.
+pub fn Review.rescue(mut r: Review) -> bool {
+    if move std.mem.replace(mut r.draft, .None) is .Some(d) { r.draft = .Some(Draft { asks: false, ..d }) }
+    r.add()
 }
 
 /// The file is closed without that.

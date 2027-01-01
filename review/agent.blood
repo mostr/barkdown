@@ -47,25 +47,72 @@ priv fn carried_over(old: str) -> Notes needs { std.sys.Fs } {
     notes
 }
 
-/// Comments of the last reading that the agent has said nothing about, a line each.
+/// Comments and questions of the last reading that the agent has said nothing about,
+/// a line each.
 /// A new one waits for that, or they would be forgotten.
 pub fn unsettled(folder: str) -> Vec<str> needs { std.sys.Fs } {
     let .Some(reading) = newest(folder) else { return [] }
     if text_at(reading, TAKEN) is .None { return [] }
     let out: Vec<str> = []
-    for n in settled_notes(reading) { if !n.asks && n.fate == .Open { out.push("- comment ${n.number}, ${about(n)}: ${one_line(n.text)}") } }
+    for n in settled_notes(reading) { if if n.asks { n.answer.trim().is_empty() } else { n.fate == .Open } { out.push("- ${if n.asks { "question" } else { "comment" }} ${n.number}, ${about(n)}: ${one_line(n.text)}") } }
     out
 }
 
-/// Says what became of comment `number`. Answers why not, if that cannot be.
-pub fn settle(folder: str, number: u64, is_done: bool, said: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+/// The beginning of `text`, in one line.
+priv fn short(text: str) -> str {
+    let all = one_spaced(text)
+    if all.len() > 100 { "${all[0..all.floor_char_boundary(100)]}…" } else { all }
+}
+
+/// Says what became of comment `number`, and with some `words` of each what was
+/// changed for it. Answers why not, if that cannot be.
+pub fn settle(folder: str, number: u64, is_done: bool, said: str, words: Vec<str> = []) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
     let .Some(reading) = newest(folder) else { return "nobody has read this file with an agent" }
     let notes = notes_in(reading)
     if !notes.done { return "the reader has not sent their comments yet" }
     if !notes.list.any({ n => !n.asks && n.number == number }) { return "there is no comment ${number}" }
     if said.trim().is_empty() { return if is_done { "say in a few words what you did" } else { "say why not" } }
     put(reading, fate_file(number), "${if is_done { DONE } else { NOT_DONE }}\n${said}")?
+    if !words.is_empty() { add_origin(reading, Origin { comment: number, why: said.trim().clone(), words: words.clone() })? }
     ""
+}
+
+/// Says why something was changed that no comment asked for, which is found by some
+/// `words` of it. Answers why not, if that cannot be.
+pub fn explain(folder: str, why: str, words: Vec<str>) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let .Some(reading) = newest(folder) else { return "nobody has read this file with an agent" }
+    if !notes_in(reading).done { return "the reader has not finished yet" }
+    if why.trim().is_empty() { return "say why" }
+    if words.is_empty() { return "say with --at which part it is about" }
+    add_origin(reading, Origin { comment: 0, why: why.trim().clone(), words: words.clone() })?
+    ""
+}
+
+/// The newest word about the same thing counts.
+priv fn add_origin(reading: str, move o: Origin) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let all: Vec<Origin> = []
+    for old in move origins_in(reading) { if old.comment != o.comment || o.comment == 0 && old.words != o.words { all.push(Origin { comment: old.comment, why: old.why.clone(), words: old.words.clone() }) } }
+    all.push(move o)
+    put(reading, ORIGINS, std.json.encode(all))?
+}
+
+/// What is different in `brief` since the reader finished it, and nobody has said
+/// why, a line each. A new reading waits for that, as they would wonder.
+pub fn unexplained(folder: str, brief: str) -> Vec<str> needs { std.sys.Fs } {
+    let .Some(reading) = newest(folder) else { return [] }
+    if text_at(reading, TAKEN) is .None { return [] }
+    let .Some(old) = text_before(reading) else { return [] }
+    let new = barkdown.source.unix_lines_if_all(brief)
+    let .Some(c) = barkdown.changes.compare(barkdown.source.unix_lines_if_all(old), new) else { return [] }
+    if c.is_rewritten { return [] }
+    c.follow(barkdown.document.Document.new(new))
+    let origins = origins_in(reading)
+    let out: Vec<str> = []
+    for k in 0..c.runs.len() {
+        let words = c.words_in(k, new)
+        if !origins.any({ o => o.fits(words) }) { out.push("- ${if c.marks[c.runs[k].from].is_gone { "taken out: " } else { "" }}${short(words)}") }
+    }
+    out
 }
 
 /// How long the copies of a reading are kept, in nanoseconds: 30 days.
@@ -116,7 +163,7 @@ pub fn Listener.outcome(l: Listener) -> Option<str> needs { std.sys.Fs } {
     let comments: Vec<str> = []
     let questions: Vec<str> = []
     for note in notes.list {
-        let line = "- ${if note.asks { "" } else { "comment ${note.number}, " }}${about(note)}: ${one_line(note.text)}"
+        let line = "- ${if note.asks { "question" } else { "comment" }} ${note.number}, ${about(note)}: ${one_line(note.text)}"
         if !note.asks {
             for s in note.thread { line = "${line}\n    ${if s.by_agent { "you said" } else { "the reader replied" }}: ${one_line(s.text)}" }
             comments.push(line)
@@ -159,7 +206,6 @@ pub fn progress(folder: str, text: str) -> str needs { std.sys.Fs } fails { std.
 pub fn reply(folder: str, number: u64, answer: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
     let .Some(reading) = newest(folder) else { return "nobody is reading this file with an agent" }
     let notes = notes_in(reading)
-    if notes.done { return "the reader is done already" }
     if !notes.list.any({ n => n.asks && n.number == number }) { return "there is no question ${number}" }
     if answer.trim().is_empty() { return "the answer is empty" }
     put(reading, reply_file(number), answer)?

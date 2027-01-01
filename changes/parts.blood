@@ -76,8 +76,22 @@ pub fn aligned(a: Vec<str>, b: Vec<str>) -> Vec<Option<u64>> {
         tail += 1
     }
     let (n, m) = (a.len() - head - tail, b.len() - head - tail)
-    // Two long texts with nothing in common are not worth the wait.
-    if n == 0 || m == 0 || n * m > MOST_PAIRS { return out }
+    if n == 0 || m == 0 { return out }
+    if n * m > MOST_PAIRS {
+        // What is there just once in both holds the two together; between that they
+        // are short.
+        let held = anchors(a[head..head + n], b[head..head + m])
+        if held.is_empty() { return out }
+        let (x, y) = (0u64, 0u64)
+        for (p, q) in held {
+            fill(mut out, aligned([t.clone() for t in a[head + x..head + p]], [t.clone() for t in b[head + y..head + q]]), head + x, head + y)
+            out[head + q] = .Some(head + p)
+            x = p + 1
+            y = q + 1
+        }
+        fill(mut out, aligned([t.clone() for t in a[head + x..head + n]], [t.clone() for t in b[head + y..head + m]]), head + x, head + y)
+        return out
+    }
     // How many follow in common from each pair on.
     let common: Vec<u32> = [0u32 for _ in 0..(n + 1) * (m + 1)]
     for i in 0..n {
@@ -100,12 +114,61 @@ pub fn aligned(a: Vec<str>, b: Vec<str>) -> Vec<Option<u64>> {
 
 priv const MOST_PAIRS: u64 = 4_000_000
 
-/// How much of the longer one of two texts is in both, word by word.
+/// Puts what was aligned in a piece of both into `out`, which begins at `x` and `y`.
+priv fn fill(mut out: Vec<Option<u64>>, piece: Vec<Option<u64>>, x: u64, y: u64) {
+    for i in 0..piece.len() { if piece[i] is .Some(at) { out[y + i] = .Some(x + at) } }
+}
+
+/// Pairs of texts that are in `a` and in `b` just once, in the order of both.
+priv fn anchors(a: [str], b: [str]) -> Vec<(u64, u64)> {
+    // How often each is there, and where.
+    let (in_a, in_b) = (std.Map.new<str, (u64, u64)>(), std.Map.new<str, (u64, u64)>())
+    for i in 0..a.len() { in_a.insert(a[i].clone(), ((in_a.get(a[i]) ?? (0, 0)).0 + 1, i)) }
+    for i in 0..b.len() { in_b.insert(b[i].clone(), ((in_b.get(b[i]) ?? (0, 0)).0 + 1, i)) }
+    let pairs: Vec<(u64, u64)> = []
+    for i in 0..b.len() {
+        if (in_b.get(b[i]) ?? (0, 0)).0 != 1 { continue }
+        let (often, at) = in_a.get(b[i]) ?? (0, 0)
+        if often == 1 { pairs.push((at, i)) }
+    }
+    rising(pairs)
+}
+
+/// The most of `pairs` whose first numbers only rise.
+priv fn rising(pairs: Vec<(u64, u64)>) -> Vec<(u64, u64)> {
+    // The last pair of the best row of each length, and what comes before each.
+    let (ends, before) = (std.Vec.new<u64>(), std.Vec.new<Option<u64>>())
+    for i in 0..pairs.len() {
+        let (lo, hi) = (0u64, ends.len())
+        while lo < hi {
+            let mid = (lo + hi) / 2
+            if pairs[ends[mid]].0 < pairs[i].0 { lo = mid + 1 } else { hi = mid }
+        }
+        before.push(if lo > 0 { Option.Some(ends[lo - 1]) } else { Option<u64>.None })
+        if lo == ends.len() { ends.push(i) } else { ends[lo] = i }
+    }
+    let out: Vec<(u64, u64)> = []
+    let at: Option<u64> = if ends.is_empty() { .None } else { .Some(ends[ends.len() - 1]) }
+    while at is .Some(i) {
+        out.push(pairs[i])
+        at = before[i]
+    }
+    out.reverse()
+    out
+}
+
+/// How much of two texts is in both, word by word. One that only grew is still alike.
 priv fn likeness(a: str, b: str) -> f32 {
     let (x, y) = (a.split_whitespace(), b.split_whitespace())
-    let most = std.num.max(x.len(), y.len())
-    if most == 0 { return 0.0 }
+    if x.is_empty() || y.is_empty() { return 0.0 }
+    let left = std.Map.new<str, u64>()
+    for w in x { left.insert(w.clone(), (left.get(w) ?? 0) + 1) }
     let same: u64 = 0
-    for m in aligned(x, y) { if m is .Some(_) { same += 1 } }
-    same.to_f32() / most.to_f32()
+    for w in y {
+        let n = left.get(w) ?? 0
+        if n == 0 { continue }
+        left.insert(w.clone(), n - 1)
+        same += 1
+    }
+    2.0 * same.to_f32() / (x.len() + y.len()).to_f32()
 }

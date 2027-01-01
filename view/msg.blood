@@ -104,8 +104,12 @@ pub enum LanguageMsg {
 @derive(Copy, Eq, Show)
 pub enum ChangesMsg {
     Next
-    /// Opens what mark `at` said before, or closes it.
-    Open { at: u64 }
+    /// Opens the box of stretch `at`, or closes it; `y` is where it was clicked.
+    Open { at: u64, y: f32 }
+    Fold
+    /// In the text of the box: from `at` on, or up to it.
+    Select { at: u64, extend: bool }
+    Selected
     /// The user has seen them.
     Clear
 }
@@ -125,6 +129,8 @@ pub enum ReviewMsg {
     /// than this, 0: shows its place, opens it to change it,
     /// or takes it away.
     Show { number: u64, round: u64 }
+    /// Has the card of a note stand out in the panel.
+    Light { number: u64, round: u64 }
     /// Unfolds the notes of an earlier round, or folds them.
     ToggleRound { number: u64 }
     Edit { number: u64 }

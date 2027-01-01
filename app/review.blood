@@ -8,6 +8,16 @@ priv fn on_review(mut app: barkdown.state.App, move msg: barkdown.view.ReviewMsg
     let .Some(r) = std.mem.replace(mut app.files[app.active].review, .None) else { return }
     let was_warned = std.mem.replace(mut r.is_warned, false)
     let work: Option<barkdown.state.Work> = .None
+    // The field is on the finished page only, and another note may be half written.
+    if msg is .Begin { .. } | .Edit { .. } | .Reply { .. } {
+        if r.draft is .Some(d) && d.asks && !d.text.trim().is_empty() {
+            app.files[app.active].review = .Some(move r)
+            app.status = "Send your question or cancel it first"
+            return app.files[app.active].scroll.wait_for_focus()
+        }
+        if r.add() { work = .Some(.KeepNotes) }
+        app.set_reading(true)
+    }
     match move msg {
         .Begin { asks } => r.draft = .Some(begin(app, asks))
         .Draft { text } => if move std.mem.replace(mut r.draft, .None) is .Some(d) { r.draft = .Some(barkdown.review.Draft { text, ..d }) }
@@ -23,8 +33,19 @@ priv fn on_review(mut app: barkdown.state.App, move msg: barkdown.view.ReviewMsg
         } else { work = .Some(.FinishReview) }
         .Stay => ()
         .Show { number, round } => {
-            for n in r.notes.list { if round == 0 && n.number == number { show_place(mut app.files[app.active], n) } }
-            for o in r.rounds { for n in o.notes { if o.number == round && n.number == number { show_place(mut app.files[app.active], n) } } }
+            r.lit = .Some((number, round))
+            // The reasons are about the last round that was sent.
+            let last = if r.notes.done { 0 } else if r.rounds.is_empty() { 0 } else { r.rounds[0].number }
+            let origins = if round == last && (round > 0 || r.notes.done) { std.mem.take(mut r.origins) } else { [] }
+            for n in r.notes.list { if round == 0 && n.number == number { show_place(mut app.files[app.active], n, origins) } }
+            for o in r.rounds { for n in o.notes { if o.number == round && n.number == number { show_place(mut app.files[app.active], n, origins) } } }
+            if r.origins.is_empty() { r.origins = move origins }
+        }
+        .Light { number, round } => {
+            r.lit = .Some((number, round))
+            r.is_hidden = false
+            for o in mut r.rounds { if o.number == round { o.is_open = true } }
+            app.files[app.active].scroll.to_card = true
         }
         .ToggleRound { number } => for o in mut r.rounds { if o.number == number { o.is_open = !o.is_open } }
         .Close => if r.notes.done { return app.files[app.active].scroll.wait_for_focus() }
@@ -44,17 +65,20 @@ priv fn on_review(mut app: barkdown.state.App, move msg: barkdown.view.ReviewMsg
 }
 
 /// Goes to where `note` stands, and there to what the agent changed, if it did.
-priv fn show_place(mut f: barkdown.state.OpenFile, note: barkdown.review.Note) {
+priv fn show_place(mut f: barkdown.state.OpenFile, note: barkdown.review.Note, origins: Vec<barkdown.review.Origin>) {
     let block = note.place(f.doc.text, f.doc.blocks)
     if block >= f.doc.blocks.len() { return }
     let at = std.num.min(f.doc.blocks[block].start + note.from, f.doc.blocks[block].end)
     if move std.mem.replace(mut f.changes, .None) is .Some(c) {
-        // The one around the place, or else the first in its block.
-        let k = c.marks.find_index({ m => m.block == block && m.start <= at && at <= m.end })
-        if k is .None { k = c.marks.find_index({ m => m.block == block }) }
-        if k is .Some(mark) && !c.is_rewritten {
-            c.at = .Some(mark)
-            at = c.marks[mark].start
+        // What the agent says it changed for it, or else the change around the place,
+        // or the first in its block.
+        let k: Option<u64> = .None
+        for run in 0..c.runs.len() { if k is .None && origins.any({ o => o.comment == note.number && o.fits(c.words_in(run, f.doc.text)) }) { k = .Some(run) } }
+        for run in 0..c.runs.len() { if k is .None && c.marks[c.runs[run].from..c.runs[run].to].any({ m => m.block == block && m.start <= at && at <= m.end }) { k = .Some(run) } }
+        for run in 0..c.runs.len() { if k is .None && c.marks[c.runs[run].from..c.runs[run].to].any({ m => m.block == block }) { k = .Some(run) } }
+        if k is .Some(run) && !c.is_rewritten {
+            c.at = .Some(run)
+            at = c.marks[c.runs[run].from].start
         }
         f.changes = .Some(move c)
     }
@@ -109,7 +133,8 @@ pub fn follow_review(mut app: barkdown.state.App) -> bool needs { std.sys.Fs } {
     let waiting = if app.file().review is .Some(r) { r.unanswered() } else { 0 }
     let changed = barkdown.review.look(mut app.files[app.active].review, folder)
     if move std.mem.replace(mut app.files[app.active].review, .None) is .Some(r) {
-        if move std.mem.replace(mut r.before, .None) is .Some(old) {
+        // Followed from the last one on, the changes are known better.
+        if move std.mem.replace(mut r.before, .None) is .Some(old) && !was_on {
             app.files[app.active].changes = barkdown.changes.compare(barkdown.source.unix_lines_if_all(old), app.file().doc.text)
         }
         app.files[app.active].review = .Some(move r)
@@ -129,8 +154,22 @@ priv fn review_folder(app: barkdown.state.App) -> Option<str> needs { std.sys.Fs
 
 /// The file at `ix` closes with its review still open: the agent need not wait.
 priv fn leave_review(mut app: barkdown.state.App, ix: u64) needs { std.sys.Fs } {
-    let is_told = if app.files[ix].review is .Some(r) && !r.notes.done { (try r.leave()).is_ok() } else { true }
-    if !is_told { tell(mut app, ix, "The agent could not be told that the file is closed") }
+    let .Some(r) = std.mem.replace(mut app.files[ix].review, .None) else { return }
+    if !r.notes.done {
+        // What is half written is kept too.
+        let _ = r.rescue()
+        if (try r.keep()).is_err() || (try r.leave()).is_err() { tell(mut app, ix, "The notes could not be saved") }
+    }
+    app.files[ix].review = .Some(move r)
+}
+
+/// The user saved the file while it is in a review, or after one: what they wrote
+/// is nothing new to them.
+priv fn remember_own(app: barkdown.state.App, ix: u64) needs { std.sys.Fs } {
+    let text = app.files[ix].doc.text
+    let known = if app.files[ix].changes is .Some(c) { c.known_text(text) } else { text.clone() }
+    // Else the lines beside it are a few more the next time, no more than that.
+    if app.files[ix].review is .Some(r) { let _ = (try r.remember(known)).is_ok() }
 }
 
 priv fn keep_notes(mut app: barkdown.state.App, ix: u64) needs { std.sys.Fs } {
@@ -140,6 +179,7 @@ priv fn keep_notes(mut app: barkdown.state.App, ix: u64) needs { std.sys.Fs } {
 
 /// The file goes first: the agent reads the ticked boxes in it.
 priv fn finish_review(mut app: barkdown.state.App, ix: u64) needs { std.sys.Fs, ui.desktop.Host } {
+    keep_notes(mut app, ix)
     if app.files[ix].doc.file.dirty { save(mut app, ix) }
     if app.files[ix].doc.file.dirty { return }
     let .Some(r) = std.mem.replace(mut app.files[ix].review, .None) else { return }

@@ -45,6 +45,40 @@ test "a text that is mostly new says so instead of marking everything" {
 }
 test "the same old text counts when the file changes again" {
     let .Some(c) = compare("one is here\n\nend", "one was here\n\nend") else { assert false }
-    assert c.again("one is here\n\nend") is .None
-    assert c.again("one was here\n\nthe end") is .Some(both) && both.found.len() == 2
+    assert c.again("one was here\n\nend", "one is here\n\nend") is .None
+    assert c.again("one was here\n\nend", "one was here\n\nthe end") is .Some(both) && both.found.len() == 2
+}
+test "changes with nothing unchanged between them are one stretch" {
+    let old = "a is here\n\nb is here\n\nc is here\n\n- d is here\n- e is here\n\nf is here\n\ng is here"
+    for (new, want) in [
+        (old.replace("a is", "a was").replace("b is", "b was"), "0-2"), (old.replace("a is", "a was").replace("c is", "c was"), "0-1 1-2")
+        // Over the end of a list, and a part that is new or gone beside a changed one.
+        (old.replace("e is", "e was").replace("f is", "f was here\n\nquite new one"), "0-3"), (old.replace("b is here\n\n", "").replace("c is", "c was"), "0-2")
+        (old.replace("b is here\n\n", ""), "0-1"), (old.replace("a is", "a was").replace("b is here\n\n", ""), "0-2"), (old.replace("b is here\n\n", "").replace("- d is", "- d was"), "0-1 1-2")
+        (old.replace("f is here\n\ng is here", "f was here"), "0-2")
+    ] {
+        let .Some(c) = compare(old, new) else { assert false }
+        c.follow(barkdown.document.Document.new(new))
+        assert std.text.join(["${r.from}-${r.to}" for r in c.runs], " ") == want
+    }
+}
+test "what the user wrote before another program changed the text once more stays theirs" {
+    let .Some(c) = compare("one is here\n\ntwo is here\n\nthree is here\n\nfour is here", "one was here\n\ntwo is here\n\nthree is here\n\nfour is here") else { assert false }
+    // Their own sentence, and one of theirs taken out.
+    let theirs = "one was here\n\ntwo of my own\n\nfour is here"
+    let .Some(again) = c.again(theirs, theirs.replace("four is", "four was")) else { assert false }
+    let marks = again.found
+    assert marks.len() == 2 && marks[0].was == "one is here" && marks[1].was == "four is here"
+    // And all taken back is nothing.
+    assert c.again("one was here\n\ntwo is here", "one is here\n\ntwo is here") is .None
+}
+test "a part that was taken out and is back again has no mark" {
+    assert seen_in("a\n\nd e f\n\nb", "a\n\nb", "a\n\nd e f\n\nb") == ""
+}
+test "a long text with few changes has just those, and one with nothing in common is done at once" {
+    let old = std.text.join(["- item number ${i} of the list" for i in 0..3000u64], "\n")
+    let new = old.replace("number 0 of", "nr 0 of").replace("number 2999 of", "nr 2999 of")
+    assert compare(old, new) is .Some(c) && !c.is_rewritten && c.found.len() == 2
+    let (a, b) = (std.text.join(["a${i} b${i} c${i} d${i} e${i} f${i} g${i} h${i}\n" for i in 0..2000u64], "\n"), std.text.join(["p${i} q${i} r${i} s${i} t${i} u${i} v${i} w${i}\n" for i in 0..2000u64], "\n"))
+    assert compare(a, b) is .Some(all) && all.is_rewritten
 }

@@ -182,6 +182,9 @@ pub fn pointer_over(w: ui.Scene<barkdown.view.Msg>, app: barkdown.state.App) -> 
     let over = w.hovered()
     // The sidebar's edge shows that it can be dragged.
     if over == barkdown.view.grip_id() || over == barkdown.view.review_grip_id() { return .ResizeEW }
+    if app.file().changes is .Some(c) {
+        for k in 0..c.runs.len() { if w.rect_of(barkdown.view.change_id(k)) is .Some(r) && r.contains(w.eph.pointer_x, w.eph.pointer_y) { return .Pointer } }
+    }
     if app.is_reading() { return .Default }
     // Right after reading, nothing is hovered until the pointer moves.
     if over.is_none() {

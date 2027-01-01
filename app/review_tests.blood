@@ -141,7 +141,7 @@ test "what is still open stands in the panel, and finishing with it takes a seco
         send(mut d, ui.Input.Up { x: r.x - 14.0, y: r.y + r.h / 2.0 })
         click(mut d, finish_id())
         go_on(mut d)
-        assert read("/brief.md").contains("- [x] there") && l.outcome() is .Some(said) && !said.contains("where?") && said.contains("no answer:\n- on \"last words\": Why?")
+        assert read("/brief.md").contains("- [x] there") && l.outcome() is .Some(said) && !said.contains("where?") && said.contains("no answer:\n- question 1, on \"last words\": Why?")
     }
 }
 test "what is half written is not lost by finishing" {
@@ -462,5 +462,65 @@ test "a reply goes under what the agent said, also to something done, and the ag
         let said = next.outcome() ?? ""
         assert said.contains(": drop\n    you said: Shall I move it?\n    the reader replied: ") && said.contains("Yes") && said.contains("Oh") && !said.contains("replied: Yes\n    the reader")
         assert said.contains(": cut\n    you said: Gone\n    the reader replied: Not all of it\n")
+    }
+}
+test "a note never goes into the text, whatever mode the page is in" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let (d, _) = reviewed("plain\n\nother")?
+        note_on(mut d, "plain", false, "one")
+        hit(mut d, .Char { ch: 'e' }, CMD)
+        click_word(mut d, "plain")
+        click(mut d, card_button(1, "edit"))
+        say(mut d, "more ")
+        assert is_writing(d) && d.app.is_reading() && d.app.file().doc.text == "plain\n\nother"
+        // Nor does changing the mode in the middle of it.
+        hit(mut d, .Char { ch: 'e' }, CMD)
+        say(mut d, "XYZ")
+        assert d.app.is_reading() && d.app.file().doc.text == "plain\n\nother" && d.app.file().review is .Some(r) && r.draft is .Some(draft) && draft.text.contains("XYZ")
+    }
+}
+test "what is half written is kept when another note is opened, the file closes, or it cannot be sent" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let (d, _) = reviewed("plain\n\nother")?
+        note_on(mut d, "plain", false, "one")
+        click_word(mut d, "other")
+        say(mut d, "c")
+        say(mut d, "a long thought")
+        click(mut d, card_button(1, "edit"))
+        go_on(mut d)
+        assert d.app.file().review is .Some(r) && r.notes.list.len() == 2 && r.notes.list[1].text == "a long thought"
+        hit(mut d, .Escape, PLAIN)
+        // A half question would go out at once, so that one has to be finished.
+        click_word(mut d, "plain")
+        say(mut d, "a")
+        say(mut d, "Why")
+        click(mut d, card_button(1, "edit"))
+        assert d.app.file().review is .Some(q) && q.draft is .Some(half) && half.asks && half.text == "Why"
+        // The file cannot be saved, so nothing is sent, but the notes are on the disk.
+        d.app.files[0].doc.select(0, 1)
+        let _ = d.app.files[0].doc.paste("P")
+        write("/brief.md", "theirs")?
+        now(mut d.app, .FinishReview)
+        now(mut d.app, .Close)
+        now(mut d.app, .DropText)
+        let again = barkdown.state.App {}
+        again.settings_file = barkdown.config.SettingsFile.new(CONFIG, again.config)
+        barkdown.app.open_all(mut again, ["/brief.md"])
+        let _ = barkdown.app.follow_review(mut again)
+        assert again.file().review is .Some(kept) && kept.notes.list.len() == 3 && kept.notes.list[2].text == "Why" && !kept.notes.list[2].asks
+    }
+}
+test "a question that was open at the end still gets its answer" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let (d, l) = reviewed("last")?
+        note_on(mut d, "last", true, "Why?")
+        click(mut d, finish_id())
+        click(mut d, finish_id())
+        go_on(mut d)
+        assert l.outcome() is .Some(said) && said.contains("question 1, on")
+        l.take()?
+        assert barkdown.review.unsettled(folder()).len() == 1 && barkdown.review.reply(folder(), 1, "Therefore")? == "" && barkdown.review.unsettled(folder()).is_empty()
+        go_on(mut d)
+        assert shows(d, "Therefore")
     }
 }

@@ -5,6 +5,15 @@ namespace barkdown.app
 priv const RELEASE_PAGE: str = "https://github.com/mostr/barkdown/releases/latest"
 
 pub fn on(mut app: barkdown.state.App, move msg: barkdown.view.Msg, mut cmds: ui.Cmds<barkdown.view.Msg>) {
+    // Keys would go into the text instead of the note.
+    if is_noting(app) && msg is .Write { .. } | .Do(.ToggleReading) | .Do(.Replace) {
+        app.status = "Finish your note or cancel it first"
+        return app.files[app.active].scroll.wait_for_focus()
+    }
+    if is_elsewhere(msg) && move std.mem.replace(mut app.files[app.active].changes, .None) is .Some(c) {
+        c.fold()
+        app.files[app.active].changes = .Some(move c)
+    }
     match move msg {
         .Do(command) => run_command(mut app, command, mut cmds)
         .Queue(work) => {
@@ -62,23 +71,36 @@ pub fn on(mut app: barkdown.state.App, move msg: barkdown.view.Msg, mut cmds: ui
     }
 }
 
+/// Whether `msg` comes from something else than the box of a change, which closes it.
+priv fn is_elsewhere(msg: barkdown.view.Msg) -> bool {
+    match msg {
+        // Looking around, and what is done with the box itself.
+        .Changes(_) | .Queue(_) | .Hover { .. } | .Travel(_) | .Scrollbar(_) | .DragEnd | .Read(.To { .. }) | .Review(.Light { .. }) | .Review(.Stay) => false
+        _ => true
+    }
+}
+
 priv fn is_noting(app: barkdown.state.App) -> bool { if app.file().review is .Some(r) { r.draft is .Some(_) } else { false } }
 
 priv fn on_changes(mut f: barkdown.state.OpenFile, msg: barkdown.view.ChangesMsg) {
     let .Some(c) = std.mem.replace(mut f.changes, .None) else { return }
-    f.scroll.wait_for_focus()
+    if !(msg is .Select { .. } | .Selected) { f.scroll.wait_for_focus() }
     match msg {
-        .Next => if !c.is_rewritten && !c.marks.is_empty() {
-            let at = if c.at is .Some(k) { (k + 1) % c.marks.len() } else { 0 }
+        .Next => if !c.is_rewritten && !c.runs.is_empty() {
+            let at = if c.at is .Some(k) { (k + 1) % c.runs.len() } else { 0 }
+            c.fold()
             c.at = .Some(at)
-            c.open = .None
-            f.doc.point_at(c.marks[at].start)
+            f.doc.point_at(c.marks[c.runs[at].from].start)
             f.scroll.to_caret = true
+            f.scroll.to_change = 4
         }
-        .Open { at } => {
-            c.open = if c.open == .Some(at) { .None } else { .Some(at) }
-            c.at = .Some(at)
+        .Open { at, y } => {
+            c.toggle(at, y)
+            f.scroll.to_why = if c.open is .Some(_) { 4 } else { 0 }
         }
+        .Fold => c.fold()
+        .Select { at, extend } => c.select(at, extend)
+        .Selected => c.is_selecting = false
         .Clear => return
     }
     f.changes = .Some(move c)

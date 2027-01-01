@@ -21,6 +21,8 @@ struct Pen {
     /// Text in the panel of a review, which is no part of the document: smaller,
     /// and nothing to tick.
     is_note: bool = false
+    /// Where its source starts, in what it is a part of.
+    base: u64 = 0
 }
 
 fn Pen.look(p: Pen) -> barkdown.state.Look {
@@ -321,7 +323,7 @@ priv fn Pen.render_rows(mut p: Pen, move rows: Vec<barkdown.layout.SourceRow>, l
 }
 
 /// Where the block starts in the document: positions in its node count from there.
-fn Pen.block_start(p: Pen) -> u64 { if p.is_note { 0 } else { p.app.file().doc.blocks[p.block].start } }
+fn Pen.block_start(p: Pen) -> u64 { if p.is_note { p.base } else { p.app.file().doc.blocks[p.block].start } }
 
 /// Where source line `k` of a code block starts in the document.
 fn Pen.line_at(p: Pen, lines: Vec<u64>, k: u64) -> u64 { if k < lines.len() { p.block_start() + lines[k] } else { p.app.file().doc.source_start(p.block) } }

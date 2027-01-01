@@ -130,10 +130,10 @@ pub fn OpenFile.is_safe(f: OpenFile) -> bool {
     !f.doc.file.dirty || f.doc.file.path is .None && f.doc.text.trim().is_empty()
 }
 
-/// Marks what is new in the text since it was `old`, and since what was marked
-/// already.
+/// Marks what is new in the text since it was `old`, just before another program
+/// changed it, and keeps what is marked already.
 pub fn OpenFile.mark_changes(mut f: OpenFile, old: str) {
-    f.changes = if move std.mem.replace(mut f.changes, .None) is .Some(c) { c.again(f.doc.text) } else { barkdown.changes.compare(old, f.doc.text) }
+    f.changes = if move std.mem.replace(mut f.changes, .None) is .Some(c) { c.again(old, f.doc.text) } else { barkdown.changes.compare(old, f.doc.text) }
 }
 
 /// Keeps the marks in their places after an edit.

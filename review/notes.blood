@@ -31,6 +31,19 @@ pub struct Note {
     pub round: u64
 }
 
+/// Why the agent changed something: for a comment, or for a reason of its own, 0.
+/// `words` are some of each text that it is about.
+@derive(std.Json)
+pub struct Origin { pub comment: u64, pub why: str, pub words: Vec<str> }
+
+/// Whether `text` was changed for it. Line ends and indents make no difference.
+pub fn Origin.fits(o: Origin, text: str) -> bool {
+    let all = one_spaced(text)
+    o.words.any({ w => all.contains(one_spaced(w)) })
+}
+
+priv fn one_spaced(text: str) -> str { std.text.join(text.split_whitespace(), " ") }
+
 /// One turn in the talk about a comment.
 @derive(std.Json)
 pub struct Said { pub by_agent: bool, pub text: str }
@@ -59,6 +72,9 @@ pub fn folder_of(config: str, path: str) -> str needs { std.sys.Fs } {
 priv const NOTES: str = "notes.json"
 /// The agent has heard that the reader is done.
 priv const TAKEN: str = "taken"
+/// What the reader knows, when they edited the file after that: their own words are
+/// no change.
+priv const KNOWN: str = "known.md"
 /// What the agent says it is doing since.
 priv const PROGRESS: str = "progress"
 /// Not empty when the file was closed before that.
@@ -67,6 +83,14 @@ priv const LEFT: str = "left"
 /// grows for as long as an agent listens.
 priv const NEWEST: str = "newest"
 priv const BEAT: str = "beat"
+
+/// Why what was changed after it.
+priv const ORIGINS: str = "origins.json"
+
+priv fn origins_in(reading: str) -> Vec<Origin> needs { std.sys.Fs } {
+    let .Some(text) = text_at(reading, ORIGINS) else { return [] }
+    try { std.json.decode<Vec<Origin>>(text)? } catch { std.json.Bad { .. } => [] }
+}
 
 priv fn reply_file(number: u64) -> str { "reply-${number}" }
 /// What became of a comment: a line that says which, then the agent's words.
@@ -112,6 +136,9 @@ priv fn put(folder: str, name: str, text: str) needs { std.sys.Fs } fails { std.
     barkdown.paths.write_text(std.path.join(folder, name), text)?
 }
 
+/// The text that the one after `reading` is compared with.
+priv fn text_before(reading: str) -> Option<str> needs { std.sys.Fs } { if text_at(reading, KNOWN) is .Some(text) { .Some(text) } else { text_at(reading, "done.md") } }
+
 /// The folder of the newest reading of the brief that `folder` is for.
 priv fn newest(folder: str) -> Option<str> needs { std.sys.Fs } {
     if text_at(folder, NEWEST) is .Some(n) && !n.trim().is_empty() { .Some(std.path.join(folder, n.trim())) } else { .None }
@@ -119,7 +146,11 @@ priv fn newest(folder: str) -> Option<str> needs { std.sys.Fs } {
 
 priv fn notes_in(reading: str) -> Notes needs { std.sys.Fs } {
     let .Some(text) = text_at(reading, NOTES) else { return no_notes() }
-    try { std.json.decode<Notes>(text)? } catch { std.json.Bad { .. } => no_notes() }
+    try { std.json.decode<Notes>(text)? } catch { std.json.Bad { .. } => {
+        // Written by another version, or damaged: not to be written over.
+        let _ = (try put(reading, "notes-unread.json", text)).is_ok()
+        no_notes()
+    } }
 }
 
 /// The questions in `blocks` that nobody has answered yet: what follows

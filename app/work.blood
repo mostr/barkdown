@@ -144,7 +144,10 @@ priv fn save(mut app: barkdown.state.App, ix: u64, over: bool = false) needs { s
     let saved = try { if over { app.files[ix].doc.save_over()? } else { app.files[ix].doc.save()? } } catch { std.sys.IoError { .. } => return tell(mut app, ix, NOT_SAVED) }
     match saved {
         // An auto-save in the background is nobody's concern.
-        .Done => if ix == app.active { app.status = "Saved" }
+        .Done => {
+            remember_own(app, ix)
+            if ix == app.active { app.status = "Saved" }
+        }
         .Conflict => tell(mut app, ix, "Not saved")
         .Untitled => save_as(mut app, ix)
     }

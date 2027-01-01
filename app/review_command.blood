@@ -12,9 +12,11 @@ priv const NO_ROOM: str = "the folder for reviews, beside the settings, cannot b
 /// until they are done; then all they have to say.
 priv fn review(config: str, name: [u8], path: str) -> u8 needs { Mac, std.sys.Fs, std.sys.Stdio } {
     let silent = barkdown.review.unsettled(barkdown.review.folder_of(config, path))
-    if !silent.is_empty() { return failed("first say what became of these comments of the last round:\n${std.text.join(silent, "\n")}\n${settling(path)}") }
+    if !silent.is_empty() { return failed("first say what became of these of the last round:\n${std.text.join(silent, "\n")}\n${settling(path)}") }
     let read: Option<str> = try std.sys.Fs.read_text(path)
     let .Some(brief) = read else { return failed("could not read ${path}") }
+    let silent_parts = barkdown.review.unexplained(barkdown.review.folder_of(config, path), brief)
+    if !silent_parts.is_empty() { return failed("first say why these parts are different now, as the user will ask:\n${std.text.join(silent_parts, "\n")}\n${explaining(path)}") }
     let .Ok(l) = try barkdown.review.listen(barkdown.review.folder_of(config, path), brief) else { return failed(NO_ROOM) }
     if (try l.beat()).is_err() { return failed(NO_ROOM) }
     // Opened after that, so that the window finds the review.
@@ -45,10 +47,10 @@ priv fn reply(config: str, path: str, number: u64, given: Option<str>) -> u8 nee
     if why.is_empty() { 0 } else { failed(why) }
 }
 
-priv fn settle(config: str, path: str, number: u64, is_done: bool, given: Option<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+priv fn settle(config: str, path: str, number: u64, is_done: bool, given: Option<str>, words: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
     let read = if given is .Some(text) { Option.Some(text.clone()) } else { read_input() }
     let .Some(said) = read else { return failed("that is not text") }
-    let .Ok(why) = try barkdown.review.settle(barkdown.review.folder_of(config, path), number, is_done, said) else { return failed(NO_ROOM) }
+    let .Ok(why) = try barkdown.review.settle(barkdown.review.folder_of(config, path), number, is_done, said, words) else { return failed(NO_ROOM) }
     if why.is_empty() { 0 } else { failed(why) }
 }
 
@@ -56,7 +58,9 @@ priv fn settle(config: str, path: str, number: u64, is_done: bool, given: Option
 priv fn afterwards(path: str) -> str {
     "Say what became of each comment as soon as you are through with it. The user sees it beside the comment:
 ${settling(path)}
-Only say done what you did. The next --review waits until each comment has an answer, and brings back those that were not done.
+Give --at once for each part of the file that you changed for it. What you changed for another reason has to say why:
+  barkdown --why '${quoted(path)}' 'The reason, in one sentence' --at 'words of the part'
+Only say done what you did. The next --review waits until each comment has an answer and each change a reason, and brings back those that were not done.
 What you are at, in one sentence, and only about this file: barkdown --status '${quoted(path)}' \"...\"
 When the file is ready to be read again, run the same --review.
 "
@@ -64,12 +68,28 @@ When the file is ready to be read again, run the same --review.
 
 /// How an agent says what became of a comment.
 priv fn settling(path: str) -> str {
-    "  barkdown --done '${quoted(path)}' NUMBER <<'END'
+    "  barkdown --reply '${quoted(path)}' NUMBER <<'END'
+  The answer to a question
+  END
+  barkdown --done '${quoted(path)}' NUMBER --at 'a few words of the new text' <<'END'
   What you changed, in a few words
   END
   barkdown --not-done '${quoted(path)}' NUMBER <<'END'
   Why not
   END"
+}
+
+priv fn explain(config: str, path: str, why: str, words: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let .Ok(answer) = try barkdown.review.explain(barkdown.review.folder_of(config, path), why, words) else { return failed(NO_ROOM) }
+    if answer.is_empty() { 0 } else { failed(answer) }
+}
+
+/// How an agent says why it changed something.
+priv fn explaining(path: str) -> str {
+    "For a comment, say it again with a few words of each new text, as they stand in the file:
+  barkdown --done '${quoted(path)}' NUMBER 'What you changed' --at 'words of the part'
+For anything else, or if the user changed it:
+  barkdown --why '${quoted(path)}' 'The reason, in one sentence' --at 'words of the part' --at 'words of another'"
 }
 
 priv fn report(config: str, path: str, text: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } {

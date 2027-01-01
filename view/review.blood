@@ -14,6 +14,11 @@ priv const MENU_W: f32 = 184.0
 priv const WRITE_W: f32 = 420.0
 
 pub fn panel_id() -> ui.Id { ui.key("root").child("body").child("review") }
+/// The card of note `number` of `round`, 0 for this one.
+pub fn card_in(number: u64, round: u64) -> ui.Id {
+    let cards = panel_id().child("in").child("list").child("cards")
+    if round == 0 { cards.index(number) } else { cards.child("round${round}").index(number) }
+}
 /// The edge between the page and the panel, to drag.
 pub fn review_grip_id() -> ui.Id { panel_id().child("grip") }
 
@@ -248,7 +253,8 @@ priv fn draw_card(app: barkdown.state.App, n: barkdown.review.Note, round: u64, 
     let light = look.light
     let small = bar_font(look, HINT_PT)
     let inner = width - 2.0 * CARD_PAD
-    v.col_ix(n.number, ui.Box { w: .Fixed(width), h: .Hug, gap: 6.0, pad: ui.Insets.xy(CARD_PAD, 10.0), style: v.style(ui.Style { bg: .Some(bg(light)), border: .Some(hairline(light)), border_w: 1.0, radius: 8.0 }) }) { mut v =>
+    let is_lit = if app.file().review is .Some(r) { r.lit == .Some((n.number, round)) } else { false }
+    v.col_ix(n.number, ui.Box { w: .Fixed(width), h: .Hug, gap: 6.0, pad: ui.Insets.xy(CARD_PAD, 10.0), style: v.style(ui.Style { bg: .Some(bg(light)), border: .Some(if is_lit { link(light) } else { hairline(light) }), border_w: if is_lit { 2.0 } else { 1.0 }, radius: 8.0 }) }) { mut v =>
         v.on_click(Msg.Review(.Show { number: n.number, round }))
         let (says, kind) = card_state(n, is_sent)
         v.text("kind", says, v.style(ui.Style { color: .Some(callout_ink(kind, light)), font: small }))

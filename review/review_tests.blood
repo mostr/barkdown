@@ -50,7 +50,7 @@ test "what is still open at Done is said, and nothing to say is said too" {
         write("Why?", true)?
         finish(PAGE)?
         let said = outcome(l)
-        assert said.contains("no answer:\n- on \"last\": Why?\n") && said.contains("Do not take them for a yes:\n- where?\n")
+        assert said.contains("no answer:\n- question 1, on \"last\": Why?\n") && said.contains("Do not take them for a yes:\n- where?\n")
         l.take()?
         let next = listen(AT, "fine")?
         finish("fine")?
@@ -103,7 +103,7 @@ test "an answer that fits nothing is refused with the reason" {
         write("Why?", true)?
         assert reply(AT, 1, "x")?.contains("no question 1") && reply(AT, 7, "x")?.contains("no question 7") && reply(AT, 2, " ")?.contains("empty")
         finish(PAGE)?
-        assert reply(AT, 2, "x")?.contains("done already")
+        assert reply(AT, 2, "Late, but here")? == "" && seen() is .None
     }
 }
 priv fn open_in(text: str) -> str { std.text.join(open_decisions(barkdown.blocks.parse_blocks(text)), "|") }
@@ -174,5 +174,27 @@ test "what the agent says about each comment is kept, and what was not done come
         assert unsettled(AT).len() == 1 && settle(AT, 1, false, "Still needed")? == ""
         let _ = listen(AT, PAGE)?
         assert seen() is .Some(third) && third.notes.list[0].round == 1 && third.rounds.len() == 2 && third.rounds[0].number == 2
+    }
+}
+test "each change has a reason before the next round, and the window gets it" {
+    provide { std.sys.MemFs } {
+        let l = listen(AT, PAGE)?
+        write("Say more", false)?
+        finish(PAGE)?
+        let new = PAGE.replace("last", "last\nword").replace("# Plan", "# Plan now\n\nA sentence on its own.")
+        // Not while the reader is at it, and what is the same needs none.
+        assert unexplained(AT, new).is_empty()
+        l.take()?
+        assert unexplained(AT, PAGE).is_empty()
+        assert unexplained(AT, new) == ["- # Plan now A sentence on its own.", "- last word"]
+        assert settle(AT, 1, true, "Said more", ["last word"])? == "" && unexplained(AT, new) == ["- # Plan now A sentence on its own."]
+        assert explain(AT, "", ["x"])? == "say why" && explain(AT, "x", [])?.contains("--at")
+        assert explain(AT, "It had no subject", ["Plan now"])? == "" && unexplained(AT, new).is_empty()
+        // Something taken out is found by what it said.
+        let less = new.replace("- [ ] here\n", "")
+        assert unexplained(AT, less) == ["- taken out: here"]
+        assert explain(AT, "Decided in the chat", ["here"])? == "" && unexplained(AT, less).is_empty()
+        let _ = listen(AT, less)?
+        assert seen() is .Some(r) && r.origins.len() == 3 && r.origins[0].comment == 1 && r.origins[0].why == "Said more"
     }
 }

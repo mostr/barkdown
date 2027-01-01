@@ -75,4 +75,13 @@ Built as decided: a click on a line opens the old text, and the lines stay until
 | A file that changes while I read keeps its place | Yes, in tests from before this |
 | Old copies go after 30 days | Yes, tried with a copy made to look old. They go when the next review of the same brief begins |
 
+**Added after the reader tried it:**
+
+- **One line for a stretch** of changes with nothing unchanged in between, and the count and N go by stretches.
+- **All of the margin takes the click,** and shows it when the pointer is there.
+- **The box says why.** It names my comment that led to the change, with a way to its card, or the agent's own reason. An agent cannot begin the next round before each change has one. In a file without a review the reason is not known, and the box says so.
+- **Its text can be selected and copied.** Esc or a click outside closes it, and only the next Esc clears the lines.
+
+**Found in a review and fixed:** what I edited myself could show as a change after a second round, a large file rewritten by another program could hold up the window for a minute, and a part that was put back still counted as taken out.
+
 **Still open:** copies of a brief that is never reviewed again stay. After a full rewrite there are no lines, only the words "Mostly new".

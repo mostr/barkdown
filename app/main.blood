@@ -82,7 +82,8 @@ priv fn start() -> u8 needs { Mac, ui.WindowHost, std.sys.Fs, std.sys.Env, std.s
         .Open => ()
         .Review => return review(config, name, paths[0])
         .Status(text) => return report(config, paths[0], text)
-        .Settle { number, is_done, said } => return settle(config, paths[0], number, is_done, said)
+        .Settle { number, is_done, said, words } => return settle(config, paths[0], number, is_done, said, words)
+        .Explain { why, words } => return explain(config, paths[0], why, words)
         .Reply { number, answer } => return reply(config, paths[0], number, answer)
     }
     let packed = packed_paths(paths)
