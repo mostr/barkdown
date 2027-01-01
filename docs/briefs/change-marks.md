@@ -1,0 +1,57 @@
+# See what changed since I last read it
+
+Status: waiting for a decision · Updated: 2027-01-01
+
+**Problem.** ("I" is the reader.) An agent updates a brief after my comments, and I get the whole page again. To find out what it did with them, I have to read everything once more, or trust that it told me all. Today Barkdown only says "Reloaded: changed by another program".
+
+**Recommendation.** Put a thin line in the left margin beside every part that is new or different, and a key that goes to the next one. In a review it compares with the brief as it was when I last pressed Done. For any other open file, it compares with the text before another program changed it.
+
+### Decision: can I see what the text said before?
+
+- [ ] **Yes, when I ask for it** (recommended): a click on the line opens the old text below the new one, another click closes it. The page stays calm, and "what did it do with my comment?" gets a full answer. Somewhat more to build
+- [ ] **No, only that it changed**: simplest and calmest. But a changed sentence looks the same as a changed comma, and I cannot tell what is gone
+- [ ] **Always, old and new together**: nothing to click, but the page turns into a list of edits and stops reading like a brief
+
+### Decision: when do the lines go away?
+
+- [ ] **When I say so** (recommended): at Done or Got it in a review, with Esc in any other file. Nothing disappears before I have seen it
+- [ ] **By themselves**, once a part was on the screen for a few seconds: nothing to do for me, but what I scrolled past too fast is lost
+
+## What changes
+
+| | Today | After |
+|---|---|---|
+| A brief comes back after my comments | The same page again, no hint | Lines beside what is new, and "5 changes" in the bar |
+| Another program changes a file I have open | "Reloaded" | The same, with the lines |
+| I change something myself | | No lines: I know what I did |
+| A file nobody else changes | | No difference |
+
+- **A part** is a paragraph, a heading, a list item, a row of a table, or a whole diagram or block of code.
+- **Removed text** has no place to put a line beside, so a small mark stands between its neighbours.
+- **Old copies** of a review are deleted after 30 days. They are kept since the last step and never cleaned up so far.
+
+## Risks
+
+- **A text that was moved or rewritten** shows as removed in one place and new in another. With a full rewrite nearly everything is marked, and the lines say nothing. Then the bar says "mostly new" instead.
+- **Old text stays on the disk** for those 30 days, also when the brief is deleted. It is in Barkdown's own folder, and only briefs from a review are copied.
+- **It can be taken out again** without a trace in any file.
+
+## Evidence
+
+- **Measured:** in the history of our own briefs, an update mostly touched few parts: 2 of 65, 8 of 66, 2 of 67, 2 of 68 and 2 of 40. The largest were the ones that added the outcome, with 15 of 47 and 17 of 54. So lines would leave most of a page unmarked.
+- **Tried:** the first real review kept both copies, as it arrived and as it was at Done.
+- **Assumed:** one line for a whole paragraph is precise enough. If not, the changed words need to be marked too.
+
+## Out of scope
+
+- Choosing an older version to compare with, or opening and restoring one. That comes last, if anybody misses it
+- Marking single words
+- Comparing with Git
+
+## How we will know
+
+- I comment on a brief, the agent updates it, and I find every change with the key alone, without reading the rest.
+- A changed list item marks that item, not the whole list.
+- My own edits and ticked boxes are never marked.
+- The lines can be told apart from the one beside a callout, in light and dark.
+- A file that another program changes while I read keeps its place on the screen, as today.
