@@ -548,13 +548,18 @@ test "a card scrolls to its very words, also deep in a long list, and lights the
             assert !is_drawn(d, barkdown.view.flash_id(d.app))
             click(mut d, card_id(1).child("text"))
             let (light, word) = (rect(d, barkdown.view.flash_id(d.app)), word_rect(d, "needle"))
-            assert light.h > 0.0 && (light.x - word.x).abs() < 2.0 && (light.y - word.y).abs() < 12.0
+            assert light.h > 0.0 && (light.x + 2.0 - word.x).abs() < 2.0 && (light.y - word.y).abs() < 12.0
             assert light.y > page.y + 20.0 && light.y + light.h < page.y + page.h - 20.0
-            // And out again by itself.
-            for ms in [0u64, 1000, 1000] {
-                d.clock += ms * 1_000_000
+            // It comes and goes by degrees, and then it is gone.
+            let seen: Vec<f32> = []
+            for _ in 0..50 {
                 if barkdown.app.fade_light(mut d.app, d.clock) { redraw(mut d) }
+                d.clock += 50_000_000
+                if d.app.file().light is .Some(l) { seen.push(l.strength) }
             }
+            let top = seen.find_index({ x => x >= 1.0 }) ?? 0
+            assert top > 2 && seen[0] < 0.1 && seen[seen.len() - 1] < 0.1
+            for i in 1..seen.len() { assert (seen[i] - seen[i - 1]).abs() < 0.35 && (i > top || seen[i] >= seen[i - 1]) }
             assert !is_drawn(d, barkdown.view.flash_id(d.app))
         }
         // A note of an earlier round has no tint, but this.

@@ -41,9 +41,10 @@ pub struct OpenFile {
     pub seen: Option<barkdown.paths.Stamp> = .None
 }
 
-/// The source `from..to`, and until when; 0 before the first draw.
+/// The source `from..to`, since when, 0 before the first draw, and how bright it is
+/// now, from 0 to 1.
 @derive(Copy)
-pub struct Light { pub from: u64, pub to: u64, pub until: u64 = 0 }
+pub struct Light { pub from: u64, pub to: u64, pub since: u64 = 0, pub strength: f32 = 0.0 }
 
 /// An app showing just `doc`.
 pub fn App.new(move doc: barkdown.document.Document) -> App { App { files: [OpenFile { doc }] } }
