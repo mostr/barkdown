@@ -246,6 +246,7 @@ priv fn agent_state(r: barkdown.review.Review) -> (str, barkdown.blocks.Callout)
 /// Under the notes once they are sent.
 priv fn draw_sent(app: barkdown.state.App, width: f32, mut v: ui.View<Msg>) {
     v.col("finish", ui.Box { w: .Fill, h: .Hug, gap: 8.0, pad: ui.Insets.xy(PANEL_PAD, 12.0) }) { mut v =>
+        if app.file().review is .Some(sent) { draw_decisions(app, made_now(app, sent), width - 2.0 * PANEL_PAD, mut v) }
         let waits = if app.file().review is .Some(r) { r.notes.list.any({ n => n.fate == .NotDone }) } else { false }
         draw_words(app, "then", if waits { "You can reply when the agent shows you the file again." } else { "The page follows by itself when the agent changes the file." }, width - 2.0 * PANEL_PAD, true, mut v)
         button("close", "Close panel", Msg.Review(.Close), action_style(app.look(), mut v), mut v)
@@ -312,14 +313,29 @@ priv fn draw_finish(app: barkdown.state.App, r: barkdown.review.Review, width: f
     let light = app.look().light
     let open = what_is_open(app, r)
     let inner = width - 2.0 * PANEL_PAD
-    let comments = r.comments()
-    let what = if comments == 0 { "Finish without comments" } else if comments == 1 { "Send 1 comment and finish" } else { "Send ${comments} comments and finish" }
+    let made = made_now(app, r)
+    let parts: Vec<str> = []
+    for (n, what) in [(made.len(), "decision"), (r.comments(), "comment")] { if n > 0 { parts.push("${n} ${what}${if n == 1 { "" } else { "s" }}") } }
+    let what = if parts.is_empty() { "Finish without comments" } else { "Send ${std.text.join(parts, " and ")}" }
     v.rect("rule", ui.Box { w: .Fill, h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(hairline(light)) }) })
     v.col("finish", ui.Box { w: .Fill, h: .Hug, gap: 8.0, pad: ui.Insets.xy(PANEL_PAD, 12.0) }) { mut v =>
+        draw_decisions(app, made, inner, mut v)
         if !open.is_empty() { draw_words(app, "open", if r.is_warned { "**Still open:** ${open}. Finish anyway?" } else { "**Still open:** ${open}" }, inner, false, mut v) }
         solid_button("done", if r.is_warned { "Finish anyway" } else { what }, Msg.Review(.Done), true, (bg(light), link(light), strong(light)), app.look(), mut v)
         if r.is_warned { button("stay", "Keep reading", Msg.Review(.Stay), action_style(app.look(), mut v), mut v) }
     }
+}
+
+/// What the reader decided in this review.
+priv fn made_now(app: barkdown.state.App, r: barkdown.review.Review) -> Vec<barkdown.review.Decision> {
+    barkdown.review.made_since(barkdown.review.decisions_in(app.file().doc.blocks), r.given)
+}
+
+priv fn draw_decisions(app: barkdown.state.App, made: Vec<barkdown.review.Decision>, width: f32, mut v: ui.View<Msg>) {
+    if made.is_empty() { return }
+    let lines: Vec<str> = ["**You decided:**"]
+    for d in made { lines.push("- ${d.title}${if d.title.ends_with("?") { "" } else { ":" }} **${std.text.join(d.chosen, ", ")}**") }
+    draw_words(app, "decided", std.text.join(lines, "\n"), width, false, mut v)
 }
 
 /// What finishing would leave open: "2 decisions, 1 question without an answer",

@@ -153,30 +153,62 @@ priv fn notes_in(reading: str) -> Notes needs { std.sys.Fs } {
     } }
 }
 
-/// The questions in `blocks` that nobody has answered yet: what follows
-/// "Decision:" in a heading, when none of the boxes below it is ticked.
-pub fn open_decisions(blocks: Vec<barkdown.blocks.Block>) -> Vec<str> {
-    let out: Vec<str> = []
+/// A question to the reader: what follows "Decision:" in a heading, with the boxes
+/// below it that are ticked, each by its name.
+@derive(Eq)
+pub struct Decision { pub title: str, pub chosen: Vec<str> }
+
+/// The decisions in `blocks` that have any boxes.
+pub fn decisions_in(blocks: Vec<barkdown.blocks.Block>) -> Vec<Decision> {
+    let out: Vec<Decision> = []
     let title = ""
-    let (has_box, is_made) = (false, false)
+    let has_box = false
     for b in blocks {
         match b.node {
             .Heading { runs, .. } => {
-                if has_box && !is_made { out.push(title.clone()) }
+                let text = text_of_runs(runs)
+                title = if text.starts_with("Decision:") { text["Decision:".len()..].trim().clone() } else { "" }
                 has_box = false
-                is_made = false
-                title = ""
-                let text = ""
-                for r in runs { text.push(r.text) }
-                if text.starts_with("Decision:") { title = text["Decision:".len()..].trim().clone() }
             }
             .List { items, .. } if !title.is_empty() => for item in items {
-                has_box = has_box || !(item.task is .None)
-                is_made = is_made || item.task is .Checked
+                if item.task is .None { continue }
+                if !has_box { out.push(Decision { title: title.clone(), chosen: [] }) }
+                has_box = true
+                if item.task is .Checked { out[out.len() - 1].chosen.push(name_of(item)) }
             }
             _ => ()
         }
     }
-    if has_box && !is_made { out.push(title) }
     out
 }
+
+priv fn text_of_runs(runs: Vec<barkdown.blocks.Run>) -> str {
+    let out = ""
+    for r in runs { out.push(r.text) }
+    out
+}
+
+/// What an option is called: the bold words it begins with, or else its text.
+priv fn name_of(item: barkdown.blocks.Item) -> str {
+    if item.children.is_empty() { return "" }
+    let .Para { runs } = item.children[0] else { return "" }
+    let bold = ""
+    for r in runs {
+        if !r.style.bold { break }
+        bold.push(r.text)
+    }
+    if bold.trim().is_empty() { one_spaced(text_of_runs(runs)) } else { bold.trim().clone() }
+}
+
+/// The questions in `blocks` that nobody has answered yet.
+pub fn open_decisions(blocks: Vec<barkdown.blocks.Block>) -> Vec<str> { [d.title.clone() for d in decisions_in(blocks) if d.chosen.is_empty()] }
+
+/// Those of `now` that were made, or made in another way, since they were as in
+/// `given`.
+pub fn made_since(now: Vec<Decision>, given: Vec<Decision>) -> Vec<Decision> {
+    let out: Vec<Decision> = []
+    for d in now { if !d.chosen.is_empty() && !given.any({ g => g == d }) { out.push(Decision { title: d.title.clone(), chosen: d.chosen.clone() }) } }
+    out
+}
+
+pub fn Decision.text(d: Decision) -> str { "${d.title}${if d.title.ends_with("?") { "" } else { ":" }} ${std.text.join(d.chosen, ", ")}" }
