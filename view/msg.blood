@@ -16,6 +16,8 @@ pub enum Msg {
     Find(FindMsg)
     Language(LanguageMsg)
     Review(ReviewMsg)
+    /// The arrow beside the heading in `block`: its section closes or opens.
+    Fold { block: u64 }
     Changes(ChangesMsg)
     /// Moves the page, not the caret.
     Travel(barkdown.state.Travel)

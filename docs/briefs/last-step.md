@@ -1,6 +1,6 @@
 # What is left to make briefs easy to take in
 
-Status: agreed · Updated: 2027-01-01
+Status: built and waiting for a look · Updated: 2027-01-01
 
 **Problem.** ("I" is the reader.) Three things from the first plan are not there yet: folding a long brief, more kinds of diagrams, and looking at older versions. They were ideas from before anybody had used a brief. Now I have, and each of them should earn its place.
 
@@ -54,3 +54,16 @@ With the recommended choices, only folding is new. It changes nothing in the fil
 - A comment, a change or a search result in a folded section opens it when I go there.
 - The file on disk stays the same, byte for byte.
 - **For me to judge:** do I use it on the next brief?
+
+## Outcome
+
+Folding is built, by hand as decided. Older versions and new diagrams are left for later.
+
+| Promise | Result |
+|---|---|
+| I fold all sections of our longest brief with one key | F closes all and opens all. Tried in the app with this brief, not with the longest. In a small window the last few headings are still below the edge |
+| A comment, a change or a search result in a folded section opens it | Yes. For a comment tried in the app, for the others in tests |
+| The file stays the same, byte for byte | Yes, in tests. What is folded is stored nowhere |
+| I use it on the next brief | **Open: for the reader** |
+
+A closed section that holds an open decision, a change or a note says so below its heading. Folding is there while reading only: when I edit, everything is open. The title of a text has no arrow, as nothing would be left.

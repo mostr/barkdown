@@ -1,0 +1,58 @@
+/// The arrows beside headings, and what a closed section says of itself.
+namespace barkdown.view
+
+priv const ARROW_W: f32 = 15.0
+priv const FOLD_HINT_H: f32 = 22.0
+
+/// The arrow beside the heading in block `ix`.
+pub fn fold_id(ix: u64) -> ui.Id { scroll_id().child("sheet").child("arrows").index(ix).child("arrow") }
+
+/// Draws the arrows in the margin, for headings that are so far below the upper end
+/// of the column, whose text starts `left` from its edge.
+priv fn draw_arrows(app: barkdown.state.App, heads: Vec<(u64, f32)>, left: f32, mut v: ui.View<Msg>) {
+    let look = app.look()
+    v.stack("arrows", ui.Box { w: .Fill, h: .Hug, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
+        for (ix, y) in heads {
+            let .Heading { level, .. } = app.file().doc.blocks[ix].node else { continue }
+            let line = barkdown.layout.line_height(barkdown.layout.text_size(level, look.scale), look.scale, tight(look))
+            v.col_ix(ix, ui.Box { w: .Hug, h: .Hug, pad: top_left(left - GUTTER, y) }) { mut v =>
+                v.row("arrow", ui.Box { w: .Fixed(ARROW_W), h: .Fixed(line), align: .Center, justify: .Center }) { mut v =>
+                    v.on_click(Msg.Fold { block: ix })
+                    let ink = if v.hover_within(fold_id(ix)) { paper(look.light) } else { muted(look.light) }
+                    v.system_symbol("sign", if app.file().folds.is_folded(ix) { "chevron.right" } else { "chevron.down" }, ARROW_W, 10.0, 3, .Color { color: ink })
+                }
+            }
+        }
+    }
+}
+
+/// Under the heading of a closed section, if there is anything to say. Answers how
+/// tall it is.
+priv fn draw_fold_hint(app: barkdown.state.App, ix: u64, places: Vec<u64>, mut v: ui.View<Msg>) -> f32 {
+    let look = app.look()
+    let waits = what_waits(app, ix, places)
+    if waits.is_empty() { return 0.0 }
+    let h = FOLD_HINT_H * look.scale
+    v.row("fold", ui.Box { w: .Fill, h: .Fixed(h), align: .Center }) { mut v =>
+        v.on_click(Msg.Fold { block: ix })
+        v.text("what", waits, v.style(ui.Style { color: .Some(callout_ink(.Warning, look.light)), font: bar_font(look, STATUS_PT * look.scale) }))
+    }
+    h
+}
+
+/// "1 open decision, 2 changes, 1 note" in the section of block `ix`, or "".
+priv fn what_waits(app: barkdown.state.App, ix: u64, places: Vec<u64>) -> str {
+    let doc = app.file().doc
+    let end = barkdown.state.section_end(doc, ix)
+    let (changes, notes, decisions) = (0u64, 0u64, 0u64)
+    if app.file().changes is .Some(c) && !c.is_rewritten {
+        for run in c.runs { if c.marks[run.from..run.to].any({ m => m.block > ix && m.block < end }) { changes += 1 } }
+    }
+    if app.file().review is .Some(r) {
+        for p in places { if p > ix && p < end { notes += 1 } }
+        decisions = barkdown.review.open_decisions(doc.blocks[ix..end]).len()
+    }
+    let parts: Vec<str> = []
+    for (n, what) in [(decisions, "open decision"), (changes, "change"), (notes, "note")] { if n > 0 { parts.push("${n} ${what}${if n == 1 { "" } else { "s" }}") } }
+    std.text.join(parts, ", ")
+}

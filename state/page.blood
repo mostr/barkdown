@@ -62,6 +62,9 @@ pub struct Page {
     heights: Vec<f32> = []
     /// The sum of every `CHUNK` of them, to find a place without adding up all.
     totals: Vec<f64> = []
+    /// Whether each is in a section that is folded, and takes no room. Empty when
+    /// there is none.
+    hidden: Vec<bool> = []
     /// Whether it was drawn like that, or else is a guess.
     pub measured: Vec<bool> = []
     /// How much of each height is the space after it.
@@ -87,6 +90,7 @@ pub struct Page {
 /// holds what was found; and so is the block that is `held` by the keyboard.
 pub fn OpenFile.plan_page(mut f: OpenFile, setting: Setting, editor: Option<Edited>, held: Option<u64>, at: Visible) -> f32 {
     let page = std.mem.replace(mut f.page, Page {})
+    f.folds.follow(f.doc)
     let caret = f.doc.focus()
     let is_new = page.version == 0
     // The caret holds its block after a jump there, or when it has just been put
@@ -103,6 +107,7 @@ pub fn OpenFile.plan_page(mut f: OpenFile, setting: Setting, editor: Option<Edit
     } else if page.unsettled != .Some(at.offset) {
         page.pin = .Some(page.pin_visible(at, editor, shown, false))
     }
+    page.hide(if f.reading { f.folds.hidden } else { [] }, f.folds.heads)
     if page.to_end == .Some(at.offset) {
         page.pin = .Some(Pin { block: f.doc.blocks.len(), above: at.beyond.to_f64() })
     } else { page.to_end = .None }
@@ -175,9 +180,31 @@ priv fn Page.fit(mut p: Page, doc: barkdown.document.Document, setting: Setting,
     p.text.push(doc.text)
     p.setting = .Some(setting)
     p.version = doc.version
-    p.totals = []
-    for i in 0..n / CHUNK { p.totals.push(p.added(i * CHUNK, (i + 1) * CHUNK)) }
+    p.hidden = []
+    p.add_up()
 }
+
+priv fn Page.add_up(mut p: Page) {
+    p.totals = []
+    for i in 0..p.heights.len() / CHUNK { p.totals.push(p.added(i * CHUNK, (i + 1) * CHUNK)) }
+}
+
+/// Takes the blocks that are `hidden` off the page, and brings back the others.
+/// `heads` are the headings they are under.
+priv fn Page.hide(mut p: Page, hidden: Vec<bool>, heads: Vec<u64>) {
+    if p.hidden == hidden { return }
+    p.hidden = hidden.clone()
+    p.add_up()
+    // What was held in place may be gone: its heading is there instead.
+    let .Some(pin) = p.pin else { return }
+    if !p.is_hidden(pin.block) { return }
+    for head in heads { if head < pin.block && !p.is_hidden(head) { p.pin = .Some(Pin { block: head, above: 0.0 }) } }
+}
+
+pub fn Page.is_hidden(p: Page, i: u64) -> bool { i < p.hidden.len() && p.hidden[i] }
+
+/// How tall block `i` is on the page.
+priv fn Page.tall(p: Page, i: u64) -> f32 { if p.is_hidden(i) { 0.0 } else { p.heights[i] } }
 
 /// Puts `new` in place of `from..to`.
 priv fn put<T: Copy>(mut v: Vec<T>, from: u64, to: u64, move new: Vec<T>) {
@@ -200,8 +227,8 @@ priv fn put<T: Copy>(mut v: Vec<T>, from: u64, to: u64, move new: Vec<T>) {
 
 /// The block after `i` and how far it is to there; the editor is one step.
 priv fn Page.step(p: Page, i: u64, editor: Option<Edited>) -> (u64, f64) {
-    let .Some(e) = editor else { return (i + 1, p.heights[i].to_f64()) }
-    if e.from != i { return (i + 1, p.heights[i].to_f64()) }
+    let .Some(e) = editor else { return (i + 1, p.tall(i).to_f64()) }
+    if e.from != i { return (i + 1, p.tall(i).to_f64()) }
     let next = std.num.min(e.last + 1, p.heights.len())
     if p.edited is .Some((was, h)) && was == e { return (next, h.to_f64()) }
     (next, p.sum(i, next))
@@ -221,7 +248,7 @@ fn Page.sum(p: Page, from: u64, to: u64) -> f64 {
 
 fn Page.added(p: Page, from: u64, to: u64) -> f64 {
     let h: f64 = 0.0
-    for i in from..to { h += p.heights[i].to_f64() }
+    for i in from..to { h += p.tall(i).to_f64() }
     h
 }
 
@@ -370,7 +397,7 @@ priv fn Page.reach(p: Page, block: u64, room: f64, down: bool, editor: Option<Ed
             i = if down { was.last + 1 } else { was.from }
             continue
         }
-        let h = if is_source { line } else { p.heights[k] }
+        let h = if is_source { line } else { p.tall(k) }
         likely += h.to_f64()
         least += (if p.measured[k] { h } else { std.num.min(h, line) }).to_f64()
         i = if down { i + 1 } else { k }

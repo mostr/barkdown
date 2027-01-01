@@ -79,6 +79,11 @@ pub fn has_run_out(w: ui.Scene<barkdown.view.Msg>, app: barkdown.state.App) -> b
 /// file at the other's place.
 pub fn turn_page(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.App) {
     app.files[app.active].follow_changes()
+    // Where the user is sent to has to be there.
+    if app.is_reading() {
+        if app.file().scroll.to_caret && app.file().doc.focus() is .Some(block) { app.files[app.active].reveal(block) }
+        if app.file().review is .Some(r) && r.draft is .Some(_) && barkdown.view.box_block(app) is .Some(block) { app.files[app.active].reveal(block) }
+    }
     let page = barkdown.view.scroll_id()
     let shown = app.file().id
     if app.on_page != shown {

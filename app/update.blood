@@ -22,13 +22,17 @@ pub fn on(mut app: barkdown.state.App, move msg: barkdown.view.Msg, mut cmds: ui
         .Language(language) => if !app.is_reading() { on_language(mut app.files[app.active], language, mut cmds) }
         .Edit(edit) => if app.is_reading() {
             if edit is .Typed { text } {
-                if (text == "n" || text == "N") && app.file().changes is .Some(_) && !is_noting(app) { on_changes(mut app.files[app.active], .Next) } else if note_key(app, text) is .Some(asks) { on_review(mut app, .Begin { asks }, mut cmds) } else if app.file().review is .Some(r) && r.draft is .Some(d) {
+                if (text == "f" || text == "F") && !is_noting(app) && app.files[app.active].toggle_sections() { app.files[app.active].scroll.wait_for_focus() } else if (text == "n" || text == "N") && app.file().changes is .Some(_) && !is_noting(app) { on_changes(mut app.files[app.active], .Next) } else if note_key(app, text) is .Some(asks) { on_review(mut app, .Begin { asks }, mut cmds) } else if app.file().review is .Some(r) && r.draft is .Some(d) {
                     // Typed before the field had the keyboard.
                     on_review(mut app, .Draft { text: "${d.text}${text}" }, mut cmds)
                 } else { app.status = reading_hint(app) }
             }
         } else if on_edit(mut app.files[app.active], move edit, mut cmds) is .Some(work) { app.queue(move work) }
         .Review(review) => on_review(mut app, move review, mut cmds)
+        .Fold { block } => {
+            app.files[app.active].toggle_section(block)
+            app.files[app.active].scroll.wait_for_focus()
+        }
         .Changes(change) => on_changes(mut app.files[app.active], change)
         .Read(read) => on_read(mut app.files[app.active], read)
         .Write { block, at } => if app.is_reading() {

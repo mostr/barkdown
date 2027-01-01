@@ -90,11 +90,13 @@ pub fn draw_noting(app: barkdown.state.App, mut v: ui.View<Msg>) -> Vec<barkdown
                 v.scroll("scroll", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(outside, 0.0) }) { mut v =>
                     v.stack("sheet", ui.Box { w: .Fixed(width + 2.0 * inside), h: .Hug }) { mut v =>
                         let lines: Vec<ChangeLine> = []
+                        let heads: Vec<(u64, f32)> = []
                         v.col("blocks", ui.Box { w: .Fixed(width + 2.0 * inside), h: .Hug, pad: ui.Insets { left: inside, top, right: inside, bottom: TOP_PAD, specified: true } }) { mut v =>
-                            pages = draw_blocks(app, width, top, mut drawn, mut lines, mut v)
+                            pages = draw_blocks(app, width, top, mut drawn, mut lines, mut heads, mut v)
                         }
                         // A drag may go on into any block.
                         if app.is_reading() { v.on_input(|move ev| reading_reply(app, pages, margin, move ev)) }
+                        if !heads.is_empty() { draw_arrows(app, heads, inside, mut v) }
                         if !lines.is_empty() { draw_changes(app, lines, inside, width, mut v) }
                     }
                     // The empty space under the text: clicking it starts a new line.
@@ -159,7 +161,7 @@ priv fn bind_keys(app: barkdown.state.App, mut v: ui.View<Msg>) {
 /// Draws the blocks near the visible part and leaves room for the others. While
 /// reading, it answers where each is in the column, the first one `top` from its
 /// upper end.
-priv fn draw_blocks(app: barkdown.state.App, width: f32, top: f32, mut drawn: Vec<barkdown.state.Drawn>, mut lines: Vec<ChangeLine>, mut v: ui.View<Msg>) -> Vec<PageBlock> {
+priv fn draw_blocks(app: barkdown.state.App, width: f32, top: f32, mut drawn: Vec<barkdown.state.Drawn>, mut lines: Vec<ChangeLine>, mut heads: Vec<(u64, f32)>, mut v: ui.View<Msg>) -> Vec<PageBlock> {
     let pages: Vec<PageBlock> = []
     let y = top
     let i: u64 = 0
@@ -175,6 +177,8 @@ priv fn draw_blocks(app: barkdown.state.App, width: f32, top: f32, mut drawn: Ve
             y += h
             // A selection across blocks draws as one editor over all of them.
             i = e.last_block() + 1
+        } else if app.file().page.is_hidden(i) {
+            i += 1
         } else if !app.file().page.is_drawn(i) {
             let to = app.file().page.next_drawn(i, n)
             let h = app.file().page.gap(i, to)
@@ -185,7 +189,10 @@ priv fn draw_blocks(app: barkdown.state.App, width: f32, top: f32, mut drawn: Ve
         } else {
             let (rows, h) = draw_rendered(app, i, places, width, y, mut lines, mut v)
             drawn.push(barkdown.state.Drawn { ix: i, height: h })
-            if app.is_reading() { pages.push(PageBlock { ix: i, top: y, rows: move rows }) }
+            if app.is_reading() {
+                pages.push(PageBlock { ix: i, top: y, rows: move rows })
+                if app.file().doc.blocks[i].node is .Heading { .. } && barkdown.state.can_fold(app.file().doc, i) { heads.push((i, y)) }
+            }
             y += h
             i += 1
         }
@@ -218,6 +225,8 @@ priv fn space_after(app: barkdown.state.App, ix: u64) -> f32 {
     let look = app.look()
     let usual = barkdown.layout.SPACE * look.scale
     if ix + 1 >= app.file().doc.blocks.len() { return usual }
+    // Closed sections make an overview, so they stand close together.
+    if app.is_reading() && app.file().folds.is_folded(ix) { return usual }
     // The caret stands on an empty line there.
     if !app.is_reading() && app.file().doc.editor is .Some(e) && e.is_gap() && e.block == ix { return usual }
     barkdown.layout.space_between(app.file().doc.blocks[ix].node, app.file().doc.blocks[ix + 1].node, look.scale)
@@ -246,6 +255,7 @@ priv fn draw_rendered(app: barkdown.state.App, ix: u64, places: Vec<u64>, width:
                 if has_box { v.col("hung", ui.Box { w: .Fill, h: .Fixed(h) }) { mut v => draw_note_box(app, ix, ink.rows, h, width, mut v) } }
             }
         }
+        if app.is_reading() && app.file().folds.is_folded(ix) { h += draw_fold_hint(app, ix, places, mut v) }
     }
     note_lines(app, ix, ink.rows, top, h, mut lines)
     if !app.is_reading() { v.on_input(|move ev| rendered_reply(ix, ink.rows, app.hover, move ev)) }

@@ -33,6 +33,8 @@ pub struct OpenFile {
     pub goal_x: Option<f32> = .None
     /// What another program changed since the user last read it.
     pub changes: Option<barkdown.changes.Changes> = .None
+    /// Sections that are put away while reading.
+    pub folds: Folds = Folds {}
     /// Words that are lit up for a moment, as the user asked where they are.
     pub light: Option<Light> = .None
     /// An agent asked for this file to be read.

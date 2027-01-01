@@ -20,6 +20,7 @@ This is an early version. It is tested, but young, so keep a backup of texts you
 - **Colours code** in Blood, C, Diff, JavaScript, JSON, Python, Rust, Shell, SQL and TypeScript.
 - **Callouts:** a quote that starts with `[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]` or `[!CAUTION]` gets a label and a colour, as on GitHub. Text behind the word, like `[!WARNING] What can go wrong?`, takes the place of the label.
 - **Draws Mermaid diagrams:** flowcharts, sequence and state diagrams, and pies, in one of three quiet themes. Double-click one to edit its source, press Esc to see it again.
+- **Folding:** while reading, the arrow beside a heading closes its section, and F closes or opens all.
 - **Several files in one window,** with a sidebar. Each keeps its place, selection and undo.
 - **Search** in all open files, find and replace in one.
 - **Reading mode:** only the finished page. Links open with a click, tasks can still be ticked. Files you open start in it. Double-click to write there and press Esc to go back, or switch with Cmd+E. A new page starts in editing.

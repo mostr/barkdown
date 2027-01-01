@@ -159,7 +159,7 @@ priv fn notes_in(reading: str) -> Notes needs { std.sys.Fs } {
 pub struct Decision { pub title: str, pub chosen: Vec<str> }
 
 /// The decisions in `blocks` that have any boxes.
-pub fn decisions_in(blocks: Vec<barkdown.blocks.Block>) -> Vec<Decision> {
+pub fn decisions_in(blocks: [barkdown.blocks.Block]) -> Vec<Decision> {
     let out: Vec<Decision> = []
     let title = ""
     let has_box = false
@@ -201,7 +201,7 @@ priv fn name_of(item: barkdown.blocks.Item) -> str {
 }
 
 /// The questions in `blocks` that nobody has answered yet.
-pub fn open_decisions(blocks: Vec<barkdown.blocks.Block>) -> Vec<str> { [d.title.clone() for d in decisions_in(blocks) if d.chosen.is_empty()] }
+pub fn open_decisions(blocks: [barkdown.blocks.Block]) -> Vec<str> { [d.title.clone() for d in decisions_in(blocks) if d.chosen.is_empty()] }
 
 /// Those of `now` that were made, or made in another way, since they were as in
 /// `given`.
