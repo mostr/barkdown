@@ -118,7 +118,7 @@ test "comments can be changed and removed in the panel until they are sent, ques
         note_on(mut d, "plain", false, "one")
         note_on(mut d, "other", false, "two")
         note_on(mut d, "last", true, "Why?")
-        assert finish_label(d) == "Send 2 comments and finish" && !is_drawn(d, card_button(3, "remove"))
+        assert finish_label(d) == "Send 2 comments" && !is_drawn(d, card_button(3, "remove"))
         click(mut d, card_button(1, "edit"))
         assert is_writing(d)
         say(mut d, "more ")
@@ -126,7 +126,7 @@ test "comments can be changed and removed in the panel until they are sent, ques
         go_on(mut d)
         click(mut d, card_button(2, "remove"))
         go_on(mut d)
-        assert finish_label(d) == "Send 1 comment and finish" && l.outcome() is .None
+        assert finish_label(d) == "Send 1 comment" && l.outcome() is .None
         assert barkdown.review.reply(folder(), 3, "So.")? == ""
         go_on(mut d)
         click(mut d, finish_id())
@@ -148,7 +148,7 @@ test "what is still open stands in the panel, and finishing with it takes a seco
         send(mut d, ui.Input.Up { x: r.x - 14.0, y: r.y + r.h / 2.0 })
         click(mut d, finish_id())
         go_on(mut d)
-        assert read("/brief.md").contains("- [x] there") && l.outcome() is .Some(said) && !said.contains("where?") && said.contains("no answer:\n- question 1, on \"last words\": Why?")
+        assert read("/brief.md").contains("- [x] there") && l.outcome() is .Some(said) && said.contains("made:\n- where? there\n") && !said.contains("Decisions still open") && said.contains("no answer:\n- question 1, on \"last words\": Why?")
     }
 }
 test "what is half written is not lost by finishing" {
@@ -416,7 +416,7 @@ test "earlier rounds stay in the panel, folded, and what was not done is there t
         go_on(mut d)
         let fold = barkdown.view.panel_id().child("in").child("list").child("cards").child("round1").child("fold")
         assert text_of(d, fold.child("label")) == "▸ Round 1: 1 done, 1 not done" && !shows(d, "cut")
-        assert text_of(d, card_id(1).child("kind")) == "Not done in round 1, goes along again" && shows(d, "keep") && finish_label(d) == "Send 1 comment and finish"
+        assert text_of(d, card_id(1).child("kind")) == "Not done in round 1, goes along again" && shows(d, "keep") && finish_label(d) == "Send 1 comment"
         click(mut d, fold)
         assert shows(d, "cut") && shows(d, "Gone")
         click(mut d, fold)
@@ -458,12 +458,12 @@ test "a reply goes under what the agent said, also to something done, and the ag
         click(mut d, reply_to_done)
         hit(mut d, .Escape, PLAIN)
         go_on(mut d)
-        assert finish_label(d) == "Send 1 comment and finish"
+        assert finish_label(d) == "Send 1 comment"
         click(mut d, reply_to_done)
         say(mut d, "Not all of it")
         hit(mut d, .Enter, PLAIN)
         go_on(mut d)
-        assert finish_label(d) == "Send 2 comments and finish"
+        assert finish_label(d) == "Send 2 comments"
         click(mut d, finish_id())
         go_on(mut d)
         let said = next.outcome() ?? ""
@@ -575,5 +575,33 @@ test "a card scrolls to its very words, also deep in a long list, and lights the
         hit(mut d, .Home, PLAIN)
         click(mut d, round.index(1).child("text"))
         assert rect(d, barkdown.view.flash_id(d.app)).h > 0.0 && word_rect(d, "needle").y > page.y
+    }
+}
+test "what the reader decides is shown before it is sent, saved with it, and told to the agent in words" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let (d, l) = reviewed("### Decision: where?\n\n- [ ] **In one place** (recommended): calm\n- [ ] in two places\n\n### Decision: old\n\n- [x] yes\n- [ ] no\n\nlast words")?
+        assert finish_label(d) == "Finish without comments" && !shows(d, "decided:")
+        let r = word_rect(d, "In")
+        send(mut d, ui.Input.Down { x: r.x - 14.0, y: r.y + r.h / 2.0 })
+        send(mut d, ui.Input.Up { x: r.x - 14.0, y: r.y + r.h / 2.0 })
+        assert shows(d, "decided:") && finish_label(d) == "Send 1 decision"
+        note_on(mut d, "last", false, "Shorter")
+        assert finish_label(d) == "Send 1 decision and 1 comment"
+        // A word of their own, and nothing of it saved by hand.
+        let at = d.app.file().doc.text.len()
+        d.app.files[0].doc.select(at, at)
+        let _ = d.app.files[0].doc.paste(" of mine")
+        d.app.set_reading(true)
+        assert d.app.file().doc.file.dirty
+        // The agent is started anew meanwhile, and knows no less for that.
+        let again = barkdown.review.listen(folder(), d.app.file().doc.text)?
+        click(mut d, finish_id())
+        go_on(mut d)
+        assert read("/brief.md").contains("- [x] **In one") && !d.app.file().doc.file.dirty && shows(d, "decided:")
+        for agent in [l, again] {
+            let said = agent.outcome() ?? ""
+            assert said.contains("Decisions the reader made:\n- where? In one place\n") && !said.contains("old:")
+            assert said.contains("Keep it:\n- changed: last words of mine (before: last words)\n")
+        }
     }
 }

@@ -21,8 +21,8 @@ pub fn listen(folder: str, brief: str) -> Listener needs { std.sys.Fs } fails { 
         let n = (std.num.parse_u64(barkdown.paths.basename(old)) ?? 0) + 1
         reading = std.path.join(folder, "${n}")
     }
-    if !goes_on || notes_in(reading).list.is_empty() { put(reading, "arrived.md", brief)? }
     if !goes_on {
+        put(reading, "arrived.md", brief)?
         put(reading, NOTES, std.json.encode(carried_over(old)))?
         put(folder, NEWEST, barkdown.paths.basename(reading))?
     }
@@ -169,16 +169,35 @@ pub fn Listener.outcome(l: Listener) -> Option<str> needs { std.sys.Fs } {
             comments.push(line)
         } else if text_at(l.reading, reply_file(note.number)) is .None { questions.push(line) }
     }
+    let (given, now) = (text_at(l.reading, "arrived.md") ?? "", text_at(l.reading, "done.md") ?? "")
+    let made = made_since(decisions_in(barkdown.blocks.parse_blocks(now)), decisions_in(barkdown.blocks.parse_blocks(given)))
+    push_part(mut out, "Decisions the reader made:", ["- ${d.text()}" for d in made])
+    let edits = edits_in(given, now)
+    push_part(mut out, "Text that is different from when you showed it, so most likely the reader's own. Keep it:", edits)
     push_part(mut out, "Comments:", comments)
     if !comments.is_empty() { out.push("Change only what a comment asks for, where it asks for it. Leave all other text as it is, word for word. If something else should change because of it, or could be better, say so instead of changing it.\n") }
     push_part(mut out, "Questions that got no answer:", questions)
-    push_part(mut out, "Decisions still open. Do not take them for a yes:", ["- ${d}" for d in open_decisions(barkdown.blocks.parse_blocks(text_at(l.reading, "done.md") ?? ""))])
-    if comments.is_empty() && questions.is_empty() { out.push("The reader has no comments.\n") }
+    push_part(mut out, "Decisions still open. Do not take them for a yes:", ["- ${d}" for d in open_decisions(barkdown.blocks.parse_blocks(now))])
+    if comments.is_empty() && questions.is_empty() { out.push(if made.is_empty() && edits.is_empty() { "The reader has no comments.\n" } else { "No comments besides that.\n" }) }
     .Some(out)
 }
 
 /// Whether the reader closed the file before they were done.
 pub fn Listener.is_left(l: Listener) -> bool needs { std.sys.Fs } { !(text_at(l.reading, LEFT) ?? "").is_empty() }
+
+/// What was written from `given` to `now`, a line for each part. Ticking a box is none.
+priv fn edits_in(given: str, now: str) -> Vec<str> {
+    let (old, new) = (barkdown.source.unix_lines_if_all(given), barkdown.source.unix_lines_if_all(now))
+    let .Some(c) = barkdown.changes.compare(old, new) else { return [] }
+    if c.is_rewritten { return ["- most of the file"] }
+    c.follow(barkdown.document.Document.new(new))
+    let out: Vec<str> = []
+    for m in c.marks {
+        let text = short(new[m.start..m.end])
+        out.push(if m.is_gone { "- taken out: ${short(m.was)}" } else if m.was.is_empty() { "- new: ${text}" } else { "- changed: ${text} (before: ${short(m.was)})" })
+    }
+    out
+}
 
 /// The agent knows now: the next review is a new one.
 pub fn Listener.take(l: Listener) needs { std.sys.Fs } fails { std.sys.IoError } { put(l.reading, TAKEN, "")? }
