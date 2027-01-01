@@ -28,7 +28,9 @@ priv fn push_items(mut out: Vec<Part>, text: str, block: u64, start: u64, items:
         // What is in an item of its own list counts for itself.
         let inner: Option<u64> = .None
         for c in items[i].children { if inner is .None && c is .List { items: within, .. } && !within.is_empty() { inner = item_start(text, start, within[0]) } }
-        let last = line_start(text, std.num.min(inner ?? next, next))
+        let to = std.num.min(inner ?? next, next)
+        // The last one goes to the end, also in the middle of a line.
+        let last = if to == end { end } else { line_start(text, to) }
         push_part(mut out, text, block, after_sign(text, from), if last > from { last } else { next })
         for c in items[i].children { if c is .List { items: within, .. } { push_items(mut out, text, block, start, within, if next == end { end } else { line_start(text, next) }) } }
     }

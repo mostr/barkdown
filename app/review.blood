@@ -140,16 +140,20 @@ priv fn item_at(items: Vec<barkdown.blocks.Item>, at: u64) -> Option<u64> {
 /// Looks whether an agent wants the file being shown read, and what it answered.
 /// True when there is something new to show.
 pub fn follow_review(mut app: barkdown.state.App) -> bool needs { std.sys.Fs } {
-    let .Some(folder) = review_folder(app) else { return false }
+    let .Some(folder) = review_folder(app, app.active) else { return false }
     let was_on = app.file().review is .Some(_)
     let waiting = if app.file().review is .Some(r) { r.unanswered() } else { 0 }
     let changed = barkdown.review.look(mut app.files[app.active].review, folder)
-    if move std.mem.replace(mut app.files[app.active].review, .None) is .Some(r) {
-        // Followed from the last one on, the changes are known better.
-        if move std.mem.replace(mut r.before, .None) is .Some(old) && !was_on {
-            app.files[app.active].changes = barkdown.changes.compare(barkdown.source.unix_lines_if_all(old), app.file().doc.text)
-        }
+    if !was_on && move std.mem.replace(mut app.files[app.active].review, .None) is .Some(r) {
+        // Without that, what the agent wrote meanwhile counts as the reader's.
+        let text = app.file().doc.text.clone()
+        if (try r.opened(text)).is_err() { app.status = "The review could not be kept up to date" }
         app.files[app.active].review = .Some(move r)
+    }
+    // Only once: from then on the window knows who changed what.
+    if !std.mem.replace(mut app.files[app.active].is_compared, true) && barkdown.review.known_of(folder) is .Some(known) {
+        app.files[app.active].changes = barkdown.changes.compare_to(known, app.file().doc.text)
+        changed = true
     }
     if !was_on && app.file().review is .Some(_) { app.set_reading(true) }
     // It may be out of sight by now.
@@ -158,9 +162,9 @@ pub fn follow_review(mut app: barkdown.state.App) -> bool needs { std.sys.Fs } {
 }
 
 /// A review that is open stays with its brief, whatever the file is called now.
-priv fn review_folder(app: barkdown.state.App) -> Option<str> needs { std.sys.Fs } {
-    if app.file().review is .Some(r) { return .Some(r.home.clone()) }
-    let .Some(path) = app.file().doc.file.path else { return .None }
+priv fn review_folder(app: barkdown.state.App, ix: u64) -> Option<str> needs { std.sys.Fs } {
+    if app.files[ix].review is .Some(r) { return .Some(r.home.clone()) }
+    let .Some(path) = app.files[ix].doc.file.path else { return .None }
     if app.settings_file.path.is_empty() { .None } else { .Some(barkdown.review.folder_of(app.settings_file.path, path)) }
 }
 
@@ -175,13 +179,17 @@ priv fn leave_review(mut app: barkdown.state.App, ix: u64) needs { std.sys.Fs } 
     app.files[ix].review = .Some(move r)
 }
 
-/// The user saved the file while it is in a review, or after one: what they wrote
-/// is nothing new to them.
-priv fn remember_own(app: barkdown.state.App, ix: u64) needs { std.sys.Fs } {
-    let text = app.files[ix].doc.text
-    let known = if app.files[ix].changes is .Some(c) { c.known_text(text) } else { text.clone() }
-    // Else the lines beside it are a few more the next time, no more than that.
-    if app.files[ix].review is .Some(r) { let _ = (try r.remember(known)).is_ok() }
+/// The user saved the file, or has seen what was new in it. What they wrote is
+/// nothing new to them, if they read the file with an agent.
+priv fn remember_own(mut app: barkdown.state.App, ix: u64) needs { std.sys.Fs } {
+    let .Some(folder) = review_folder(app, ix) else { return }
+    let text = app.files[ix].doc.text.clone()
+    let is_kept = if app.files[ix].review is .Some(r) { (try r.saw(text)).is_ok() } else { true }
+    if barkdown.review.was_read(folder) {
+        let known = if app.files[ix].changes is .Some(c) { c.known_in(text) } else { barkdown.changes.all_parts(text) }
+        is_kept = (try barkdown.review.remember(folder, known)).is_ok() && is_kept
+    }
+    if !is_kept { tell(mut app, ix, "The review could not be kept up to date") }
 }
 
 priv fn keep_notes(mut app: barkdown.state.App, ix: u64) needs { std.sys.Fs } {

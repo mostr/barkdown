@@ -10,10 +10,9 @@ pub struct Review {
     /// The folder of this reading.
     folder: str
     pub notes: Notes
-    /// The decisions as they were when the agent showed the brief.
-    pub given: Vec<Decision> = []
-    /// The brief as it was at the end of the reading before, to compare with.
-    pub before: Option<str> = .None
+    /// The brief without what the reader did, and what they decided, once it is sent.
+    pub given: Given
+    pub decided: Vec<Decision> = []
     /// Why what is different since the last reading was changed.
     pub origins: Vec<Origin> = []
     /// The readings before, the last one first.
@@ -73,8 +72,7 @@ pub fn look(mut seen: Option<Review>, folder: str) -> bool needs { std.sys.Fs } 
         let notes = notes_in(now)
         if notes.done { return had }
         let number = std.num.parse_u64(barkdown.paths.basename(now)) ?? 1
-        let before = text_before(std.path.join(folder, "${number - std.num.min(number, 1)}"))
-        seen = .Some(Review { home: folder.clone(), folder: now, notes: move notes, given: decisions_in(barkdown.blocks.parse_blocks(text_at(now, "arrived.md") ?? "")), before, rounds: rounds_before(folder, number) })
+        seen = .Some(Review { home: folder.clone(), folder: now, notes: move notes, given: given_in(now), rounds: rounds_before(folder, number) })
     }
     let .Some(r) = std.mem.replace(mut seen, .None) else { return !is_same }
     let had = r.has_agent()
@@ -233,6 +231,7 @@ pub fn Review.keep(r: Review) needs { std.sys.Fs } fails { std.sys.IoError } { p
 /// The reader is done with the brief, which says `text` now.
 pub fn Review.finish(mut r: Review, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
     put(r.folder, "done.md", text)?
+    r.decided = r.given.decided(barkdown.blocks.parse_blocks(text))
     r.notes.done = true
     errdefer { r.notes.done = false }
     // What the agent said about one from an earlier round was about that round.
@@ -242,15 +241,6 @@ pub fn Review.finish(mut r: Review, text: str) needs { std.sys.Fs } fails { std.
         note.answer = ""
     }
     r.keep()?
-}
-
-/// Remembers `known` as what the next reading is compared with. This one, once it is
-/// sent, is the last one; before that it is the one before.
-pub fn Review.remember(r: Review, known: str) needs { std.sys.Fs } fails { std.sys.IoError } {
-    let number = std.num.parse_u64(barkdown.paths.basename(r.folder)) ?? 1
-    let last = if r.notes.done { r.folder.clone() } else { std.path.join(r.home, "${number - std.num.min(number, 1)}") }
-    // Without one there is nothing to compare with.
-    if text_at(last, "done.md") is .Some(_) { put(last, KNOWN, known)? }
 }
 
 /// Makes a note of a draft that would be lost. Half a question is none yet, so it

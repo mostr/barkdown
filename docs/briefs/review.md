@@ -112,6 +112,8 @@ It was built twice. The first version was as plain as agreed, and the reader fou
 | `barkdown brief.md` works as before | Works, and nothing of this shows |
 | I prefer this to the chat | **Open: for the reader** |
 
+**Found in the last review and fixed:** after a review was broken off, the agent's own edits could be told as my decisions, and an agent could be kept from a new round for good.
+
 **Smaller differences:** an answer names its file, `barkdown --reply brief.md 1`, as two briefs can be open at once.
 
 **Found in a review of the first version and fixed,** the worst of it: a box in an agent's answer could tick a decision in the file, stopping the agent could close the window, and closing the file left the agent waiting for good.

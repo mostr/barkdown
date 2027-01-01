@@ -84,4 +84,6 @@ Built as decided: a click on a line opens the old text, and the lines stay until
 
 **Found in a review and fixed:** what I edited myself could show as a change after a second round, a large file rewritten by another program could hold up the window for a minute, and a part that was put back still counted as taken out.
 
+**Found in the last review and fixed:** the last line of a list was never compared, and what I wrote could still show as a change after I had closed the panel or Barkdown. Barkdown now keeps track of who wrote what. So a file that an agent changed while it was closed shows its lines when I open it, if I ever read it in a review.
+
 **Still open:** copies of a brief that is never reviewed again stay. After a full rewrite there are no lines, only the words "Mostly new".

@@ -605,3 +605,21 @@ test "what the reader decides is shown before it is sent, saved with it, and tol
         }
     }
 }
+test "what was decided stays what it was when it was sent" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let (d, l) = reviewed("### Decision: where?\n\n- [ ] here\n- [ ] there\n\nlast")?
+        let r = word_rect(d, "here")
+        send(mut d, ui.Input.Down { x: r.x - 14.0, y: r.y + r.h / 2.0 })
+        send(mut d, ui.Input.Up { x: r.x - 14.0, y: r.y + r.h / 2.0 })
+        click(mut d, finish_id())
+        go_on(mut d)
+        l.take()?
+        write("/brief.md", "### Decision: where now?\n\n- [x] here\n\n### Decision: when?\n\n- [x] soon\n\nlast")?
+        let _ = barkdown.app.check_files(mut d.app)
+        go_on(mut d)
+        let sent = barkdown.view.panel_id().child("in").child("finish").child("decided")
+        let said = ""
+        for i in 0..d.w.slab.v.decl.id.len() { if d.w.rect_of(d.w.slab.v.decl.id[i]) is .Some(at) && rect(d, sent).contains(at.x + 1.0, at.y + 1.0) { said = "${said}${text_at(d, i)}" } }
+        assert said.contains("where?") && !said.contains("when?") && !said.contains("now")
+    }
+}

@@ -72,9 +72,6 @@ pub fn folder_of(config: str, path: str) -> str needs { std.sys.Fs } {
 priv const NOTES: str = "notes.json"
 /// The agent has heard that the reader is done.
 priv const TAKEN: str = "taken"
-/// What the reader knows, when they edited the file after that: their own words are
-/// no change.
-priv const KNOWN: str = "known.md"
 /// What the agent says it is doing since.
 priv const PROGRESS: str = "progress"
 /// Not empty when the file was closed before that.
@@ -136,9 +133,6 @@ priv fn put(folder: str, name: str, text: str) needs { std.sys.Fs } fails { std.
     barkdown.paths.write_text(std.path.join(folder, name), text)?
 }
 
-/// The text that the one after `reading` is compared with.
-priv fn text_before(reading: str) -> Option<str> needs { std.sys.Fs } { if text_at(reading, KNOWN) is .Some(text) { .Some(text) } else { text_at(reading, "done.md") } }
-
 /// The folder of the newest reading of the brief that `folder` is for.
 priv fn newest(folder: str) -> Option<str> needs { std.sys.Fs } {
     if text_at(folder, NEWEST) is .Some(n) && !n.trim().is_empty() { .Some(std.path.join(folder, n.trim())) } else { .None }
@@ -155,7 +149,7 @@ priv fn notes_in(reading: str) -> Notes needs { std.sys.Fs } {
 
 /// A question to the reader: what follows "Decision:" in a heading, with the boxes
 /// below it that are ticked, each by its name.
-@derive(Eq)
+@derive(Eq, std.Json)
 pub struct Decision { pub title: str, pub chosen: Vec<str> }
 
 /// The decisions in `blocks` that have any boxes.

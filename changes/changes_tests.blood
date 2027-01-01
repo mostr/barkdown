@@ -82,3 +82,16 @@ test "a long text with few changes has just those, and one with nothing in commo
     let (a, b) = (std.text.join(["a${i} b${i} c${i} d${i} e${i} f${i} g${i} h${i}\n" for i in 0..2000u64], "\n"), std.text.join(["p${i} q${i} r${i} s${i} t${i} u${i} v${i} w${i}\n" for i in 0..2000u64], "\n"))
     assert compare(a, b) is .Some(all) && all.is_rewritten
 }
+test "the last item of a list counts to its very end, over several lines and with text after it" {
+    for (old, new) in [
+        ("- Use Redis and\n  keep it for 30 days", "- Use Redis and\n  keep it for 900 days"), ("- one\n\n  more of 30\n", "- one\n\n  more of 900\n")
+        ("- one\n  - two and\n    its 30", "- one\n  - two and\n    its 900"), ("- one\n- two\nlazy 30", "- one\n- two\nlazy 900"), ("- one\n  - two\n\n  after 30", "- one\n  - two\n\n  after 900")
+    ] { assert compare(old, new) is .Some(c) && c.found.len() == 1 && !c.found[0].was.is_empty() }
+}
+test "what somebody wrote is taken out of a text that others went on with" {
+    let (given, before) = ("- one is here\n\n  with more to it\n- two\n\nend", "- one is here\n\n  with more to it\n- two of mine\n\nend")
+    let parts = without(all_parts(given), before, before.replace("end", "the end"))
+    assert compare_to(parts, given.replace("end", "the end")) is .None
+    // And nothing was written at all.
+    assert compare_to(without(all_parts(given), given, before), before) is .None
+}

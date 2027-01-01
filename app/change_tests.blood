@@ -152,7 +152,7 @@ test "what changed without a break has one line, easy to hit, and counts once" {
         rest_at(mut d, l.x + 2.0, l.y + 40.0, 50)
         assert rect(d, line_of(d, 0).child("mark").child("line")).w > thin
         point_line(mut d, 0)
-        assert has_balloon(d) && barkdown.view.why_text(d.app, 0) == "**Why it changed:** not known. Another program changed this file while it was open.\n\nAll of it is new."
+        assert has_balloon(d) && barkdown.view.why_text(d.app, 0) == "**Why it changed:** not known. Another program changed this file.\n\nAll of it is new."
     }
 }
 test "the pointer opens nothing while it selects text, and Escape clears the lines at once" {
@@ -309,5 +309,49 @@ test "N shows as much of a long stretch as there is room for" {
         say(mut d, "n")
         let (l, page) = (rect(d, line_of(d, 0)), rect(d, barkdown.view.scroll_id()))
         assert l.y >= page.y && (l.y + l.h <= page.y + page.h || l.y < page.y + page.h * 0.4)
+    }
+}
+test "what the user writes is no change either after the panel is closed, a restart, or in an item of two parts" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        for is_restarted in [false, true] {
+            let text = "- one is here\n\n  and goes on\n- [ ] two\n\nthree is here"
+            let (d, l) = reviewed(text)?
+            click(mut d, finish_id())
+            go_on(mut d)
+            l.take()?
+            click(mut d, barkdown.view.panel_id().child("in").child("finish").child("close"))
+            go_on(mut d)
+            write("/brief.md", text.replace("three is", "three was"))?
+            if is_restarted {
+                let app = barkdown.state.App {}
+                app.settings_file = barkdown.config.SettingsFile.new(CONFIG, app.config)
+                barkdown.app.open_all(mut app, ["/brief.md"])
+                d = open_in(move app, 900.0, 700.0)
+            } else { let _ = barkdown.app.check_files(mut d.app) }
+            go_on(mut d)
+            // The agent's change is marked, as the user has not seen it.
+            assert d.app.file().changes is .Some(c) && c.runs.len() == 1
+            d.app.files[0].doc.toggle_task(0, 0)
+            let at = d.app.file().doc.text.len()
+            d.app.files[0].doc.select(at, at)
+            let _ = d.app.files[0].doc.paste("\n\nmy own")
+            now(mut d.app, .Save)
+            let mine = read("/brief.md")
+            assert mine.ends_with("my own") && barkdown.review.unexplained(folder(), mine) == ["- three was here"]
+            std.sys.Fs.remove_tree("/h")?
+        }
+    }
+}
+test "a paste that makes the text shorter leaves no balloon pointing past its end" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let d = changed_to(BEFORE.replace("last words", "last words of all"))?
+        point_line(mut d, 0)
+        assert has_balloon(d)
+        d.app.files[0].doc.select(0, d.app.file().doc.text.len())
+        let _ = d.app.files[0].doc.paste("x")
+        // Before anything is drawn.
+        assert d.app.file().changes is .Some(c) && c.words_in(0, d.app.file().doc.text) == ""
+        redraw(mut d)
+        assert !has_balloon(d)
     }
 }

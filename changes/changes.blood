@@ -63,10 +63,17 @@ pub struct Mark {
 priv fn texts(text: str, parts: Vec<Part>) -> Vec<str> { [text[p.start..p.end].clone() for p in parts] }
 
 /// The parts of a text that is in no document.
-priv fn all_parts(text: str) -> Vec<str> { texts(text, parts_of(text, barkdown.blocks.parse_blocks(text))) }
+pub fn all_parts(text: str) -> Vec<str> { texts(text, parts_of(text, barkdown.blocks.parse_blocks(text))) }
 
 /// What changed from `old` to `new`; `.None` when that is nothing.
 pub fn compare(old: str, new: str) -> Option<Changes> { if old == new { .None } else { compare_parts(all_parts(old), all_parts(new)) } }
+
+/// The same, when just the parts of what was before are known.
+pub fn compare_to(known: Vec<str>, new: str) -> Option<Changes> { compare_parts([k.clone() for k in known], all_parts(new)) }
+
+/// The parts of `after` without what was written from `given` to `before`, which are
+/// two states of the same text.
+pub fn without(given: Vec<str>, before: str, after: str) -> Vec<str> { if compare_to(given, before) is .Some(c) { c.known_in(after) } else { all_parts(after) } }
 
 priv fn compare_parts(move before: Vec<str>, move now: Vec<str>) -> Option<Changes> {
     let same = aligned(before, now)
@@ -106,7 +113,7 @@ pub fn Changes.again(c: Changes, theirs: str, new: str) -> Option<Changes> { com
 
 /// The parts of `text` as the user knows them: with what they wrote, and without
 /// what another program changed.
-priv fn Changes.known_in(c: Changes, text: str) -> Vec<str> {
+pub fn Changes.known_in(c: Changes, text: str) -> Vec<str> {
     let blocks = barkdown.blocks.parse_blocks(text)
     let parts = parts_of(text, blocks)
     let marks = c.marks_in(text, blocks)
@@ -124,14 +131,13 @@ priv fn Changes.known_in(c: Changes, text: str) -> Vec<str> {
     move out
 }
 
-/// The same as a text, to compare with another time.
-pub fn Changes.known_text(c: Changes, text: str) -> str { std.text.join(c.known_in(text), "\n\n") }
-
 /// Finds the changes in the document as it is now. What the user wrote is none,
 /// and what they wrote over is none any more.
 pub fn Changes.follow(mut c: Changes, doc: barkdown.document.Document) {
     if c.version == .Some(doc.version) { return }
     c.version = .Some(doc.version)
+    // There is nothing to show of it, and it may be long.
+    if c.is_rewritten { return }
     let marks = c.marks_in(doc.text, doc.blocks)
     let runs = runs_of(marks)
     if runs != c.runs {
@@ -206,7 +212,9 @@ pub fn Changes.select(mut c: Changes, at: u64, extend: bool) {
 /// The words of stretch `k`: what is new in `text`, and what was taken out.
 pub fn Changes.words_in(c: Changes, k: u64, text: str) -> str {
     let out: Vec<str> = []
-    for m in c.marks[c.runs[k].from..c.runs[k].to] { out.push(if m.is_gone { m.was.clone() } else { text[m.start..m.end].clone() }) }
+    for m in c.marks[c.runs[k].from..c.runs[k].to] {
+        if m.is_gone { out.push(m.was.clone()) } else if m.end <= text.len() && text.is_char_boundary(m.start) && text.is_char_boundary(m.end) { out.push(text[m.start..m.end].clone()) }
+    }
     std.text.join(out, "\n\n")
 }
 

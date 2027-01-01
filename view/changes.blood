@@ -119,7 +119,7 @@ pub fn why_text(app: barkdown.state.App, k: u64) -> str {
             parts.push("**${if o.comment > 0 { "Agent" } else { "Why it changed" }}:** ${o.why}")
         }
         if parts.is_empty() { parts.push("**Why it changed:** the agent has not said.") }
-    } else { parts.push("**Why it changed:** not known. Another program changed this file while it was open.") }
+    } else { parts.push("**Why it changed:** not known. Another program changed this file.") }
     let run = c.runs[k]
     let (fresh, shown) = (0u64, 0u64)
     for m in c.marks[run.from..run.to] {

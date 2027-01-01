@@ -198,3 +198,36 @@ test "each change has a reason before the next round, and the window gets it" {
         assert seen() is .Some(r) && r.origins.len() == 3 && r.origins[0].comment == 1 && r.origins[0].why == "Said more"
     }
 }
+test "the agent is told what the reader did and nothing of its own, also after a break" {
+    provide { std.sys.MemFs } {
+        let _ = listen(AT, PAGE)?
+        let .Some(r) = seen() else { assert false }
+        r.opened(PAGE)?
+        // The reader ticks one and writes a word, and closes the file.
+        let theirs = PAGE.replace("[ ] here", "[x] here").replace("last", "last of mine")
+        r.saw(theirs)?
+        r.leave()?
+        // Asked in the chat, the agent decides something else and adds to it.
+        let both = "${theirs}\n\n### Decision: when?\n\n- [x] now\n- [ ] later\n\nA sentence of the agent."
+        let l = listen(AT, both)?
+        let .Some(again) = seen() else { assert false }
+        again.opened(both)?
+        // And once more while the window has it open.
+        let more = both.replace("A sentence", "One more sentence")
+        again.reloaded(both, more)?
+        again.finish(more.replace("last of mine", "last words of mine"))?
+        let said = outcome(l)
+        assert said.contains("Decisions the reader made:\n- where? here\nText that the reader wrote or changed. Keep it:\n- changed: last words of mine (before: last)\n") && !said.contains("when?") && !said.contains("sentence")
+    }
+}
+test "notes that cannot be read do not lock the agent out" {
+    provide { std.sys.MemFs } {
+        let l = listen(AT, PAGE)?
+        finish(PAGE)?
+        l.take()?
+        std.sys.write_text("${AT}/1/notes.json", "{\"done\":true,\"list\":[{}]}")?
+        assert unsettled(AT).is_empty() && unexplained(AT, PAGE.replace("last", "last words")).is_empty()
+        let _ = listen(AT, PAGE)?
+        assert seen() is .Some(r) && r.notes.list.is_empty() && std.sys.Fs.read_text("${AT}/1/notes-unread.json")?.contains("list")
+    }
+}
