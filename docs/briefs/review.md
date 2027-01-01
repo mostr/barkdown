@@ -77,19 +77,27 @@ Keep sessions in one shared place that every server asks.
 
 ## Outcome
 
-It is built, and plain as agreed. What only a person can judge is still open.
+It was built twice. The first version was as plain as agreed, and the reader found it hard to use:
+
+> "That's super unintuitive. I read 'got it' as a dismissal of the notification. The bottom bar is barely visible. I want to see all pending comments and questions before sending."
+
+**So this is different than agreed above,** and the sketch under "What changes" no longer holds:
+
+- **At the selection** a small box offers to ask (A) or to comment (C), and the note is written right there.
+- **Beside the page** a panel has all questions with their answers, and all comments. A comment can be changed or removed until it is sent. A click on a note leads to its words, which are tinted.
+- **One button** says what it does: "Send 2 comments and finish". It replaces Done and Got it. What is still open stands above it, and finishing with that takes a second click.
 
 | Promise | Result |
 |---|---|
-| A question and its answer without leaving the page | Works. The question reached the command after 0.3 seconds, the answer was on the page within about a second of being given. With a real agent and a real reader: not tried yet |
-| No comment before Done, all of them at Done, open decisions named | Works, in tests. I could not press the button from a script |
-| Notes survive a restart of Barkdown | Works, tried |
-| The window says when the agent is gone | Works, after about 5 seconds, tried |
-| `barkdown brief.md` works as before | Works, and no controls show |
+| A question and its answer without leaving the page | Works, tried in the app with a script as the agent. With a real agent and a real reader: not tried yet |
+| No comment before the end, then all of them, open decisions named | Works, in tests. The reader finished a review with the first version, and the agent heard it |
+| Notes survive a restart of Barkdown | Works, tried with the first version, in tests with this one |
+| The window says when the agent is gone | Works, after about 5 seconds |
+| `barkdown brief.md` works as before | Works, and nothing of this shows |
 | I prefer this to the chat | **Open: for the reader** |
 
-**Different than agreed:** an answer names its file, `barkdown --reply brief.md 1`, as two briefs can be open at once. In a list a note stands under its item, not under the whole list: there it was out of sight.
+**Smaller differences:** an answer names its file, `barkdown --reply brief.md 1`, as two briefs can be open at once.
 
-**Found in a review and fixed,** the worst of it: a box in an agent's answer could tick a decision in the file, stopping the agent could close the window, and closing the file left the agent waiting for good.
+**Found in a review of the first version and fixed,** the worst of it: a box in an agent's answer could tick a decision in the file, stopping the agent could close the window, and closing the file left the agent waiting for good.
 
-**Still open:** copies of old reviews are never deleted (part of #40). With two briefs in review, an answer shows only once its file is on the page. If the output of `--review` goes into a file, Barkdown cannot tell that the agent is gone.
+**Still open:** a note is a single line of text. Copies of old reviews are never deleted (part of #40). With two briefs in review, an answer shows only once its file is on the page. If the output of `--review` goes into a file, Barkdown cannot tell that the agent is gone.

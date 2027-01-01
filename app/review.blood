@@ -9,46 +9,57 @@ priv fn on_review(mut app: barkdown.state.App, move msg: barkdown.view.ReviewMsg
     let was_warned = std.mem.replace(mut r.is_warned, false)
     let work: Option<barkdown.state.Work> = .None
     match move msg {
-        .Begin { asks } => {
-            let (block, at, about) = pointed_at(app.file().doc)
-            let source = if block < app.file().doc.blocks.len() { app.file().doc.text[app.file().doc.blocks[block].start..app.file().doc.blocks[block].end].clone() } else { "" }
-            r.draft = .Some(barkdown.review.Draft { asks, block, at, source, about })
-        }
+        .Begin { asks } => r.draft = .Some(begin(app.file().doc, asks))
         .Draft { text } => if move std.mem.replace(mut r.draft, .None) is .Some(d) { r.draft = .Some(barkdown.review.Draft { text, ..d }) }
         .Send => if r.add() { work = .Some(.KeepNotes) }
         .Cancel => r.draft = .None
-        .Done => if was_warned || barkdown.view.what_is_open(app, r).is_empty() { work = .Some(.FinishReview) } else { r.is_warned = true }
+        // What is half written counts too.
+        .Done => if r.add() && r.unanswered() > 0 || !was_warned && !barkdown.view.what_is_open(app, r).is_empty() {
+            r.is_warned = true
+            work = .Some(.KeepNotes)
+        } else { work = .Some(.FinishReview) }
         .Stay => ()
+        .Show { number } => if r.find(number) is .Some(k) {
+            let doc = app.file().doc
+            let block = r.notes.list[k].place(doc.text, doc.blocks)
+            if block < doc.blocks.len() {
+                app.files[app.active].doc.point_at(std.num.min(doc.blocks[block].start + r.notes.list[k].from, doc.blocks[block].end))
+                app.files[app.active].scroll.to_caret = true
+            }
+        }
+        .Edit { number } => r.edit(number)
+        .Remove { number } => if r.remove(number) { work = .Some(.KeepNotes) }
     }
+    // The box may hang below what is on the screen.
+    if r.draft is .Some(_) { app.files[app.active].scroll.to_caret = true }
     app.files[app.active].review = .Some(move r)
     if work is .Some(w) { app.queue(w.clone()) }
     cmds.focus(barkdown.view.focus_target(app))
     app.files[app.active].scroll.wait_for_focus()
 }
 
-/// What a note is about: the selection, or else the block that was clicked last.
-/// Answers the block, where in it the note belongs, and the words.
-priv fn pointed_at(doc: barkdown.document.Document) -> (u64, u64, str) {
-    let .Some((anchor, caret)) = doc.selection() else { return (0, 0, "") }
+/// A note on the selection, or else on the part that was clicked last: in a list
+/// the line of its item, else the block.
+priv fn begin(doc: barkdown.document.Document, asks: bool) -> barkdown.review.Draft {
+    let (anchor, caret) = doc.selection() ?? (0, 0)
     let (lo, hi) = (std.num.min(anchor, caret), std.num.max(anchor, caret))
-    // A selection is often dragged on to the start of the next block.
-    let last = if hi > lo { hi - 1 } else { hi }
-    let block = doc.blocks.find_index({ b => last < b.end }) ?? std.num.max(doc.blocks.len(), 1) - 1
-    if block >= doc.blocks.len() { return (0, 0, "") }
-    let at = last - std.num.min(doc.blocks[block].start, last)
+    let none = barkdown.review.Draft { asks, block: 0, from: 0, to: 0, source: "", about: "" }
+    if doc.focus() is .None { return none }
+    let .Some(block) = barkdown.view.selection_end(doc, lo, hi) else { return none }
+    let (start, end) = (doc.blocks[block].start, doc.blocks[block].end)
     if lo == hi {
-        let start = doc.blocks[block].start
+        let at = lo - std.num.min(start, lo)
         lo = start
-        hi = doc.blocks[block].end
+        hi = end
         if doc.blocks[block].node is .List { items, .. } && item_at(items, at) is .Some(from) {
-            // Just the line, with the signs for bold and the like before its text.
+            // With the signs for bold and the like before its text.
             lo = start + from
             while lo > start && is_sign(doc.text.byte(lo - 1)) { lo -= 1 }
-            hi = lo + (doc.text[lo..hi].find("\n") ?? hi - lo)
+            hi = lo + (doc.text[lo..end].find("\n") ?? end - lo)
         }
     }
-    let text = doc.text[lo..hi].trim()
-    (block, at, text[0..text.floor_char_boundary(std.num.min(text.len(), ABOUT_ROOM))].clone())
+    let about = doc.text[lo..hi].trim()
+    barkdown.review.Draft { asks, block, from: std.num.max(lo, start) - start, to: std.num.min(hi, end) - start, source: doc.text[start..end].clone(), about: about[0..about.floor_char_boundary(std.num.min(about.len(), ABOUT_ROOM))].clone() }
 }
 
 /// Begins bold text and the like.

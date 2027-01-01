@@ -100,14 +100,19 @@ pub enum LanguageMsg {
 /// Reading with an agent.
 @derive(Eq, Show)
 pub enum ReviewMsg {
-    /// A note on what is selected, or on the block that was clicked last.
+    /// A note on what is selected, or on the part that was clicked last.
     Begin { asks: bool }
     Draft { text: str }
     Send
     Cancel
     Done
-    /// Not done after all, or a click on a note: nothing happens.
+    /// Not done after all, or a click on what is no part of the page.
     Stay
+    /// A note in the panel, by its number: shows its place, opens it to change it,
+    /// or takes it away.
+    Show { number: u64 }
+    Edit { number: u64 }
+    Remove { number: u64 }
 }
 
 /// The open find box.

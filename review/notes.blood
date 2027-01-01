@@ -12,8 +12,9 @@ pub struct Note {
     pub asks: bool
     /// The block it stands under, and its source then, to find it again.
     pub block: u64
-    /// Where in the block it is about.
-    pub at: u64
+    /// The part of the block it is about.
+    pub from: u64
+    pub to: u64
     pub source: str
     /// The words it is about; "" for the whole brief.
     pub about: str
@@ -22,7 +23,14 @@ pub struct Note {
 }
 
 @derive(std.Json)
-pub struct Notes { pub done: bool, pub list: Vec<Note> }
+pub struct Notes {
+    pub done: bool
+    /// The number of the next one. Those of removed notes do not come back.
+    pub next: u64
+    pub list: Vec<Note>
+}
+
+priv fn no_notes() -> Notes { Notes { done: false, next: 1, list: [] } }
 
 /// The folder for the brief at `path`, given where the config file is.
 pub fn folder_of(config: str, path: str) -> str needs { std.sys.Fs } {
@@ -62,9 +70,8 @@ priv fn newest(folder: str) -> Option<str> needs { std.sys.Fs } {
 }
 
 priv fn notes_in(reading: str) -> Notes needs { std.sys.Fs } {
-    let none = Notes { done: false, list: [] }
-    let .Some(text) = text_at(reading, NOTES) else { return none }
-    try { std.json.decode<Notes>(text)? } catch { std.json.Bad { .. } => none }
+    let .Some(text) = text_at(reading, NOTES) else { return no_notes() }
+    try { std.json.decode<Notes>(text)? } catch { std.json.Bad { .. } => no_notes() }
 }
 
 /// The questions in `blocks` that nobody has answered yet: what follows

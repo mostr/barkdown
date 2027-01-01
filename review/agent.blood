@@ -23,7 +23,7 @@ pub fn listen(folder: str, brief: str) -> Listener needs { std.sys.Fs } fails { 
     }
     if !goes_on || notes_in(reading).list.is_empty() { put(reading, "arrived.md", brief)? }
     if !goes_on {
-        put(reading, NOTES, std.json.encode(Notes { done: false, list: [] }))?
+        put(reading, NOTES, std.json.encode(no_notes()))?
         put(folder, NEWEST, barkdown.paths.basename(reading))?
     }
     put(reading, LEFT, "")?
@@ -65,7 +65,7 @@ pub fn Listener.outcome(l: Listener) -> Option<str> needs { std.sys.Fs } {
     push_part(mut out, "Comments:", comments)
     push_part(mut out, "Questions that got no answer:", questions)
     push_part(mut out, "Decisions still open. Do not take them for a yes:", ["- ${d}" for d in open_decisions(barkdown.blocks.parse_blocks(text_at(l.reading, "done.md") ?? ""))])
-    if comments.is_empty() && questions.is_empty() { out.push("No comments: read and understood.\n") }
+    if comments.is_empty() && questions.is_empty() { out.push("The reader has no comments.\n") }
     .Some(out)
 }
 

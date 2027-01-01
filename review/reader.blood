@@ -10,7 +10,7 @@ pub struct Review {
     /// The folder of this reading.
     folder: str
     pub notes: Notes
-    /// What is being written in the bar.
+    /// What is being written.
     pub draft: Option<Draft> = .None
     /// Done was pressed while something is open, and the reader is asked again.
     pub is_warned: bool = false
@@ -21,10 +21,13 @@ pub struct Review {
 pub struct Draft {
     pub asks: bool
     pub block: u64
-    pub at: u64
+    pub from: u64
+    pub to: u64
     pub source: str
     pub about: str
     pub text: str = ""
+    /// The comment that this changes.
+    pub number: Option<u64> = .None
 }
 
 pub fn Review.has_agent(r: Review) -> bool { r.quiet < PATIENCE }
@@ -66,14 +69,41 @@ pub fn look(mut seen: Option<Review>, folder: str) -> bool needs { std.sys.Fs } 
     changed
 }
 
-/// Turns the draft into a note. False when nothing was written.
+/// Turns the draft into a note, or puts it into the comment that it changes. False
+/// when nothing was written.
 pub fn Review.add(mut r: Review) -> bool {
     let .Some(d) = std.mem.replace(mut r.draft, .None) else { return false }
     let text = d.text.trim().clone()
     if text.is_empty() { return false }
-    r.notes.list.push(Note { number: r.notes.list.len() + 1, asks: d.asks, block: d.block, at: d.at, source: d.source.clone(), about: d.about.clone(), text, answer: "" })
+    if d.number is .Some(n) && r.find(n) is .Some(k) {
+        r.notes.list[k].text = text
+        return true
+    }
+    r.notes.list.push(Note { number: r.notes.next, asks: d.asks, block: d.block, from: d.from, to: d.to, source: d.source.clone(), about: d.about.clone(), text, answer: "" })
+    r.notes.next += 1
     true
 }
+
+pub fn Review.find(r: Review, number: u64) -> Option<u64> { r.notes.list.find_index({ n => n.number == number }) }
+
+/// Opens comment `number` to change it. A question is out already.
+pub fn Review.edit(mut r: Review, number: u64) {
+    let .Some(k) = r.find(number) else { return }
+    let n = r.notes.list[k]
+    if n.asks { return }
+    r.draft = .Some(Draft { asks: false, block: n.block, from: n.from, to: n.to, source: n.source.clone(), about: n.about.clone(), text: n.text.clone(), number: .Some(number) })
+}
+
+/// Takes comment `number` away.
+pub fn Review.remove(mut r: Review, number: u64) -> bool {
+    let .Some(k) = r.find(number) else { return false }
+    if r.notes.list[k].asks { return false }
+    let _ = r.notes.list.try_remove(k)
+    true
+}
+
+/// How many comments wait for Done.
+pub fn Review.comments(r: Review) -> u64 { r.notes.list.fold(0u64) { n, note => if note.asks { n } else { n + 1 } } }
 
 pub fn Review.keep(r: Review) needs { std.sys.Fs } fails { std.sys.IoError } { put(r.folder, NOTES, std.json.encode(r.notes))? }
 

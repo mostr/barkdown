@@ -38,7 +38,7 @@ pub fn focus_target(app: barkdown.state.App) -> ui.Id {
     let f = app.file()
     if app.switcher is .Some(_) { return switcher_field() }
     if f.in_find && f.find is .Some(find) { return find_field(find) }
-    if f.review is .Some(r) && r.draft is .Some(_) { return review_field() }
+    if f.review is .Some(r) && r.draft is .Some(d) { return note_field(app, d) }
     if app.is_reading() { return column_id() }
     if f.doc.focus() is .Some(block) { block_id(block) } else { ui.Id.none() }
 }
@@ -47,7 +47,7 @@ pub fn focus_target(app: barkdown.state.App) -> ui.Id {
 /// tall blocks are.
 pub fn page_setting(app: barkdown.state.App, window_w: f32) -> barkdown.state.Setting {
     let look = app.look()
-    barkdown.state.Setting { width: column_width(look, window_w - sidebar_width(app, window_w)), char_w: char_width(look), scale: look.scale, plex: look.plex, reading: app.is_reading() }
+    barkdown.state.Setting { width: column_width(look, page_room(app, window_w)), char_w: char_width(look), scale: look.scale, plex: look.plex, reading: app.is_reading() }
 }
 
 /// Room `k` left for blocks that are not drawn.
@@ -70,7 +70,7 @@ pub fn draw_noting(app: barkdown.state.App, mut v: ui.View<Msg>) -> Vec<barkdown
     let window_w = v.vp().w
     let side = sidebar_width(app, window_w)
     // The column is centered: equal side margins around the chosen measure.
-    let page_w = window_w - side
+    let page_w = page_room(app, window_w)
     let width = column_width(look, page_w)
     let drawn: Vec<barkdown.state.Drawn> = []
     v.col("root", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(bg(look.light)) }) }) { mut v =>
@@ -101,11 +101,11 @@ pub fn draw_noting(app: barkdown.state.App, mut v: ui.View<Msg>) -> Vec<barkdown
                 draw_scrollbar(app, mut v)
                 if app.switcher is .Some(found) { draw_switcher(app, found, page_w, mut v) } else if app.file().find is .Some(f) { draw_find(app, f, page_w, mut v) }
             }
+            if app.file().review is .Some(r) { draw_review(app, r, review_width(app, window_w), mut v) }
         }
         if !app.config.problems.is_empty() { draw_problem(app, mut v) }
         if !app.news.newer.is_empty() { draw_news(app, mut v) }
         if app.file().doc.file.conflict { draw_conflict(look, mut v) }
-        if app.file().review is .Some(r) { draw_review(app, r, mut v) }
         if app.leaving is .Some(leaving) { draw_leaving(app, leaving, mut v) }
         draw_footer(app, mut v)
     }
@@ -122,13 +122,8 @@ priv fn bind_keys(app: barkdown.state.App, mut v: ui.View<Msg>) {
     v.key(.Down, ui.Mods { opt: true }, Msg.Edit(.NextBlock))
     v.key(.PageUp, ui.Mods {}, Msg.Travel(barkdown.state.Travel { by: .Page, down: false }))
     v.key(.PageDown, ui.Mods {}, Msg.Travel(barkdown.state.Travel { by: .Page, down: true }))
-    let in_review = app.file().review is .Some(_)
     let in_note = if app.file().review is .Some(r) { r.draft is .Some(_) } else { false }
     let in_field = app.switcher is .Some(_) || in_note || app.file().in_find && app.file().find is .Some(_)
-    if app.is_reading() && in_review && !in_field {
-        v.key(.Enter, ui.Mods {}, Msg.Review(.Begin { asks: false }))
-        v.key(.Enter, cmd, Msg.Review(.Begin { asks: true }))
-    }
     if app.is_reading() && !in_field {
         // Without a caret these are free, as in a browser. Here they would win
         // over a field with the keyboard.
@@ -162,9 +157,8 @@ priv fn draw_blocks(app: barkdown.state.App, width: f32, top: f32, mut drawn: Ve
     while i < n {
         if !app.is_reading() && app.file().doc.editor is .Some(e) && e.block == i {
             // The gap is the space after its block, which itself renders.
-            let h: f32 = if e.is_gap() { draw_rendered(app, i, [], width, mut v).1 } else { 0.0 }
+            let h: f32 = if e.is_gap() { draw_rendered(app, i, places, width, mut v).1 } else { 0.0 }
             h += draw_edited(app, e, width, mut v)
-            for ix in i..std.num.min(e.last_block() + 1, n) { h += draw_notes(app, ix, notes_on(places, ix), width, mut v) }
             drawn.push(barkdown.state.Drawn { ix: i, height: h, editor: edited_blocks(app.file()) })
             y += h
             // A selection across blocks draws as one editor over all of them.
@@ -177,7 +171,7 @@ priv fn draw_blocks(app: barkdown.state.App, width: f32, top: f32, mut drawn: Ve
             y += h
             i = to
         } else {
-            let (rows, h) = draw_rendered(app, i, notes_on(places, i), width, mut v)
+            let (rows, h) = draw_rendered(app, i, places, width, mut v)
             drawn.push(barkdown.state.Drawn { ix: i, height: h })
             if app.is_reading() { pages.push(PageBlock { ix: i, top: y, rows: move rows }) }
             y += h
@@ -219,26 +213,28 @@ priv fn space_after(app: barkdown.state.App, ix: u64) -> f32 {
 
 /// Block `ix` rendered; a click focuses it at the character under the pointer.
 /// While reading, it answers its rows and height, and the column takes clicks.
-priv fn draw_rendered(app: barkdown.state.App, ix: u64, move notes: Vec<u64>, width: f32, mut v: ui.View<Msg>) -> (Vec<barkdown.layout.RenderedRow>, f32) {
-    let ink = Pen { app, block: ix, notes }
+priv fn draw_rendered(app: barkdown.state.App, ix: u64, places: Vec<u64>, width: f32, mut v: ui.View<Msg>) -> (Vec<barkdown.layout.RenderedRow>, f32) {
+    let ink = Pen { app, block: ix }
     let space = space_after(app, ix)
     let h: f32 = 0.0
     // The space between blocks is the block's own bottom padding, so a click
     // there lands in the block above instead of in a dead strip.
     v.col_ix(ix, ui.Box { w: .Fill, pad: bottom_pad(space) }) { mut v =>
-        if !is_marked(app, ix) {
+        let has_box = box_block(app) == .Some(ix)
+        if !is_marked(app, ix) && !has_box && !places.contains(ix) {
             h = ink.render(app.file().doc.blocks[ix].node, Spot { width }, mut v)
         } else {
             v.stack("marked", ui.Box { w: .Fill, h: .Hug }) { mut v =>
                 v.col("body", ui.Box { w: .Fill }) { mut v => h = ink.render(app.file().doc.blocks[ix].node, Spot { width }, mut v) }
-                draw_marks(app, ix, ink.rows, mut v)
+                draw_note_marks(app, ix, places, ink.rows, mut v)
+                if is_marked(app, ix) { draw_marks(app, ix, ink.rows, mut v) }
+                // As tall as the block: the box hangs out of it and moves nothing.
+                if has_box { v.col("hung", ui.Box { w: .Fill, h: .Fixed(h) }) { mut v => draw_note_box(app, ix, ink.rows, h, width, mut v) } }
             }
         }
     }
     if !app.is_reading() { v.on_input(|move ev| rendered_reply(ix, ink.rows, app.hover, move ev)) }
-    // Those that are not in a list already.
-    h += space + draw_notes(app, ix, ink.notes, width, mut v)
-    (if app.is_reading() { std.mem.take(mut ink.rows) } else { [] }, h)
+    (if app.is_reading() { std.mem.take(mut ink.rows) } else { [] }, h + space)
 }
 
 /// Answers how tall the editor is, with the space under it.

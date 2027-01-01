@@ -1,105 +1,205 @@
-/// Reading with an agent: notes under the text they are about, and the bar with
-/// what the reader can do. Plain on purpose, until it has shown its worth.
+/// Reading with an agent: a small box at the selection to ask or comment, the
+/// words with notes tinted, and a panel beside the page with all of them.
 namespace barkdown.view
 
-/// Above the first note, and between two.
-priv const NOTE_GAP: f32 = 8.0
+/// The text in the panel against that of the page.
+priv const NOTE_SCALE: f32 = 0.87
+priv const PANEL_MIN: f32 = 250.0
+priv const PANEL_MAX: f32 = 340.0
+priv const PANEL_PAD: f32 = 16.0
+priv const CARD_PAD: f32 = 12.0
+priv const MENU_W: f32 = 184.0
+priv const WRITE_W: f32 = 420.0
 
-/// Where a note is written.
-pub fn review_field() -> ui.Id { ui.key("root").child("review").child("q") }
+pub fn panel_id() -> ui.Id { ui.key("root").child("body").child("review") }
+/// The card of note `number`.
+pub fn card_id(number: u64) -> ui.Id { panel_id().child("in").child("list").child("cards").index(number) }
 
-/// The block that each note stands under.
+/// The box at the selection in block `ix`: the choice to ask or comment, or the
+/// field to write in.
+pub fn note_box_id(ix: u64) -> ui.Id { block_id(ix).child("marked").child("hung").child("note").child("panel") }
+
+priv fn note_field(app: barkdown.state.App, d: barkdown.review.Draft) -> ui.Id { note_box_id(near_block(app, d.block)).child("q") }
+
+priv fn near_block(app: barkdown.state.App, ix: u64) -> u64 { std.num.min(ix, std.num.max(app.file().doc.blocks.len(), 1) - 1) }
+
+priv fn review_width(app: barkdown.state.App, window_w: f32) -> f32 {
+    if app.file().review is .Some(_) { std.num.clamp(window_w * 0.3, PANEL_MIN, PANEL_MAX) } else { 0.0 }
+}
+
+/// What is left of a window `window_w` wide for the page.
+priv fn page_room(app: barkdown.state.App, window_w: f32) -> f32 { window_w - sidebar_width(app, window_w) - review_width(app, window_w) }
+
+/// The block that each note stands in.
 priv fn note_places(app: barkdown.state.App) -> Vec<u64> {
     let doc = app.file().doc
     if app.file().review is .Some(r) { [n.place(doc.text, doc.blocks) for n in r.notes.list] } else { [] }
 }
 
-/// The notes under block `ix`.
-priv fn notes_on(places: Vec<u64>, ix: u64) -> Vec<u64> { [k for k in 0..places.len() if places[k] == ix] }
-
-/// Draws `notes` under block `ix`. Answers how tall they are, with the space below.
-priv fn draw_notes(app: barkdown.state.App, ix: u64, notes: Vec<u64>, width: f32, mut v: ui.View<Msg>) -> f32 {
-    if notes.is_empty() { return 0.0 }
-    let space = barkdown.layout.SPACE * app.look().scale
-    let h = space
-    v.col("under${ix}", ui.Box { w: .Fill, pad: bottom_pad(space) }) { mut v => h += draw_each(app, ix, notes, width, mut v) }
-    h
+/// The block with the last character of the selection `lo..hi`. One is often
+/// dragged on to the start of the next block.
+pub fn selection_end(doc: barkdown.document.Document, lo: u64, hi: u64) -> Option<u64> {
+    let last = if hi > lo { hi - 1 } else { hi }
+    doc.blocks.find_index({ b => last < b.end })
 }
 
-/// Draws the notes about the list item that was just drawn. Notes on an item in it
-/// are there already.
-fn Pen.render_item_notes(mut p: Pen, width: f32, mut v: ui.View<Msg>) -> f32 {
-    if p.notes.is_empty() { return 0.0 }
-    let .Some(r) = p.app.file().review else { return 0.0 }
-    let (here, later) = (std.Vec.new<u64>(), std.Vec.new<u64>())
-    for k in p.notes { if r.notes.list[k].at < p.item_end { here.push(k) } else { later.push(k) } }
-    p.notes = move later
-    if here.is_empty() { 0.0 } else { draw_each(p.app, p.block, here, width, mut v) }
+/// The block that shows the box.
+pub fn box_block(app: barkdown.state.App) -> Option<u64> {
+    let f = app.file()
+    let .Some(r) = f.review else { return .None }
+    if f.doc.blocks.is_empty() { return .None }
+    if r.draft is .Some(d) { return .Some(near_block(app, d.block)) }
+    if !f.reading || f.dragging || f.find is .Some(_) { return .None }
+    let .Some((a, b)) = f.doc.selection() else { return .None }
+    if a == b { .None } else { selection_end(f.doc, std.num.min(a, b), std.num.max(a, b)) }
 }
 
-priv fn draw_each(app: barkdown.state.App, ix: u64, notes: Vec<u64>, width: f32, mut v: ui.View<Msg>) -> f32 {
-    let .Some(r) = app.file().review else { return 0.0 }
-    let gap = NOTE_GAP * app.look().scale
-    let h: f32 = 0.0
-    v.col("notes", ui.Box { w: .Fill }) { mut v =>
-        for k in notes {
-            // What it draws is no part of the document.
-            let ink = Pen { app, block: ix, is_note: true }
-            v.col_ix(k, ui.Box { w: .Fill, pad: top_left(0.0, gap) }) { mut v => h += gap + ink.render(note_node(r.notes.list[k]), Spot { width }, mut v) }
-        }
+/// Tints the words in block `ix` that have a note.
+priv fn draw_note_marks(app: barkdown.state.App, ix: u64, places: Vec<u64>, rows: Vec<barkdown.layout.RenderedRow>, mut v: ui.View<Msg>) {
+    let .Some(r) = app.file().review else { return }
+    let start = app.file().doc.blocks[ix].start
+    v.stack("noted", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+        for k in 0..places.len() { if places[k] == ix { tint_words(k, barkdown.layout.marked(rows, start + r.notes.list[k].from, start + r.notes.list[k].to), r.notes.list[k].asks, app.look().light, mut v) } }
+        if r.draft is .Some(d) && near_block(app, d.block) == ix { tint_words(places.len(), barkdown.layout.marked(rows, start + d.from, start + d.to), d.asks, app.look().light, mut v) }
     }
-    // A click here is not one on the text around it.
-    v.on_input(|move ev| if ev.kind is .Down { .. } { .Send(Msg.Review(.Stay)) } else { .Take })
-    h
 }
 
-priv fn plain(text: str) -> Vec<barkdown.blocks.Run> { [barkdown.blocks.Run { text: text.clone() }] }
-
-/// A note in the shape of a callout, which has a label and a colour.
-priv fn note_node(n: barkdown.review.Note) -> barkdown.blocks.Node {
-    if !n.asks { return .Callout { kind: .Important, label: plain("Your comment, sent at Done"), apart: false, children: [.Para { runs: plain(n.text) }] } }
-    let children: Vec<barkdown.blocks.Node> = [.Para { runs: plain(n.text) }]
-    if n.answer.is_empty() {
-        children.push(.Para { runs: [barkdown.blocks.Run { text: "No answer yet", style: barkdown.blocks.RunStyle { italic: true } }] })
-    } else {
-        for b in move barkdown.blocks.parse_blocks(n.answer) { children.push(b.node) }
+priv fn tint_words(k: u64, boxes: Vec<ui.Rect>, asks: bool, light: bool, mut v: ui.View<Msg>) {
+    let style = v.style(ui.Style { bg: .Some(note_tint(asks, light)) })
+    v.stack_ix(k, ui.Box { w: .Fill, h: .Hug }) { mut v =>
+        for i in 0..boxes.len() { v.col_ix(i, ui.Box { w: .Hug, h: .Hug, pad: top_left(boxes[i].x, boxes[i].y) }) { mut v => v.rect("m", ui.Box { w: .Fixed(boxes[i].w), h: .Fixed(boxes[i].h), style }) } }
     }
-    .Callout { kind: .Note, label: plain("You asked"), apart: false, children }
 }
 
-priv fn draw_review(app: barkdown.state.App, r: barkdown.review.Review, mut v: ui.View<Msg>) {
+/// The colour of a question, or of a comment.
+priv fn note_kind(asks: bool) -> barkdown.blocks.Callout { if asks { .Note } else { .Important } }
+
+/// Draws the box under the last of the words that it is about, in a block `h` tall.
+priv fn draw_note_box(app: barkdown.state.App, ix: u64, rows: Vec<barkdown.layout.RenderedRow>, h: f32, width: f32, mut v: ui.View<Msg>) {
+    let .Some(r) = app.file().review else { return }
+    let start = app.file().doc.blocks[ix].start
+    let (a, b) = app.file().doc.selection() ?? (0, 0)
+    let (lo, hi) = if r.draft is .Some(d) { (start + d.from, start + d.to) } else { (std.num.min(a, b), std.num.max(a, b)) }
+    let boxes = barkdown.layout.marked(rows, lo, hi)
+    let at = if boxes.is_empty() { ui.Rect.new(0.0, 0.0, 0.0, h) } else { boxes[boxes.len() - 1] }
+    let box_w = std.num.min(if r.draft is .Some(_) { WRITE_W } else { MENU_W }, width)
     let look = app.look()
-    let font = bar_font(look, STATUS_PT)
-    v.row("review", bar_box(look, mut v)) { mut v =>
-        let action = action_style(look, mut v)
-        let text = v.style(ui.Style { color: .Some(paper(look.light)), font })
-        let cells = cells_in(v.vp().w - 2.0 * SIDE_PAD, font, mut v)
-        if r.draft is .Some(d) {
-            let about = if d.about.is_empty() { "the whole brief" } else { "“${d.about.replace("\n", " ")}”" }
-            v.text("what", "${if d.asks { "Ask" } else { "Comment" }} on ${ui.tokens.fit(about, std.num.min(cells / 3, 40), .Right)}", text)
-            v.field("q", if d.asks { "Your question goes to the agent at once" } else { "The agent gets this at Done" }, d.text, box_field(d.text, look, mut v), |move text| Msg.Review(.Draft { text }))
-            v.on_key(.Enter, ui.Mods {}, Msg.Review(.Send))
-            v.on_key(.Escape, ui.Mods {}, Msg.Review(.Cancel))
-            button("send", if d.asks { "Ask" } else { "Add" }, Msg.Review(.Send), action, mut v)
-            button("cancel", "Cancel", Msg.Review(.Cancel), action, mut v)
-            return
+    let x = std.num.clamp(at.x, 0.0, width - box_w)
+    v.col("note", ui.Box { w: .Hug, h: .Hug, pad: top_left(x, at.y + at.h + 6.0), style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
+        v.col("panel", box_panel(box_w, look, mut v)) { mut v =>
+            v.on_input(|move _ev| .Take)
+            if r.draft is .Some(d) { draw_writing(d, look, mut v) } else { draw_choice(look, mut v) }
         }
-        if r.is_warned {
-            v.text("what", "Still open: ${what_is_open(app, r)}.", text)
-            v.space()
-            button("stay", "Keep reading", Msg.Review(.Stay), action, mut v)
-            button("done", "Done anyway", Msg.Review(.Done), action, mut v)
-            return
-        }
-        v.text("what", ui.tokens.fit(if r.has_agent() { "An agent is listening. Select text or click a part first." } else { "No agent is listening. Your notes are kept for it." }, cells - std.num.min(cells, 36), .Right), text)
-        v.space()
-        button("ask", "Ask", Msg.Review(.Begin { asks: true }), action, mut v)
-        button("comment", "Comment", Msg.Review(.Begin { asks: false }), action, mut v)
-        button("done", if r.notes.list.is_empty() { "Got it" } else { "Done" }, Msg.Review(.Done), action, mut v)
     }
 }
 
-/// What Done would leave open: "2 decisions, 1 question without an answer", or "".
+priv fn draw_choice(look: barkdown.state.Look, mut v: ui.View<Msg>) {
+    v.row("row", ui.Box { w: .Fill, h: .Fixed(BOX_LINE), gap: 4.0, align: .Center }) { mut v =>
+        for (key, letter, label, asks) in [("ask", "A", "Ask", true), ("comment", "C", "Comment", false)] {
+            v.row(key, ui.Box { w: .Hug, h: .Fixed(BOX_LINE), gap: 8.0, align: .Center, pad: ui.Insets.xy(8.0, 0.0), style: choice_style(false, look, mut v) }) { mut v =>
+                v.on_click(Msg.Review(.Begin { asks }))
+                v.text("key", letter, key_style(look, mut v))
+                v.text("label", label, v.style(ui.Style { color: .Some(paper(look.light)), font: bar_font(look, STATUS_PT) }))
+            }
+        }
+    }
+}
+
+priv fn key_style(look: barkdown.state.Look, mut v: ui.View<Msg>) -> ui.StyleId {
+    v.style(ui.Style { color: .Some(muted(look.light)), font: bar_font(look, HINT_PT), bg: .Some(sel(look.light)), radius: 4.0, pad: ui.Insets.xy(6.0, 2.0) })
+}
+
+priv fn draw_writing(d: barkdown.review.Draft, look: barkdown.state.Look, mut v: ui.View<Msg>) {
+    v.field("q", if d.asks { "Ask the agent…" } else { "Your comment…" }, d.text, box_field(d.text, look, mut v), |move text| Msg.Review(.Draft { text }))
+    v.on_key(.Enter, ui.Mods {}, Msg.Review(.Send))
+    v.on_key(.Escape, ui.Mods {}, Msg.Review(.Cancel))
+    v.row("foot", ui.Box { w: .Fill, h: .Hug, gap: 4.0, align: .Center, pad: ui.Insets.xy(6.0, 2.0) }) { mut v =>
+        v.text("hint", if d.asks { "Goes to the agent at once" } else { "Goes along when you send" }, v.style(ui.Style { color: .Some(muted(look.light)), font: bar_font(look, HINT_PT) }))
+        v.space()
+        let action = action_style(look, mut v)
+        button("cancel", "Cancel", Msg.Review(.Cancel), action, mut v)
+        button("send", if d.asks { "Ask" } else if d.number is .Some(_) { "Change" } else { "Add" }, Msg.Review(.Send), action, mut v)
+    }
+}
+
+/// The panel: whether the agent is there, all notes, and the way to finish.
+priv fn draw_review(app: barkdown.state.App, r: barkdown.review.Review, width: f32, mut v: ui.View<Msg>) {
+    let look = app.look()
+    let light = look.light
+    let small = bar_font(look, STATUS_PT)
+    v.row("review", ui.Box { w: .Fixed(width), h: .Fill, style: v.style(ui.Style { bg: .Some(code_bg(light)) }) }) { mut v =>
+        v.rect("edge", ui.Box { w: .Fixed(1.0), h: .Fill, style: v.style(ui.Style { bg: .Some(hairline(light)) }) })
+        v.col("in", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.col("head", ui.Box { w: .Fill, h: .Hug, gap: 4.0, pad: ui.Insets.xy(PANEL_PAD, 12.0) }) { mut v =>
+                v.text("title", "Your review", v.style(ui.Style { color: .Some(strong(light)), font: mono_font(barkdown.blocks.RunStyle { bold: true }, look, TITLE_PT) }))
+                let here = r.has_agent()
+                v.text("agent", if here { "● The agent is listening" } else { "○ No agent is listening" }, v.style(ui.Style { color: .Some(if here { callout_ink(.Tip, light) } else { callout_ink(.Warning, light) }), font: small }))
+            }
+            v.scroll("list", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(PANEL_PAD, 4.0) }) { mut v =>
+                v.col("cards", ui.Box { w: .Fill, h: .Hug, gap: 10.0 }) { mut v =>
+                    let inner = width - 1.0 - 2.0 * PANEL_PAD
+                    if r.notes.list.is_empty() { draw_words(app, "how", "Select text in the page, then press **A** to ask about it or **C** to comment.\n\nQuestions go to the agent at once. Comments wait here until you send them.", inner, true, mut v) }
+                    for n in r.notes.list { draw_card(app, n, inner, mut v) }
+                }
+            }
+            draw_finish(app, r, width - 1.0, mut v)
+        }
+    }
+}
+
+/// Markdown in the panel.
+priv fn draw_words(app: barkdown.state.App, key: str, text: str, width: f32, quiet: bool, mut v: ui.View<Msg>) {
+    let ink = Pen { app, block: 0, is_note: true }
+    let nodes: Vec<barkdown.blocks.Node> = []
+    for b in move barkdown.blocks.parse_blocks(text) { nodes.push(b.node) }
+    v.col(key, ui.Box { w: .Fixed(width), h: .Hug }) { mut v => let _ = ink.render_all(nodes, .None, Spot { width, quiet }, mut v) }
+}
+
+priv fn draw_card(app: barkdown.state.App, n: barkdown.review.Note, width: f32, mut v: ui.View<Msg>) {
+    let look = app.look()
+    let light = look.light
+    let small = bar_font(look, HINT_PT)
+    let inner = width - 2.0 * CARD_PAD
+    v.col_ix(n.number, ui.Box { w: .Fixed(width), h: .Hug, gap: 6.0, pad: ui.Insets.xy(CARD_PAD, 10.0), style: v.style(ui.Style { bg: .Some(bg(light)), border: .Some(hairline(light)), border_w: 1.0, radius: 8.0 }) }) { mut v =>
+        v.on_click(Msg.Review(.Show { number: n.number }))
+        v.row("top", ui.Box { w: .Fill, h: .Hug, gap: 2.0, align: .Center }) { mut v =>
+            v.text("kind", if n.asks { "You asked" } else { "Comment, not sent yet" }, v.style(ui.Style { color: .Some(callout_ink(note_kind(n.asks), light)), font: small }))
+            v.space()
+            if !n.asks {
+                let action = v.style(ui.Style { color: .Some(muted(light)), font: small, pad: ui.Insets.xy(4.0, 2.0), hover_color: .Some(paper(light)) })
+                button("edit", "Edit", Msg.Review(.Edit { number: n.number }), action, mut v)
+                button("remove", "Remove", Msg.Review(.Remove { number: n.number }), action, mut v)
+            }
+        }
+        if !n.about.is_empty() { v.text("about", ui.tokens.fit("“${n.about.replace("\n", " ")}”", cells_in(inner, small, mut v), .Right), v.style(ui.Style { color: .Some(muted(light)), font: small })) }
+        draw_words(app, "text", n.text, inner, false, mut v)
+        if n.asks {
+            v.rect("line", ui.Box { w: .Fill, h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(hairline(light)) }) })
+            if n.answer.is_empty() { v.text("waiting", "Waiting for the answer…", v.style(ui.Style { color: .Some(muted(light)), font: small })) } else { draw_words(app, "answer", n.answer, inner, false, mut v) }
+        }
+    }
+}
+
+priv fn draw_finish(app: barkdown.state.App, r: barkdown.review.Review, width: f32, mut v: ui.View<Msg>) {
+    let light = app.look().light
+    let open = what_is_open(app, r)
+    let inner = width - 2.0 * PANEL_PAD
+    let comments = r.comments()
+    let what = if comments == 0 { "Finish without comments" } else if comments == 1 { "Send 1 comment and finish" } else { "Send ${comments} comments and finish" }
+    v.rect("rule", ui.Box { w: .Fill, h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(hairline(light)) }) })
+    v.col("finish", ui.Box { w: .Fill, h: .Hug, gap: 8.0, pad: ui.Insets.xy(PANEL_PAD, 12.0) }) { mut v =>
+        if !open.is_empty() { draw_words(app, "open", if r.is_warned { "**Still open:** ${open}. Finish anyway?" } else { "**Still open:** ${open}" }, inner, false, mut v) }
+        let style = v.style(ui.Style { bg: .Some(link(light)), hover_bg: .Some(strong(light)), radius: 6.0 })
+        v.row("done", ui.Box { w: .Fill, h: .Fixed(BOX_LINE), align: .Center, justify: .Center, style }) { mut v =>
+            v.on_click(Msg.Review(.Done))
+            v.text("label", if r.is_warned { "Finish anyway" } else { what }, v.style(ui.Style { color: .Some(bg(light)), font: bar_font(app.look(), STATUS_PT) }))
+        }
+        if r.is_warned { button("stay", "Keep reading", Msg.Review(.Stay), action_style(app.look(), mut v), mut v) }
+    }
+}
+
+/// What finishing would leave open: "2 decisions, 1 question without an answer",
+/// or "".
 pub fn what_is_open(app: barkdown.state.App, r: barkdown.review.Review) -> str {
     let parts: Vec<str> = []
     let decisions = barkdown.review.open_decisions(app.file().doc.blocks).len()

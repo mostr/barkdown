@@ -58,6 +58,9 @@ priv fn callout_tint(kind: barkdown.blocks.Callout, light: bool) -> ui.Color {
     shade(mixed)
 }
 
+/// Over words with a question, or with a comment.
+priv fn note_tint(asks: bool, light: bool) -> ui.Color { shade(callout_rgb(note_kind(asks), light), if light { 0.2 } else { 0.14 }) }
+
 /// The colours of code, and a violet.
 priv fn callout_rgb(kind: barkdown.blocks.Callout, light: bool) -> u32 {
     match kind {

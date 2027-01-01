@@ -45,6 +45,8 @@ priv fn plan_page(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.Ap
     let size = w.draft.vp()
     let at = visible(w, app, size)
     let held: Option<u64> = if w.focused().is_none() { .None } else { app.file().page.drawn_one { ix => barkdown.view.block_id(ix) == w.focused() } }
+    // The field for a note has the keyboard, and would lose it out of sight.
+    if app.file().review is .Some(r) && r.draft is .Some(_) { held = barkdown.view.box_block(app) }
     let offset = app.files[app.active].plan_page(barkdown.view.page_setting(app, size.w), barkdown.view.edited_blocks(app.file()), held, at)
     if offset != at.offset { correct_offset(mut w, mut app, at.offset, offset) }
     app.scrollbar.resize(app.file().page.range(barkdown.state.Visible { offset, ..at }).thumb())
@@ -213,6 +215,8 @@ priv fn show_caret(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.A
         target = strip
         if w.rect_of(barkdown.view.languages_id(block)) is .Some(list) { target.h = std.num.max(list.y + list.h - strip.y, strip.h) }
     }
+    // What is written there hangs below its words.
+    if barkdown.view.box_block(app) is .Some(ix) && w.rect_of(barkdown.view.note_box_id(ix)) is .Some(box) { return bring_into_view(mut w, mut app, view, box) }
     // While reading, what was found is marked instead.
     if w.rect_of(barkdown.view.mark_id(app.file().doc.focus() ?? 0, 0)) is .Some(mark) { target = mark }
     // Of a block too tall to show whole, its start.
@@ -225,6 +229,8 @@ priv fn show_caret(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.A
     // What is around it may turn out taller or shorter once it is drawn.
     if app.file().doc.focus() is .Some(block) { app.files[app.active].page.to_caret = .Some((w.scroll_of(barkdown.view.scroll_id()), block)) }
 }
+
+priv fn bring_into_view(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.App, view: ui.Rect, target: ui.Rect) { scroll_by(mut w, mut app, view, distance_into(view, target, MARGIN)) }
 
 /// Scrolls the sidebar to the file being shown.
 priv fn show_row(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.App) {

@@ -78,11 +78,11 @@ The prompt comes back at once, also in a script. A flag it does not know is name
 An agent can ask you to read a file, answer your questions while you read, and get all your comments at the end:
 
 ```sh
-barkdown --review plan.md               # opens it, prints your questions, and at Done your comments
+barkdown --review plan.md               # opens it, prints your questions, and your comments when you send them
 barkdown --reply plan.md 1 "Because…"   # puts an answer beside question 1
 ```
 
-In the window, select some text or click a part, then press Cmd+Enter to ask or Enter to comment. Notes are kept beside Barkdown's settings, never in your file. The [brief skill](skills/brief/SKILL.md) tells an agent how to use this.
+In the window, select some text and press A to ask or C to comment. A panel beside the page shows the answers and all your comments, which you can change until you send them. Notes are kept beside Barkdown's settings, never in your file. The [brief skill](skills/brief/SKILL.md) tells an agent how to use this.
 
 ## Using it
 
