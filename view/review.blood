@@ -14,14 +14,8 @@ priv const MENU_W: f32 = 184.0
 priv const WRITE_W: f32 = 420.0
 
 pub fn panel_id() -> ui.Id { ui.key("root").child("body").child("review") }
-/// Tinted stretch `i` of note `k`, which stands in block `ix`.
-pub fn tint_id(ix: u64, k: u64, i: u64) -> ui.Id { block_id(ix).child("marked").child("noted").index(k).index(i).child("m") }
 /// The edge between the page and the panel, to drag.
 pub fn review_grip_id() -> ui.Id { panel_id().child("grip") }
-/// Brings the panel back.
-pub fn show_review_id() -> ui.Id { ui.key("root").child("body").child("page").child("away").child("show") }
-/// The card of note `number`.
-pub fn card_id(number: u64) -> ui.Id { panel_id().child("in").child("list").child("cards").index(number) }
 
 /// The box at the selection in block `ix`: the choice to ask or comment, or the
 /// field to write in.

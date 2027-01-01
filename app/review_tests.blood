@@ -4,9 +4,15 @@ namespace barkdown.tests
 
 const BRIEF: str = "# Plan\n\nKeep it in one place.\n\n### Decision: where?\n\n- [ ] here\n- [ ] there\n\nlast words"
 
+/// The card of note `number`.
+fn card_id(number: u64) -> ui.Id { barkdown.view.panel_id().child("in").child("list").child("cards").index(number) }
+/// Brings the panel back.
+fn show_review_id() -> ui.Id { ui.key("root").child("body").child("page").child("away").child("show") }
+/// Tinted stretch `i` of note `k`, which stands in block `ix`.
+fn tint_id(ix: u64, k: u64, i: u64) -> ui.Id { barkdown.view.block_id(ix).child("marked").child("noted").index(k).index(i).child("m") }
 fn finish_id() -> ui.Id { barkdown.view.panel_id().child("in").child("finish").child("done") }
 fn finish_label(d: Desk) -> str { text_of(d, finish_id().child("label")) }
-fn card_button(n: u64, key: str) -> ui.Id { barkdown.view.card_id(n).child("change").child(key) }
+fn card_button(n: u64, key: str) -> ui.Id { card_id(n).child("change").child(key) }
 fn is_writing(d: Desk) -> bool { d.app.file().review is .Some(r) && r.draft is .Some(_) }
 /// The note box, wherever it is open.
 fn note_box(d: Desk) -> ui.Id { if barkdown.view.box_block(d.app) is .Some(ix) { barkdown.view.note_box_id(ix) } else { ui.Id.none() } }
@@ -84,7 +90,7 @@ test "an answer appears in the card of its question" {
     provide { std.sys.MemFs, ui.desktop.Host.Memory } {
         let (d, _) = reviewed("- [ ] here\n- [ ] there\n\nlast")?
         note_on(mut d, "here", true, "Why?")
-        let card = barkdown.view.card_id(1)
+        let card = card_id(1)
         assert is_drawn(d, card.child("waiting"))
         assert barkdown.review.reply(folder(), 1, "Simpler.\n\n- [X] inans\n- plain `[ ] code`")? == ""
         go_on(mut d)
@@ -188,7 +194,7 @@ test "a card leads to its words, and the keyboard stays with the page" {
         note_on(mut d, "first", false, "mine")
         hit(mut d, .End, PLAIN)
         assert !is_visible(d, 0)
-        click(mut d, barkdown.view.card_id(1).child("text"))
+        click(mut d, card_id(1).child("text"))
         assert is_visible(d, 0)
         hit(mut d, .Space, PLAIN)
         assert scrolled(d) > 100.0
@@ -261,7 +267,7 @@ test "the panel is hidden and shown by key and by button, and notes can be writt
     provide { std.sys.MemFs, ui.desktop.Host.Memory } {
         let (d, l) = reviewed(BRIEF)?
         let narrow = rect(d, barkdown.view.scroll_id()).w
-        let pill = barkdown.view.show_review_id()
+        let pill = show_review_id()
         assert !is_drawn(d, pill)
         hit(mut d, .Char { ch: '2' }, CMD)
         assert !is_drawn(d, finish_id()) && rect(d, barkdown.view.scroll_id()).w > narrow + 200.0 && text_of(d, pill.child("label")) == "Show review"
@@ -341,7 +347,7 @@ test "the tint stays on its words when the text around them changes, and goes wi
         say(mut d, "note")
         hit(mut d, .Enter, PLAIN)
         go_on(mut d)
-        let tint = barkdown.view.tint_id(0, 0, 0)
+        let tint = tint_id(0, 0, 0)
         for (text, is_there) in [("one two three", true), ("zero one and two three", true), ("one three", false)] {
             write("/brief.md", text)?
             let _ = barkdown.app.check_files(mut d.app)
