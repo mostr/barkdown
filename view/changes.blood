@@ -15,13 +15,6 @@ priv const GUTTER: f32 = 24.0
 
 priv fn lines_id() -> ui.Id { scroll_id().child("sheet").child("lines") }
 
-/// The line of mark `k`, and the box with what it said before.
-pub fn change_id(k: u64) -> ui.Id { lines_id().index(k).child("hit") }
-pub fn was_id() -> ui.Id { lines_id().child("was").child("panel") }
-
-/// What says how many there are in a file without a review.
-pub fn changes_id() -> ui.Id { ui.key("root").child("body").child("page").child("news").child("bar") }
-
 /// Mark `k` from `top` to `bottom`, below the upper end of the column.
 @derive(Copy)
 priv struct ChangeLine { k: u64, top: f32, bottom: f32 }

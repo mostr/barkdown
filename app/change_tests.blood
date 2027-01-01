@@ -15,12 +15,17 @@ fn another_writes(mut d: Desk, text: str) needs { std.sys.Fs } fails { std.sys.I
     let _ = barkdown.app.check_files(mut d.app)
     settle(mut d)
 }
-fn line_of(d: Desk, k: u64) -> ui.Id { barkdown.view.change_id(k) }
+/// The line of mark `k`, and the box with what it said before.
+fn change_id(k: u64) -> ui.Id { barkdown.view.scroll_id().child("sheet").child("lines").index(k).child("hit") }
+fn was_id() -> ui.Id { barkdown.view.scroll_id().child("sheet").child("lines").child("was").child("panel") }
+/// What says how many there are in a file without a review.
+fn changes_id() -> ui.Id { ui.key("root").child("body").child("page").child("news").child("bar") }
+fn line_of(d: Desk, k: u64) -> ui.Id { change_id(k) }
 fn beside(d: Desk, k: u64, word: str) -> bool {
     let (l, w) = (rect(d, line_of(d, k)), word_rect(d, word))
     l.h > 0.0 && l.x + l.w < w.x && l.y <= w.y + 1.0 && l.y + l.h >= w.y + w.h - 1.0
 }
-fn pill(key: str) -> ui.Id { barkdown.view.changes_id().child(key) }
+fn pill(key: str) -> ui.Id { changes_id().child(key) }
 
 test "a line stands beside each part that another program changed, in the margin" {
     provide { std.sys.MemFs, ui.desktop.Host.Memory } {
@@ -41,7 +46,7 @@ test "a click on the line opens what it said before, another one closes it" {
         let d = changed_to(BEFORE.replace("one place", "two places").replace("\n\nlast words", ""))?
         let next = word_rect(d, "first")
         click(mut d, line_of(d, 0))
-        let old = barkdown.view.was_id()
+        let old = was_id()
         assert is_drawn(d, old) && shows(d, "one") && rect(d, old).y >= rect(d, line_of(d, 0)).y + rect(d, line_of(d, 0)).h && word_rect(d, "first") == next
         click(mut d, line_of(d, 0))
         assert !is_drawn(d, old) && !shows(d, "one")
