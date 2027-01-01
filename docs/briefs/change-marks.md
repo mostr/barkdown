@@ -58,9 +58,9 @@ Status: built and waiting for a look · Updated: 2027-01-01
 
 ## Some more comments from me
 
-- I want the sidebar with questions/comments both resizable and toggleable. 
-- I want to be able to edit/delete pending comments
-- I want the agent to be directed to only change the part it was asked about, so the agent doesn't eagerly rewrite parts of the file that are either unrelated or loosely related
+- I want the sidebar with questions/comments both resizable and toggleable. **Done:** drag its edge, or press Cmd+2.
+- I want to be able to edit/delete pending comments. **Done:** each has both buttons until it is sent.
+- I want the agent to be directed to only change the part it was asked about, so the agent doesn't eagerly rewrite parts of the file that are either unrelated or loosely related. **Done:** every agent is told so when comments are sent, and in the brief skill. Barkdown cannot force it.
 
 ## Outcome
 
