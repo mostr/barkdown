@@ -2,7 +2,7 @@
 
 Status: waiting for a decision · Updated: 2027-01-01
 
-**Problem.** When an agent hands me a brief, I have questions and I have comments. A question needs its answer now, because my decision depends on it. Comments can wait until I have seen everything. Today both go through the chat: I leave the page, describe which part I mean, wait, and find my place again.
+**Problem.** ("I" is the reader.) When an agent hands me a brief, I have questions and I have comments. A question needs its answer now, because my decision depends on it. Comments can wait until I have seen everything. Today both go through the chat: I leave the page, describe which part I mean, wait, and find my place again.
 
 **Recommendation.** Build a plain version in Barkdown and use it for the next briefs of this epic. I ask about a part of the page and the answer appears below it while I read on. My comments and ticked boxes reach the agent together, when I press **Done**. It looks simple on purpose: it has to show whether this is worth a proper design.
 
@@ -54,7 +54,7 @@ Keep sessions in one shared place that every server asks.
 
 ## Evidence
 
-- **Measured:** a script sent me, the agent that wrote this, three questions about another brief, in the way `--review` would. The answers took 5, 5 and 7 seconds, two of them asked 3 seconds apart. One needed a look into the code.
+- **Measured:** a script sent the agent that wrote this three questions about another brief, in the way `--review` would. The answers took 5, 5 and 7 seconds, two of them asked 3 seconds apart. One needed a look into the code.
 - **Tried:** the same command reached an open Barkdown from an ordinary shell in 0.01 seconds, and not at all from Codex's sandbox (version 0.180.0).
 - **Not tried:** questions that take real digging, an agent in the middle of other work, other agents than Claude Code.
 - **Assumed:** Codex can follow a running command well enough to answer. If not, it needs a variant that ends after each question and is started again.
