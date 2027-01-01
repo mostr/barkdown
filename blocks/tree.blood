@@ -106,3 +106,18 @@ pub struct Block {
     /// It may hold pictures.
     pictured: bool = false
 }
+
+/// Where the text of `nodes` starts in the source of the block.
+pub fn first_source(nodes: Vec<Node>) -> Option<u64> {
+    for n in nodes {
+        let at: Option<u64> = match n {
+            .Heading { runs, .. } | .Para { runs } => if runs.is_empty() { Option<u64>.None } else { Option.Some(runs[0].src.start) }
+            .Quote { children } | .Callout { children, .. } => first_source(children)
+            .List { items, .. } => if items.is_empty() { .None } else { first_source(items[0].children) }
+            .Code { lines, .. } | .Diagram { lines, .. } | .Raw { lines, .. } => if lines.is_empty() { .None } else { .Some(lines[0]) }
+            _ => .None
+        }
+        if at is .Some(_) { return at }
+    }
+    .None
+}

@@ -1,0 +1,109 @@
+/// Reading with an agent: what the reader does, and keeping up with the other side.
+namespace barkdown.app
+
+/// More of a selection than this says no better what a note is about.
+priv const ABOUT_ROOM: u64 = 300
+
+priv fn on_review(mut app: barkdown.state.App, move msg: barkdown.view.ReviewMsg, mut cmds: ui.Cmds<barkdown.view.Msg>) {
+    let .Some(r) = std.mem.replace(mut app.files[app.active].review, .None) else { return }
+    let was_warned = std.mem.replace(mut r.is_warned, false)
+    let work: Option<barkdown.state.Work> = .None
+    match move msg {
+        .Begin { asks } => {
+            let (block, at, about) = pointed_at(app.file().doc)
+            let source = if block < app.file().doc.blocks.len() { app.file().doc.text[app.file().doc.blocks[block].start..app.file().doc.blocks[block].end].clone() } else { "" }
+            r.draft = .Some(barkdown.review.Draft { asks, block, at, source, about })
+        }
+        .Draft { text } => if move std.mem.replace(mut r.draft, .None) is .Some(d) { r.draft = .Some(barkdown.review.Draft { text, ..d }) }
+        .Send => if r.add() { work = .Some(.KeepNotes) }
+        .Cancel => r.draft = .None
+        .Done => if was_warned || barkdown.view.what_is_open(app, r).is_empty() { work = .Some(.FinishReview) } else { r.is_warned = true }
+        .Stay => ()
+    }
+    app.files[app.active].review = .Some(move r)
+    if work is .Some(w) { app.queue(w.clone()) }
+    cmds.focus(barkdown.view.focus_target(app))
+    app.files[app.active].scroll.wait_for_focus()
+}
+
+/// What a note is about: the selection, or else the block that was clicked last.
+/// Answers the block, where in it the note belongs, and the words.
+priv fn pointed_at(doc: barkdown.document.Document) -> (u64, u64, str) {
+    let .Some((anchor, caret)) = doc.selection() else { return (0, 0, "") }
+    let (lo, hi) = (std.num.min(anchor, caret), std.num.max(anchor, caret))
+    // A selection is often dragged on to the start of the next block.
+    let last = if hi > lo { hi - 1 } else { hi }
+    let block = doc.blocks.find_index({ b => last < b.end }) ?? std.num.max(doc.blocks.len(), 1) - 1
+    if block >= doc.blocks.len() { return (0, 0, "") }
+    let at = last - std.num.min(doc.blocks[block].start, last)
+    if lo == hi {
+        let start = doc.blocks[block].start
+        lo = start
+        hi = doc.blocks[block].end
+        if doc.blocks[block].node is .List { items, .. } && item_at(items, at) is .Some(from) {
+            // Just the line, with the signs for bold and the like before its text.
+            lo = start + from
+            while lo > start && is_sign(doc.text.byte(lo - 1)) { lo -= 1 }
+            hi = lo + (doc.text[lo..hi].find("\n") ?? hi - lo)
+        }
+    }
+    let text = doc.text[lo..hi].trim()
+    (block, at, text[0..text.floor_char_boundary(std.num.min(text.len(), ABOUT_ROOM))].clone())
+}
+
+/// Begins bold text and the like.
+priv fn is_sign(b: u8) -> bool { b == '*' || b == '_' || b == '~' || b == '`' || b == '[' }
+
+/// Where the text of the innermost item around `at` starts.
+priv fn item_at(items: Vec<barkdown.blocks.Item>, at: u64) -> Option<u64> {
+    let found: Option<u64> = .None
+    for i in 0..items.len() { if barkdown.blocks.first_source(items[i].children) is .Some(start) && (start <= at || i == 0) { found = .Some(i) } }
+    let .Some(i) = found else { return .None }
+    for n in items[i].children {
+        if n is .List { items: inner, .. } && !inner.is_empty() && barkdown.blocks.first_source(inner[0].children) is .Some(start) && start <= at { return item_at(inner, at) }
+    }
+    barkdown.blocks.first_source(items[i].children)
+}
+
+/// Looks whether an agent wants the file being shown read, and what it answered.
+/// True when there is something new to show.
+pub fn follow_review(mut app: barkdown.state.App) -> bool needs { std.sys.Fs } {
+    let .Some(folder) = review_folder(app) else { return false }
+    let was_on = app.file().review is .Some(_)
+    let waiting = if app.file().review is .Some(r) { r.unanswered() } else { 0 }
+    let changed = barkdown.review.look(mut app.files[app.active].review, folder)
+    if !was_on && app.file().review is .Some(_) { app.set_reading(true) }
+    // It may be out of sight by now.
+    if app.file().review is .Some(r) && r.unanswered() < waiting { app.status = "The agent answered" }
+    changed
+}
+
+/// A review that is open stays with its brief, whatever the file is called now.
+priv fn review_folder(app: barkdown.state.App) -> Option<str> needs { std.sys.Fs } {
+    if app.file().review is .Some(r) { return .Some(r.home.clone()) }
+    let .Some(path) = app.file().doc.file.path else { return .None }
+    if app.settings_file.path.is_empty() { .None } else { .Some(barkdown.review.folder_of(app.settings_file.path, path)) }
+}
+
+/// The file at `ix` closes with its review still open: the agent need not wait.
+priv fn leave_review(mut app: barkdown.state.App, ix: u64) needs { std.sys.Fs } {
+    let is_told = if app.files[ix].review is .Some(r) { (try r.leave()).is_ok() } else { true }
+    if !is_told { tell(mut app, ix, "The agent could not be told that the file is closed") }
+}
+
+priv fn keep_notes(mut app: barkdown.state.App, ix: u64) needs { std.sys.Fs } {
+    let is_kept = if app.files[ix].review is .Some(r) { (try r.keep()).is_ok() } else { true }
+    if !is_kept { tell(mut app, ix, "The note could not be saved, so the agent does not see it") }
+}
+
+/// The file goes first: the agent reads the ticked boxes in it.
+priv fn finish_review(mut app: barkdown.state.App, ix: u64) needs { std.sys.Fs, ui.desktop.Host } {
+    if app.files[ix].doc.file.dirty { save(mut app, ix) }
+    if app.files[ix].doc.file.dirty { return }
+    let .Some(r) = std.mem.replace(mut app.files[ix].review, .None) else { return }
+    if (try r.finish(app.files[ix].doc.text)).is_err() {
+        app.files[ix].review = .Some(move r)
+        return tell(mut app, ix, "Not sent: the notes could not be saved")
+    }
+    tell(mut app, ix, if r.has_agent() { "Sent to the agent" } else { "Kept for the agent, which gets it when it asks again" })
+}

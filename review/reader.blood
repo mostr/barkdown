@@ -1,0 +1,102 @@
+/// The reader's side: what the window knows of a reading.
+namespace barkdown.review
+
+/// Looks without a new beat until the agent counts as gone.
+priv const PATIENCE: u64 = 5
+
+pub struct Review {
+    /// The folder of the brief.
+    pub home: str
+    /// The folder of this reading.
+    folder: str
+    pub notes: Notes
+    /// What is being written in the bar.
+    pub draft: Option<Draft> = .None
+    /// Done was pressed while something is open, and the reader is asked again.
+    pub is_warned: bool = false
+    beat: str = ""
+    quiet: u64 = 0
+}
+
+pub struct Draft {
+    pub asks: bool
+    pub block: u64
+    pub at: u64
+    pub source: str
+    pub about: str
+    pub text: str = ""
+}
+
+pub fn Review.has_agent(r: Review) -> bool { r.quiet < PATIENCE }
+
+/// Questions that wait for their answer.
+pub fn Review.unanswered(r: Review) -> u64 {
+    let n: u64 = 0
+    for note in r.notes.list { if note.asks && note.answer.is_empty() { n += 1 } }
+    n
+}
+
+/// Looks for a reading of the brief that `folder` is for, for answers, and whether
+/// the agent is still there. True when there is something new to show.
+pub fn look(mut seen: Option<Review>, folder: str) -> bool needs { std.sys.Fs } {
+    let now = newest(folder) ?? ""
+    let is_same = if seen is .Some(r) { r.folder == now } else { false }
+    if !is_same {
+        let had = seen is .Some(_)
+        seen = .None
+        if now.is_empty() { return had }
+        let notes = notes_in(now)
+        if notes.done { return had }
+        seen = .Some(Review { home: folder.clone(), folder: now, notes: move notes })
+    }
+    let .Some(r) = std.mem.replace(mut seen, .None) else { return !is_same }
+    let had = r.has_agent()
+    let beat = text_at(folder, BEAT) ?? ""
+    r.quiet = if beat == r.beat { r.quiet + 1 } else { 0 }
+    r.beat = move beat
+    let changed = !is_same || r.has_agent() != had
+    for note in mut r.notes.list {
+        if !note.asks { continue }
+        let .Some(answer) = text_at(r.folder, reply_file(note.number)) else { continue }
+        if answer == note.answer { continue }
+        note.answer = move answer
+        changed = true
+    }
+    seen = .Some(move r)
+    changed
+}
+
+/// Turns the draft into a note. False when nothing was written.
+pub fn Review.add(mut r: Review) -> bool {
+    let .Some(d) = std.mem.replace(mut r.draft, .None) else { return false }
+    let text = d.text.trim().clone()
+    if text.is_empty() { return false }
+    r.notes.list.push(Note { number: r.notes.list.len() + 1, asks: d.asks, block: d.block, at: d.at, source: d.source.clone(), about: d.about.clone(), text, answer: "" })
+    true
+}
+
+pub fn Review.keep(r: Review) needs { std.sys.Fs } fails { std.sys.IoError } { put(r.folder, NOTES, std.json.encode(r.notes))? }
+
+/// The reader is done with the brief, which says `text` now.
+pub fn Review.finish(mut r: Review, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    put(r.folder, "done.md", text)?
+    r.notes.done = true
+    errdefer { r.notes.done = false }
+    r.keep()?
+}
+
+/// The file is closed without that.
+pub fn Review.leave(r: Review) needs { std.sys.Fs } fails { std.sys.IoError } { put(r.folder, LEFT, "yes")? }
+
+/// Ticking a box does not make it another text.
+priv fn unticked(text: str) -> str { text.replace("[x] ", "[ ] ").replace("[X] ", "[ ] ") }
+
+/// The block that `note` stands under in `text`: the one it was written about, as
+/// long as that can be found.
+pub fn Note.place(note: Note, text: str, blocks: Vec<barkdown.blocks.Block>) -> u64 {
+    if blocks.is_empty() { return 0 }
+    let near = std.num.min(note.block, blocks.len() - 1)
+    let source = unticked(note.source)
+    if unticked(text[blocks[near].start..blocks[near].end].clone()) == source { return near }
+    blocks.find_index({ b => b.end - b.start == source.len() && unticked(text[b.start..b.end].clone()) == source }) ?? near
+}

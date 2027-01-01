@@ -1,6 +1,6 @@
 # Read a brief with an agent: ask now, comment at the end
 
-Status: waiting for a decision · Updated: 2027-01-01
+Status: built and waiting for a look · Updated: 2027-01-01
 
 **Problem.** ("I" is the reader.) When an agent hands me a brief, I have questions and I have comments. A question needs its answer now, because my decision depends on it. Comments can wait until I have seen everything. Today both go through the chat: I leave the page, describe which part I mean, wait, and find my place again.
 
@@ -8,7 +8,7 @@ Status: waiting for a decision · Updated: 2027-01-01
 
 ### Decision: where do questions, answers and comments live while I read?
 
-- [ ] **Beside the file** (recommended): in Barkdown's own folder. The brief stays clean, and a crash loses nothing. Another editor does not show them
+- [x] **Beside the file** (recommended): in Barkdown's own folder. The brief stays clean, and a crash loses nothing. Another editor does not show them
 - [ ] **In the file**, as hidden comments: any agent or editor can read them, but they clutter the source, show up in every diff, and have to be cleaned away
 
 ## What changes
@@ -21,7 +21,7 @@ sequenceDiagram
   A->>B: barkdown --review brief.md
   R->>B: asks about a part
   B->>A: the question, at once
-  A->>B: barkdown --reply 1 "..."
+  A->>B: barkdown --reply brief.md 1
   B->>R: the answer, below that part
   R->>B: comments, ticks boxes
   R->>B: Done
@@ -50,6 +50,7 @@ Keep sessions in one shared place that every server asks.
 
 - **The agent may be busy or gone.** A question then stays marked "no answer yet", and goes along at Done. If nobody listens any more, the window says so and keeps all notes.
 - **A question may be taken for a request.** "Why Redis?" must not come back as a brief rewritten for Postgres. The instructions that `--review` prints say so.
+- **Closing the file ends the review for the agent.** It is told so, and the notes wait until the review is started again.
 - **All of it can be taken out again.** The file format does not change.
 
 ## Evidence
@@ -73,3 +74,22 @@ Keep sessions in one shared place that every server asks.
 - After the agent is stopped, the window says so within a few seconds.
 - `barkdown brief.md` without a review works as before.
 - **For me to judge:** after two or three real briefs, do I prefer this to the chat? If not, we stop here.
+
+## Outcome
+
+It is built, and plain as agreed. What only a person can judge is still open.
+
+| Promise | Result |
+|---|---|
+| A question and its answer without leaving the page | Works. The question reached the command after 0.3 seconds, the answer was on the page within about a second of being given. With a real agent and a real reader: not tried yet |
+| No comment before Done, all of them at Done, open decisions named | Works, in tests. I could not press the button from a script |
+| Notes survive a restart of Barkdown | Works, tried |
+| The window says when the agent is gone | Works, after about 5 seconds, tried |
+| `barkdown brief.md` works as before | Works, and no controls show |
+| I prefer this to the chat | **Open: for the reader** |
+
+**Different than agreed:** an answer names its file, `barkdown --reply brief.md 1`, as two briefs can be open at once. In a list a note stands under its item, not under the whole list: there it was out of sight.
+
+**Found in a review and fixed,** the worst of it: a box in an agent's answer could tick a decision in the file, stopping the agent could close the window, and closing the file left the agent waiting for good.
+
+**Still open:** copies of old reviews are never deleted (part of #40). With two briefs in review, an answer shows only once its file is on the page. If the output of `--review` goes into a file, Barkdown cannot tell that the agent is gone.

@@ -28,8 +28,14 @@ priv fn go_on_leaving(mut app: barkdown.state.App) needs { std.sys.Fs } {
         return
     }
     match leaving.only {
-        .Some(id) => if app.find_file(id) is .Some(ix) { app.remove(ix) }
-        .None => app.quit = true
+        .Some(id) => if app.find_file(id) is .Some(ix) {
+            leave_review(mut app, ix)
+            app.remove(ix)
+        }
+        .None => {
+            for ix in 0..app.files.len() { leave_review(mut app, ix) }
+            app.quit = true
+        }
     }
 }
 
@@ -58,6 +64,7 @@ priv fn drop_asked(mut app: barkdown.state.App) needs { std.sys.Fs } {
 /// there is no other way.
 pub fn save_on_exit(mut app: barkdown.state.App) needs { std.sys.Fs, ui.desktop.Host } {
     for ix in 0..app.files.len() {
+        leave_review(mut app, ix)
         if app.files[ix].is_safe() { continue }
         if app.files[ix].doc.file.path is .Some(_) { save(mut app, ix) }
         if !app.files[ix].is_safe() { save_as(mut app, ix) }

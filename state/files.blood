@@ -31,6 +31,8 @@ pub struct OpenFile {
     pub pressed: Option<(f32, f32)> = .None
     /// The x that a selection made with Shift+Up and Shift+Down keeps.
     pub goal_x: Option<f32> = .None
+    /// An agent asked for this file to be read.
+    pub review: Option<barkdown.review.Review> = .None
     /// The file on disk as it was last read in the background.
     pub seen: Option<barkdown.paths.Stamp> = .None
 }

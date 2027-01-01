@@ -1,0 +1,110 @@
+/// Reading with an agent: notes under the text they are about, and the bar with
+/// what the reader can do. Plain on purpose, until it has shown its worth.
+namespace barkdown.view
+
+/// Above the first note, and between two.
+priv const NOTE_GAP: f32 = 8.0
+
+/// Where a note is written.
+pub fn review_field() -> ui.Id { ui.key("root").child("review").child("q") }
+
+/// The block that each note stands under.
+priv fn note_places(app: barkdown.state.App) -> Vec<u64> {
+    let doc = app.file().doc
+    if app.file().review is .Some(r) { [n.place(doc.text, doc.blocks) for n in r.notes.list] } else { [] }
+}
+
+/// The notes under block `ix`.
+priv fn notes_on(places: Vec<u64>, ix: u64) -> Vec<u64> { [k for k in 0..places.len() if places[k] == ix] }
+
+/// Draws `notes` under block `ix`. Answers how tall they are, with the space below.
+priv fn draw_notes(app: barkdown.state.App, ix: u64, notes: Vec<u64>, width: f32, mut v: ui.View<Msg>) -> f32 {
+    if notes.is_empty() { return 0.0 }
+    let space = barkdown.layout.SPACE * app.look().scale
+    let h = space
+    v.col("under${ix}", ui.Box { w: .Fill, pad: bottom_pad(space) }) { mut v => h += draw_each(app, ix, notes, width, mut v) }
+    h
+}
+
+/// Draws the notes about the list item that was just drawn. Notes on an item in it
+/// are there already.
+fn Pen.render_item_notes(mut p: Pen, width: f32, mut v: ui.View<Msg>) -> f32 {
+    if p.notes.is_empty() { return 0.0 }
+    let .Some(r) = p.app.file().review else { return 0.0 }
+    let (here, later) = (std.Vec.new<u64>(), std.Vec.new<u64>())
+    for k in p.notes { if r.notes.list[k].at < p.item_end { here.push(k) } else { later.push(k) } }
+    p.notes = move later
+    if here.is_empty() { 0.0 } else { draw_each(p.app, p.block, here, width, mut v) }
+}
+
+priv fn draw_each(app: barkdown.state.App, ix: u64, notes: Vec<u64>, width: f32, mut v: ui.View<Msg>) -> f32 {
+    let .Some(r) = app.file().review else { return 0.0 }
+    let gap = NOTE_GAP * app.look().scale
+    let h: f32 = 0.0
+    v.col("notes", ui.Box { w: .Fill }) { mut v =>
+        for k in notes {
+            // What it draws is no part of the document.
+            let ink = Pen { app, block: ix, is_note: true }
+            v.col_ix(k, ui.Box { w: .Fill, pad: top_left(0.0, gap) }) { mut v => h += gap + ink.render(note_node(r.notes.list[k]), Spot { width }, mut v) }
+        }
+    }
+    // A click here is not one on the text around it.
+    v.on_input(|move ev| if ev.kind is .Down { .. } { .Send(Msg.Review(.Stay)) } else { .Take })
+    h
+}
+
+priv fn plain(text: str) -> Vec<barkdown.blocks.Run> { [barkdown.blocks.Run { text: text.clone() }] }
+
+/// A note in the shape of a callout, which has a label and a colour.
+priv fn note_node(n: barkdown.review.Note) -> barkdown.blocks.Node {
+    if !n.asks { return .Callout { kind: .Important, label: plain("Your comment, sent at Done"), apart: false, children: [.Para { runs: plain(n.text) }] } }
+    let children: Vec<barkdown.blocks.Node> = [.Para { runs: plain(n.text) }]
+    if n.answer.is_empty() {
+        children.push(.Para { runs: [barkdown.blocks.Run { text: "No answer yet", style: barkdown.blocks.RunStyle { italic: true } }] })
+    } else {
+        for b in move barkdown.blocks.parse_blocks(n.answer) { children.push(b.node) }
+    }
+    .Callout { kind: .Note, label: plain("You asked"), apart: false, children }
+}
+
+priv fn draw_review(app: barkdown.state.App, r: barkdown.review.Review, mut v: ui.View<Msg>) {
+    let look = app.look()
+    let font = bar_font(look, STATUS_PT)
+    v.row("review", bar_box(look, mut v)) { mut v =>
+        let action = action_style(look, mut v)
+        let text = v.style(ui.Style { color: .Some(paper(look.light)), font })
+        let cells = cells_in(v.vp().w - 2.0 * SIDE_PAD, font, mut v)
+        if r.draft is .Some(d) {
+            let about = if d.about.is_empty() { "the whole brief" } else { "“${d.about.replace("\n", " ")}”" }
+            v.text("what", "${if d.asks { "Ask" } else { "Comment" }} on ${ui.tokens.fit(about, std.num.min(cells / 3, 40), .Right)}", text)
+            v.field("q", if d.asks { "Your question goes to the agent at once" } else { "The agent gets this at Done" }, d.text, box_field(d.text, look, mut v), |move text| Msg.Review(.Draft { text }))
+            v.on_key(.Enter, ui.Mods {}, Msg.Review(.Send))
+            v.on_key(.Escape, ui.Mods {}, Msg.Review(.Cancel))
+            button("send", if d.asks { "Ask" } else { "Add" }, Msg.Review(.Send), action, mut v)
+            button("cancel", "Cancel", Msg.Review(.Cancel), action, mut v)
+            return
+        }
+        if r.is_warned {
+            v.text("what", "Still open: ${what_is_open(app, r)}.", text)
+            v.space()
+            button("stay", "Keep reading", Msg.Review(.Stay), action, mut v)
+            button("done", "Done anyway", Msg.Review(.Done), action, mut v)
+            return
+        }
+        v.text("what", ui.tokens.fit(if r.has_agent() { "An agent is listening. Select text or click a part first." } else { "No agent is listening. Your notes are kept for it." }, cells - std.num.min(cells, 36), .Right), text)
+        v.space()
+        button("ask", "Ask", Msg.Review(.Begin { asks: true }), action, mut v)
+        button("comment", "Comment", Msg.Review(.Begin { asks: false }), action, mut v)
+        button("done", if r.notes.list.is_empty() { "Got it" } else { "Done" }, Msg.Review(.Done), action, mut v)
+    }
+}
+
+/// What Done would leave open: "2 decisions, 1 question without an answer", or "".
+pub fn what_is_open(app: barkdown.state.App, r: barkdown.review.Review) -> str {
+    let parts: Vec<str> = []
+    let decisions = barkdown.review.open_decisions(app.file().doc.blocks).len()
+    let questions = r.unanswered()
+    if decisions > 0 { parts.push("${decisions} decision${if decisions == 1 { "" } else { "s" }}") }
+    if questions > 0 { parts.push("${questions} question${if questions == 1 { "" } else { "s" }} without an answer") }
+    std.text.join(parts, ", ")
+}

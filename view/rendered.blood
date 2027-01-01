@@ -18,6 +18,12 @@ struct Pen {
     block: u64
     tasks: u64 = 0
     rows: Vec<barkdown.layout.RenderedRow> = []
+    /// Draws one of those: its boxes are not the document's, so nothing to tick.
+    is_note: bool = false
+    /// Notes of a review that are still to draw in this block, and where the list
+    /// item that is being drawn ends.
+    notes: Vec<u64> = []
+    item_end: u64 = std.u64.MAX
 }
 
 /// Where a node draws inside its block, and how its text sits.
@@ -131,8 +137,10 @@ priv fn Pen.render_list(mut p: Pen, items: Vec<barkdown.blocks.Item>, marks: Vec
     if items.any({ item => !(item.task is .None) }) { indent = std.num.max(indent, space + TASK_W) }
     let sunk = top_left(0.0, 2.0 * sink(look, barkdown.layout.BODY_PT * look.scale))
     let y = at.y
+    let list_end = p.item_end
     for i in 0..items.len() {
         let h = line_h
+        p.item_end = if i + 1 < items.len() { barkdown.blocks.first_source(items[i + 1].children) ?? list_end } else { list_end }
         let after = if i + 1 < items.len() { gap } else { 0.0 }
         v.row_ix(i, ui.Box { w: .Fixed(at.width), align: .Start, pad: bottom_pad(after) }) { mut v =>
             v.row("k", ui.Box { w: .Fixed(indent), h: .Fixed(line_h), align: .Center, pad: sunk }) { mut v =>
@@ -146,10 +154,12 @@ priv fn Pen.render_list(mut p: Pen, items: Vec<barkdown.blocks.Item>, marks: Vec
             }
             v.col("c", ui.Box { w: .Fixed(at.width - indent), min_h: line_h }) { mut v =>
                 h = std.num.max(h, p.render_all(items[i].children, .Some(gap), Spot { x: at.x + indent, y, width: at.width - indent, ..at }, mut v))
+                h += p.render_item_notes(at.width - indent, mut v)
             }
         }
         y += h + after
     }
+    p.item_end = list_end
     y - at.y
 }
 
@@ -157,7 +167,7 @@ priv fn Pen.render_task_box(mut p: Pen, checked: bool, mut v: ui.View<Msg>) {
     let look = p.app.look()
     let color = if checked { paper(look.light) } else { faint(look.light) }
     v.system_symbol("t${p.tasks}", if checked { "checkmark.circle.fill" } else { "circle" }, TASK_W, 15.0, 2, .Color { color })
-    v.on_click(Msg.ToggleTask { block: p.block, task: p.tasks })
+    if !p.is_note { v.on_click(Msg.ToggleTask { block: p.block, task: p.tasks }) }
     p.tasks += 1
 }
 

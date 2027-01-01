@@ -15,6 +15,7 @@ pub enum Msg {
     Write { block: u64, at: u64 }
     Find(FindMsg)
     Language(LanguageMsg)
+    Review(ReviewMsg)
     /// Moves the page, not the caret.
     Travel(barkdown.state.Travel)
     Scrollbar(ScrollbarMsg)
@@ -94,6 +95,19 @@ pub enum LanguageMsg {
     /// Click on a language in it.
     Pick { at: u64 }
     Close
+}
+
+/// Reading with an agent.
+@derive(Eq, Show)
+pub enum ReviewMsg {
+    /// A note on what is selected, or on the block that was clicked last.
+    Begin { asks: bool }
+    Draft { text: str }
+    Send
+    Cancel
+    Done
+    /// Not done after all, or a click on a note: nothing happens.
+    Stay
 }
 
 /// The open find box.

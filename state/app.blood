@@ -58,6 +58,10 @@ pub enum Work {
     KeepMine
     LoadTheirs
     FollowLink(str)
+    /// Writes the notes of a review where the agent looks for them.
+    KeepNotes
+    /// The reader is done: the file is saved and the agent gets everything.
+    FinishReview
     Close
     Quit
     /// The answers to the question about unsaved text.

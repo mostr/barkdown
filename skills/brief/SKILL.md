@@ -18,7 +18,7 @@ Write to `docs/briefs/<topic>.md`, unless the project keeps such documents elsew
 **Before the work**
 1. Look at how things are now. Reproduce the bug, run the check, read the source. Try it on your own copy with its own settings, not on what the user has open. Limit the time of a command that may hang, and stop only what you started.
 2. Ask the user about what you cannot find out and cannot leave as a decision in the brief.
-3. Write the brief, give the user its path and name the open decisions.
+3. Write the brief and have the user read it, see below. Name the open decisions.
 4. While a decision is open, build nothing that depends on it. Silence is not a yes. A brief with no open decision informs, and does not hold up the work.
 
 **During the work**
@@ -28,6 +28,17 @@ Write to `docs/briefs/<topic>.md`, unless the project keeps such documents elsew
 **After the work**
 - Check the result against the brief, not against your own notes. For anything visible, look at the real thing: tests can pass while it is missing.
 - Add the outcome. Set the status and the date.
+
+**Having it read**
+
+Where the command `barkdown` knows `--review`, run `barkdown --review <file>` so that you see each line as it comes, in the background. The user asks on the page and you answer at once:
+
+- It prints `question 1, on "...": ...`. Answer in a few sentences with `barkdown --reply <file> 1`, and the answer on standard input (`<<'END'`), as quotes in the shell would change it. Look things up if you have to, but do not start other work meanwhile.
+- A question is not a request. Change nothing because of it, and leave the file alone until the command ends.
+- At the end it prints all comments and the decisions that are still open. Read the file again for the ticked boxes, then update the brief.
+- If it stops early, start it again: it goes on where it was. If it says that the user closed the file, ask them first.
+
+Otherwise give the user the path.
 
 ## What it says
 

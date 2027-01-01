@@ -12,7 +12,7 @@ pub fn perform(mut app: barkdown.state.App, job: barkdown.state.Job) needs { std
         .Quit => return leave(mut app, .None)
         .SaveFirst => return save_asked(mut app)
         .DropText => return drop_asked(mut app)
-        .Save | .SaveAs | .KeepMine | .LoadTheirs | .FollowLink(_) => ()
+        .Save | .SaveAs | .KeepMine | .LoadTheirs | .FollowLink(_) | .KeepNotes | .FinishReview => ()
     }
     // The file may have been closed since.
     let .Some(ix) = app.find_file(job.file) else { return }
@@ -26,6 +26,8 @@ pub fn perform(mut app: barkdown.state.App, job: barkdown.state.Job) needs { std
             tell(mut app, ix, if taken { "Loaded the file - Cmd+Z brings yours back" } else { "The file cannot be read as text" })
         }
         .FollowLink(target) => follow_link(mut app, ix, target)
+        .KeepNotes => keep_notes(mut app, ix)
+        .FinishReview => finish_review(mut app, ix)
         _ => ()
     }
     // Any of these may have settled the file a close is waiting for.

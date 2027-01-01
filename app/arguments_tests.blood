@@ -7,7 +7,7 @@ fn files_in(typed: str) -> str {
     for f in barkdown.app.read_arguments(typed.split(" ")).files { out = "${out}${f}|" }
     out
 }
-fn refused_in(typed: str) -> str { barkdown.app.read_arguments(typed.split(" ")).unknown ?? "" }
+fn refused_in(typed: str) -> str { (barkdown.app.read_arguments(typed.split(" ")).problem ?? "").replace("unknown flag ", "") }
 
 test "a flag that Barkdown does not know is named, wherever it stands" {
     for (typed, flag) in [
@@ -25,4 +25,14 @@ test "settings that macOS and its users pass are let through, and their values a
     for typed in ["-psn_0_12345 notes.md", "-AppleLanguages (pl) notes.md", "notes.md -NSQuitAlwaysKeepsWindows NO", "notes.md -ApplePersistenceIgnoreState"] {
         assert refused_in(typed) == "" && files_in(typed) == "notes.md|"
     }
+}
+test "the commands for agents take their file, and say what is missing" {
+    let review = barkdown.app.read_arguments(["--review", "a.md"])
+    assert review.task == .Review && review.files == ["a.md"]
+    let reply = barkdown.app.read_arguments(["--reply", "a.md", "2", "- one\n- --two"])
+    assert reply.task == .Reply { number: 2, answer: .Some("- one\n- --two") } && reply.files == ["a.md"]
+    // The answer comes from standard input then.
+    assert barkdown.app.read_arguments(["--reply", "a.md", "2"]).task == .Reply { number: 2, answer: .None }
+    for typed in ["--review", "--review a.md b.md"] { assert refused_in(typed) == "--review needs one file" }
+    for typed in ["--reply", "--reply a.md", "--reply a.md one x", "--reply a.md 1 two words"] { assert refused_in(typed).starts_with("--reply needs the file") }
 }

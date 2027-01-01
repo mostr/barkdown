@@ -4,25 +4,55 @@ namespace barkdown.app
 pub struct Arguments {
     /// As they were typed.
     files: Vec<str>
-    /// The first flag that nobody knows.
-    unknown: Option<str>
+    pub task: Task = .Open
+    /// What is wrong with them, if anything.
+    problem: Option<str> = .None
+}
+
+/// What to do with the files.
+@derive(Eq, Show)
+pub enum Task {
+    Open
+    /// For agents: have the user read the file, and hear what they ask and say.
+    Review
+    /// For agents: the answer to a question asked in a review.
+    /// Without the answer here it comes from standard input.
+    Reply { number: u64, answer: Option<str> }
 }
 
 pub fn read_arguments(args: [str]) -> Arguments {
     let files: Vec<str> = []
+    let task: Task = .Open
     let is_value = false
-    for a in args {
+    for i in 0..args.len() {
+        let a = args[i]
         if is_value {
             is_value = false
+        } else if a == "--review" {
+            task = .Review
+        } else if a == "--reply" {
+            // An answer may start with a dash, so this takes all that follows.
+            return read_reply(args[i + 1..])
         } else if is_setting(a) {
             is_value = true
         } else if a.starts_with("-") {
             // macOS numbers the apps it starts.
-            if !a.starts_with("-psn_") { return Arguments { files: [], unknown: .Some(a.clone()) } }
+            if !a.starts_with("-psn_") { return wrong("unknown flag ${a}") }
         } else if !a.is_empty() { files.push(a.clone()) }
     }
-    Arguments { files, unknown: .None }
+    if task is .Review && files.len() != 1 { return wrong("--review needs one file") }
+    Arguments { files, task }
 }
+
+priv fn read_reply(args: [str]) -> Arguments {
+    let usage = "--reply needs the file and the number of the question, then the answer as one argument or from standard input"
+    if args.len() != 2 && args.len() != 3 { return wrong(usage) }
+    let parsed: Option<u64> = try std.num.parse_u64(args[1])
+    let .Some(number) = parsed else { return wrong(usage) }
+    Arguments { files: [args[0].clone()], task: .Reply { number, answer: if args.len() == 3 { .Some(args[2].clone()) } else { .None } } }
+}
+
+priv fn wrong(problem: str) -> Arguments { Arguments { files: [], problem: .Some(problem.clone()) } }
 
 /// Whether `arg` sets something of macOS for this one start, as in
 /// `-AppleLanguages (pl)`. AppKit reads these itself.
@@ -35,9 +65,11 @@ priv fn is_setting(arg: str) -> bool {
     false
 }
 
-/// What the terminal says about `flag`, which nobody knows.
-pub fn refusal(flag: str) -> str {
-    "barkdown: unknown flag ${flag}
+/// What the terminal says about a wrong command.
+pub fn refusal(problem: str) -> str {
+    "barkdown: ${problem}
 Usage: barkdown [file ...]
+       barkdown --review file                     for agents: the user reads it and asks
+       barkdown --reply file number \"answer\"     for agents: answers a question
 For a file whose name starts with a dash, write ./ before it: barkdown ./-notes.md"
 }

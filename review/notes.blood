@@ -1,0 +1,96 @@
+/// Reading a brief with an agent. The window and the commands that the agent runs
+/// meet in a folder beside the settings, one for each brief, with a folder in it
+/// for each reading: what the brief said, the notes, and the answers. Whatever
+/// ends in the middle, the other side finds all of it there.
+namespace barkdown.review
+
+/// What the reader has to say about a part of the page.
+@derive(std.Json)
+pub struct Note {
+    pub number: u64
+    /// A question goes to the agent at once, a comment with all others at Done.
+    pub asks: bool
+    /// The block it stands under, and its source then, to find it again.
+    pub block: u64
+    /// Where in the block it is about.
+    pub at: u64
+    pub source: str
+    /// The words it is about; "" for the whole brief.
+    pub about: str
+    pub text: str
+    pub answer: str
+}
+
+@derive(std.Json)
+pub struct Notes { pub done: bool, pub list: Vec<Note> }
+
+/// The folder for the brief at `path`, given where the config file is.
+pub fn folder_of(config: str, path: str) -> str needs { std.sys.Fs } {
+    let real = std.sys.Fs.resolve(path) ?? path.clone()
+    std.path.join(std.path.parent(config) ?? "/", "reviews/${barkdown.paths.short_hash(real)}")
+}
+
+/// Files of a reading.
+priv const NOTES: str = "notes.json"
+/// The agent has heard that the reader is done.
+priv const TAKEN: str = "taken"
+/// Not empty when the file was closed before that.
+priv const LEFT: str = "left"
+/// In the folder of the brief: the number of the newest reading, and a number that
+/// grows for as long as an agent listens.
+priv const NEWEST: str = "newest"
+priv const BEAT: str = "beat"
+
+priv fn reply_file(number: u64) -> str { "reply-${number}" }
+
+/// The text of a file; `.None` when there is none.
+priv fn text_at(folder: str, name: str) -> Option<str> needs { std.sys.Fs } {
+    try { Option.Some(std.sys.Fs.read_text(std.path.join(folder, name))?) } catch {
+        std.sys.IoError { .. } => Option<str>.None
+        std.Malformed { .. } => Option<str>.None
+    }
+}
+
+priv fn put(folder: str, name: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(folder)?
+    barkdown.paths.write_text(std.path.join(folder, name), text)?
+}
+
+/// The folder of the newest reading of the brief that `folder` is for.
+priv fn newest(folder: str) -> Option<str> needs { std.sys.Fs } {
+    if text_at(folder, NEWEST) is .Some(n) && !n.trim().is_empty() { .Some(std.path.join(folder, n.trim())) } else { .None }
+}
+
+priv fn notes_in(reading: str) -> Notes needs { std.sys.Fs } {
+    let none = Notes { done: false, list: [] }
+    let .Some(text) = text_at(reading, NOTES) else { return none }
+    try { std.json.decode<Notes>(text)? } catch { std.json.Bad { .. } => none }
+}
+
+/// The questions in `blocks` that nobody has answered yet: what follows
+/// "Decision:" in a heading, when none of the boxes below it is ticked.
+pub fn open_decisions(blocks: Vec<barkdown.blocks.Block>) -> Vec<str> {
+    let out: Vec<str> = []
+    let title = ""
+    let (has_box, is_made) = (false, false)
+    for b in blocks {
+        match b.node {
+            .Heading { runs, .. } => {
+                if has_box && !is_made { out.push(title.clone()) }
+                has_box = false
+                is_made = false
+                title = ""
+                let text = ""
+                for r in runs { text.push(r.text) }
+                if text.starts_with("Decision:") { title = text["Decision:".len()..].trim().clone() }
+            }
+            .List { items, .. } if !title.is_empty() => for item in items {
+                has_box = has_box || !(item.task is .None)
+                is_made = is_made || item.task is .Checked
+            }
+            _ => ()
+        }
+    }
+    if has_box && !is_made { out.push(title) }
+    out
+}

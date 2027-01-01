@@ -73,6 +73,17 @@ barkdown notes.md ideas.md      # when ~/.local/bin is in your PATH
 
 The prompt comes back at once, also in a script. A flag it does not know is named, and nothing opens. When Barkdown is running already, its window takes the files.
 
+### With an agent
+
+An agent can ask you to read a file, answer your questions while you read, and get all your comments at the end:
+
+```sh
+barkdown --review plan.md               # opens it, prints your questions, and at Done your comments
+barkdown --reply plan.md 1 "Because…"   # puts an answer beside question 1
+```
+
+In the window, select some text or click a part, then press Cmd+Enter to ask or Enter to comment. Notes are kept beside Barkdown's settings, never in your file. The [brief skill](skills/brief/SKILL.md) tells an agent how to use this.
+
 ## Using it
 
 | | |

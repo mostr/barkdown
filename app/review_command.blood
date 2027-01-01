@@ -1,0 +1,72 @@
+/// The commands that an agent runs: `--review` and `--reply`.
+namespace barkdown.app
+
+/// How often to look for a question, and how many looks there are to a sign of
+/// life for the window.
+priv const LOOK_MS: u32 = 250
+priv const BEAT_EVERY: u64 = 4
+
+priv const NO_ROOM: str = "the folder for reviews, beside the settings, cannot be written"
+
+/// Shows `path` to the user and prints what they ask, a line for each question,
+/// until they are done; then all they have to say.
+priv fn review(config: str, name: [u8], path: str) -> u8 needs { Mac, std.sys.Fs, std.sys.Stdio } {
+    let read: Option<str> = try std.sys.Fs.read_text(path)
+    let .Some(brief) = read else { return failed("could not read ${path}") }
+    let .Ok(l) = try barkdown.review.listen(barkdown.review.folder_of(config, path), brief) else { return failed(NO_ROOM) }
+    if (try l.beat()).is_err() { return failed(NO_ROOM) }
+    // Opened after that, so that the window finds the review.
+    if !Mac.hand_over(name, packed_paths([path.clone()]).view_of()) && !Mac.start_for(std.bytes.of_str(path)) { return failed("could not open a window") }
+    if !say(briefing(path)) { return 1 }
+    let looks: u64 = 0
+    while Mac.wait(LOOK_MS) {
+        for q in l.questions() { if !say("${q}\n") { return 1 } }
+        if l.outcome() is .Some(outcome) {
+            // Else the next review goes on here, and nothing is lost.
+            if !say(outcome) { return 1 }
+            return if (try l.take()).is_ok() { 0 } else { failed(NO_ROOM) }
+        }
+        if l.is_left() {
+            let _ = say("stopped: the user closed the file before they were done. Their notes are kept. Ask the user; the same command goes on where they stopped.\n")
+            return 1
+        }
+        looks += 1
+        if looks % BEAT_EVERY == 0 && (try l.beat()).is_err() { return failed(NO_ROOM) }
+    }
+    1
+}
+
+priv fn reply(config: str, path: str, number: u64, given: Option<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let read = if given is .Some(text) { Option.Some(text.clone()) } else { read_input() }
+    let .Some(answer) = read else { return failed("the answer is not text") }
+    let .Ok(why) = try barkdown.review.reply(barkdown.review.folder_of(config, path), number, answer) else { return failed("the answer could not be saved") }
+    if why.is_empty() { 0 } else { failed(why) }
+}
+
+/// Everything on standard input.
+priv fn read_input() -> Option<str> needs { std.sys.Stdio } {
+    let raw = std.bytes.Bytes.new()
+    while (try { std.sys.Stdio.read_in(mut raw)? } catch { std.sys.IoError { .. } => 0 }) > 0 {}
+    let text: Option<str> = try raw.to_str()
+    text
+}
+
+/// What the agent has to know.
+priv fn briefing(path: str) -> str {
+    "The user is reading ${path} now.
+Questions appear here, a line for each. Answer each at once, in a few sentences, as the user reads on meanwhile:
+  barkdown --reply '${path.replace("'", "'\\''")}' NUMBER <<'END'
+  ANSWER
+  END
+A question is not a request: answer it and change nothing because of it.
+Leave the file alone until this command ends. It ends when the user is done, and then prints all comments.
+"
+}
+
+/// False when nobody reads it.
+priv fn say(text: str) -> bool needs { std.sys.Stdio } { (try std.sys.Stdio.write_out(std.bytes.of_str(text))).is_ok() }
+
+priv fn failed(why: str) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("barkdown: ${why}")
+    1
+}

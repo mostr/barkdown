@@ -3,19 +3,24 @@
 #include <fcntl.h>
 #include <limits.h>
 #include <mach-o/dyld.h>
+#include <poll.h>
 #include <spawn.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/wait.h>
 #include <unistd.h>
+
+// Starts this program anew with `args`, apart from whatever started this one.
+// AppKit cannot live in a fork, so it is a fresh start in the same folder.
+static pid_t start_apart(char *const *args);
+
+// Set for a process that is apart already.
+static const char *const DETACHED = "BARKDOWN_DETACHED";
 
 // Started from a terminal, a script or an agent, the app goes on in a process of
 // its own, so the command comes back and the window does not close with whatever
-// started it. AppKit cannot live in a fork: the program is started anew, with
-// the same arguments and folder. True when that worked and this process should
-// end.
+// started it. True when that worked and this process should end.
 bool barkdown_detach(void) {
-    // Set for the new process, which does not do this again.
-    static const char *const DETACHED = "BARKDOWN_DETACHED";
     bool done = getenv(DETACHED) != NULL;
     unsetenv(DETACHED);
     // Finder, the Dock and `open` have macOS itself start it, which is process 1,
@@ -24,9 +29,38 @@ bool barkdown_detach(void) {
     // background, but that is still in the group of the shell.
     bool by_macos = getppid() == 1 && getpgrp() == getpid();
     if (done || by_macos) return false;
+    setenv(DETACHED, "1", 1);
+    pid_t pid = start_apart(*_NSGetArgv());
+    unsetenv(DETACHED);
+    return pid > 0;
+}
+
+// Starts Barkdown for the file at `path`, for a command that goes on itself.
+bool barkdown_start_for(const uint8_t *path, size_t len) {
+    char file[PATH_MAX];
+    if (len >= sizeof file) return false;
+    memcpy(file, path, len);
+    file[len] = 0;
+    char *args[] = { (*_NSGetArgv())[0], file, NULL };
+    // That one starts the window apart and ends. So the window is nobody's child,
+    // and stays when everything that the agent started is stopped.
+    pid_t pid = start_apart(args);
+    int status = 0;
+    return pid > 0 && waitpid(pid, &status, 0) == pid && WIFEXITED(status) && WEXITSTATUS(status) == 0;
+}
+
+// Waits `ms`. False when nobody can read any more what this process prints,
+// because the program that started it is gone.
+bool barkdown_wait(uint32_t ms) {
+    usleep(ms * 1000);
+    struct pollfd out = { .fd = STDOUT_FILENO, .events = POLLOUT };
+    return poll(&out, 1, 0) <= 0 || !(out.revents & (POLLHUP | POLLERR | POLLNVAL));
+}
+
+static pid_t start_apart(char *const *args) {
     char path[4096];
     uint32_t size = sizeof path;
-    if (_NSGetExecutablePath(path, &size) != 0) return false;
+    if (_NSGetExecutablePath(path, &size) != 0) return 0;
     // macOS names a program without a bundle by its file: the Dock and the app
     // switcher as it is on disk, which is why it is built as "Barkdown", others
     // as it was started, which users type in lowercase or through a link. Disks
@@ -42,23 +76,21 @@ bool barkdown_detach(void) {
     }
     posix_spawn_file_actions_t files;
     posix_spawnattr_t attr;
-    if (posix_spawn_file_actions_init(&files) != 0) return false;
+    if (posix_spawn_file_actions_init(&files) != 0) return 0;
     if (posix_spawnattr_init(&attr) != 0) {
         posix_spawn_file_actions_destroy(&files);
-        return false;
+        return 0;
     }
     // Nobody waits for the end of what the new process could print.
     int bad = posix_spawn_file_actions_addopen(&files, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
     bad |= posix_spawn_file_actions_addopen(&files, STDOUT_FILENO, "/dev/null", O_WRONLY, 0);
     bad |= posix_spawn_file_actions_addopen(&files, STDERR_FILENO, "/dev/null", O_WRONLY, 0);
     bad |= posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETSID | POSIX_SPAWN_CLOEXEC_DEFAULT);
-    bad |= setenv(DETACHED, "1", 1);
     pid_t pid = 0;
-    bool ok = bad == 0 && posix_spawn(&pid, path, &files, &attr, *_NSGetArgv(), *_NSGetEnviron()) == 0;
+    bool ok = bad == 0 && posix_spawn(&pid, path, &files, &attr, args, *_NSGetEnviron()) == 0;
     posix_spawnattr_destroy(&attr);
     posix_spawn_file_actions_destroy(&files);
-    unsetenv(DETACHED);
-    return ok;
+    return ok ? pid : 0;
 }
 
 // Goes to where the assets are, beside the program or in its bundle: they are
