@@ -23,12 +23,20 @@ pub struct Changes {
     version: Option<u64> = .None
     /// The stretches of marks with nothing unchanged between them.
     pub runs: Vec<Run> = []
-    /// The stretch that was gone to last, and the one whose box is open.
+    /// The stretch that was gone to last, and the one whose balloon is open.
     pub at: Option<u64> = .None
     pub open: Option<u64> = .None
-    /// Where a long one was clicked, below its upper end.
+    /// The one that the pointer is on and since when, and since when it is on neither
+    /// the line nor the balloon.
+    pub near: Option<u64> = .None
+    pub since: u64 = 0
+    pub left: Option<u64> = .None
+    /// Where a long one was pointed at, below its upper end; how much higher than
+    /// usual the balloon is, and the draws until that is known.
     pub open_at: f32 = 0.0
-    /// What is selected in the box, from where the pointer was pressed to where it is.
+    pub lift: f32 = 0.0
+    pub unplaced: u64 = 0
+    /// What is selected in the balloon, from where the pointer was pressed to where it is.
     pub selection: Option<(u64, u64)> = .None
     pub is_selecting: bool = false
 }
@@ -170,23 +178,25 @@ priv fn runs_of(marks: Vec<Mark>) -> Vec<Run> {
     out
 }
 
-/// Closes the box.
+/// Closes the balloon.
 pub fn Changes.fold(mut c: Changes) {
     c.open = .None
     c.selection = .None
     c.is_selecting = false
+    c.left = .None
+    c.near = .None
 }
 
-/// Opens the box of stretch `at`, or closes it.
-pub fn Changes.toggle(mut c: Changes, at: u64, y: f32 = 0.0) {
-    let was_open = c.open == .Some(at)
+/// Opens the balloon of stretch `k`, pointed at `y` below its upper end.
+pub fn Changes.show(mut c: Changes, k: u64, y: f32) {
     c.fold()
-    c.at = .Some(at)
+    c.open = .Some(k)
     c.open_at = y
-    if !was_open { c.open = .Some(at) }
+    c.lift = 0.0
+    c.unplaced = 3
 }
 
-/// Selects in the box, from offset `at` of its text on, or from before up to it.
+/// Selects in the balloon, from offset `at` of its text on, or from before up to it.
 pub fn Changes.select(mut c: Changes, at: u64, extend: bool) {
     let from = if extend && c.selection is .Some((a, _)) { a } else { at }
     c.selection = .Some((from, at))

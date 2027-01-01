@@ -1,0 +1,72 @@
+/// The balloon beside a change: it opens where the pointer rests on the line, stays
+/// while the pointer is on either, and goes when it is on neither.
+namespace barkdown.app
+
+/// A pointer on its way across the margin opens nothing, and one on its way from
+/// the line into the balloon has this long for it.
+priv const OPEN_AFTER_NS: u64 = 120_000_000
+priv const CLOSE_AFTER_NS: u64 = 300_000_000
+/// Kept free between the balloon and the end of the page's visible part.
+priv const BALLOON_ROOM: f32 = 8.0
+
+/// Does what the place of the pointer asks for. True when it shows.
+pub fn follow_pointer(w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.App, now: u64) -> bool {
+    let is_dragging = app.file().dragging
+    let .Some(c) = std.mem.replace(mut app.files[app.active].changes, .None) else { return false }
+    let changed = follow_in(w, mut c, is_dragging, now)
+    app.files[app.active].changes = .Some(move c)
+    changed
+}
+
+priv fn follow_in(w: ui.Scene<barkdown.view.Msg>, mut c: barkdown.changes.Changes, is_dragging: bool, now: u64) -> bool {
+    let (x, y) = (w.eph.pointer_x, w.eph.pointer_y)
+    let page = w.rect_of(barkdown.view.scroll_id()) ?? ui.Rect.new(0.0, 0.0, 0.0, 0.0)
+    let over: Option<(u64, ui.Rect)> = .None
+    if page.contains(x, y) { for k in 0..c.runs.len() { if over is .None && w.rect_of(barkdown.view.change_id(k)) is .Some(r) && r.contains(x, y) { over = .Some((k, r)) } } }
+    let line: Option<u64> = if over is .Some((k, _)) { .Some(k) } else { .None }
+    if c.open is .Some(k) {
+        let box = w.rect_of(barkdown.view.why_id())
+        let is_in = if box is .Some(b) { page.contains(x, y) && b.contains(x, y) } else { false }
+        if is_in || c.is_selecting || line == .Some(k) { c.left = .None } else if c.left is .Some(since) {
+            if now - since >= if line is .Some(_) { OPEN_AFTER_NS } else { CLOSE_AFTER_NS } {
+                c.fold()
+                return true
+            }
+        } else { c.left = .Some(now) }
+        // How tall it is shows once its text is measured, which takes a draw or two.
+        if c.unplaced > 0 {
+            c.unplaced -= 1
+            if c.unplaced == 0 && box is .Some(b) { c.lift = lift_of(b, w.rect_of(barkdown.view.change_id(k)) ?? b, page) }
+            return true
+        }
+        return false
+    }
+    if is_dragging || line != c.near {
+        let had = c.near
+        c.near = if is_dragging { .None } else { line }
+        c.since = now
+        return c.near != had
+    }
+    let .Some((k, r)) = over else { return false }
+    if now - c.since < OPEN_AFTER_NS { return false }
+    c.show(k, y - r.y)
+    true
+}
+
+/// How much higher than below its line the balloon goes to be seen as a whole:
+/// above the line if it fits there, else as far as needed.
+priv fn lift_of(box: ui.Rect, line: ui.Rect, page: ui.Rect) -> f32 {
+    let over = box.y + box.h + BALLOON_ROOM - page.y - page.h
+    if over <= 0.0 { return 0.0 }
+    let above = line.y - BALLOON_ROOM - box.h
+    if box.y >= line.y + line.h && above >= page.y { box.y - above } else { std.num.min(over, std.num.max(box.y - page.y, 0.0)) }
+}
+
+/// How long until the balloon may have to open or close, when nothing else happens.
+pub fn balloon_rest(app: barkdown.state.App, now: u64) -> Option<u64> {
+    let .Some(c) = app.file().changes else { return .None }
+    let due = if c.open is .Some(_) {
+        if c.left is .Some(since) { since + CLOSE_AFTER_NS } else { return .None }
+    } else if c.near is .Some(_) { c.since + OPEN_AFTER_NS } else { return .None }
+    .Some(due - std.num.min(now, due))
+}

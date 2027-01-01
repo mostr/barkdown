@@ -38,7 +38,7 @@ Where the command `barkdown` knows `--review`, run `barkdown --review <file>` so
 - At the end it prints all comments and the decisions that are still open. Read the file again for the ticked boxes, then update the brief.
 - **Change only what a comment asks for, where it asks for it.** Leave all other text as it is, word for word: the reader knows it already and should not have to read it again. If something else has to change because of it, or could be better, say so and let them decide.
 - **Say what became of each comment** as soon as you are through with it: `barkdown --done <file> 3` or `barkdown --not-done <file> 3`, with a few words on standard input on what you changed, or why not. The user sees it beside the comment. For each part of the file that you changed for it, add `--at "a few words of the new text"`, so that the line beside that part names the comment. Say done only for what you did, and not done rather than nothing.
-- **Say why you changed anything else:** `barkdown --why <file> "The reason, in one sentence" --at "words of the part"`. The user reads it when they click the line beside the change.
+- **Say why you changed anything else:** `barkdown --why <file> "The reason, in one sentence" --at "words of the part"`. The user reads it when they point at the line beside the change.
 - The next review waits until each comment has an answer and each change a reason, and brings back those that were not done.
 - `barkdown --status <file> "Working on your second comment"` says what you are at. Keep it to this file and this review, as it stands in the panel in your name. What you do next belongs in the chat.
 - When the file is ready to be read again, run `barkdown --review <file>` again.

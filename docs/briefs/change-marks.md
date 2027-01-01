@@ -78,9 +78,9 @@ Built as decided: a click on a line opens the old text, and the lines stay until
 **Added after the reader tried it:**
 
 - **One line for a stretch** of changes with nothing unchanged in between, and the count and N go by stretches.
-- **All of the margin takes the click,** and shows it when the pointer is there.
-- **The box says why.** It names my comment that led to the change, with a way to its card, or the agent's own reason. An agent cannot begin the next round before each change has one. In a file without a review the reason is not known, and the box says so.
-- **Its text can be selected and copied.** Esc or a click outside closes it, and only the next Esc clears the lines.
+- **Pointing is enough.** The balloon opens when the pointer rests on the line or the margin beside it, and goes when the pointer leaves both. So the click from the first decision is gone.
+- **The balloon says why it changed.** It names my comment that led to the change, with a way to its card, or the agent's own reason. An agent cannot begin the next round before each change has one. In a file without a review the reason is not known, and the balloon says so.
+- **Its text can be selected and copied,** as it stays while the pointer is in it.
 
 **Found in a review and fixed:** what I edited myself could show as a change after a second round, a large file rewritten by another program could hold up the window for a minute, and a part that was put back still counted as taken out.
 

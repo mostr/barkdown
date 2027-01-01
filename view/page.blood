@@ -144,14 +144,11 @@ priv fn bind_keys(app: barkdown.state.App, mut v: ui.View<Msg>) {
     // A page that is not on disk is for writing: there Escape only leaves the block.
     // In a review the lines stay until it is sent.
     let has_lines = app.file().changes is .Some(_) && app.file().review is .None
-    let is_box_open = if app.file().changes is .Some(c) { c.open is .Some(_) } else { false }
-    if is_box_open {
-        // It goes before what is selected on the page.
-        let taken = why_selection(app)
-        if !taken.is_empty() { v.key(.Char { ch: 'c' }, cmd, Msg.Queue(.WriteClipboard(taken))) }
-    }
+    // What is selected in the balloon goes before what is on the page.
+    let taken = why_selection(app)
+    if !taken.is_empty() { v.key(.Char { ch: 'c' }, cmd, Msg.Queue(.WriteClipboard(taken))) }
     let leave = if app.is_reading() && has_lines { Msg.Changes(.Clear) } else if app.is_reading() { Msg.Read(.Nothing) } else if app.file().doc.file.path is .Some(_) { Msg.Do(.ToggleReading) } else { Msg.Edit(.Blur) }
-    v.key(.Escape, ui.Mods {}, if app.leaving is .Some(_) { Msg.StayOpen } else if in_note { Msg.Review(.Cancel) } else if is_box_open { Msg.Changes(.Fold) } else if app.file().language_field() is .Some(_) { Msg.Language(.Close) } else if app.file().find is .Some(_) { Msg.Find(.Close) } else { leave })
+    v.key(.Escape, ui.Mods {}, if app.leaving is .Some(_) { Msg.StayOpen } else if in_note { Msg.Review(.Cancel) } else if app.file().language_field() is .Some(_) { Msg.Language(.Close) } else if app.file().find is .Some(_) { Msg.Find(.Close) } else { leave })
     if app.file().find is .Some(_) {
         v.key(.Char { ch: 'g' }, cmd, Msg.Find(.Step { forward: true }))
         v.key(.Char { ch: 'g' }, cmd_shift, Msg.Find(.Step { forward: false }))

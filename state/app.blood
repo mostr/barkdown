@@ -172,10 +172,8 @@ pub struct Scroll {
     /// The pointer of a drag that selects while reading. Past the edge of the
     /// page it scrolls, for as long as it is held there.
     pub drag: Option<(f32, f32)> = .None
-    /// Turns left to bring the box of a change into view. How tall it is shows only
-    /// once its text is measured, which takes a draw or two.
-    pub to_why: u64 = 0
-    /// The same for the change that was gone to.
+    /// Turns left to bring the change into view that was gone to. How tall it is shows
+    /// once it is drawn.
     pub to_change: u64 = 0
     /// Bring the card that stands out into view.
     pub to_card: bool = false
@@ -194,7 +192,7 @@ pub enum Stretch { Line, Page, All }
 pub fn App.is_scroll_pending(app: App) -> bool { app.reveal || app.file().scroll.is_pending() }
 
 pub fn Scroll.is_pending(s: Scroll) -> bool {
-    s.to_caret || s.to_card || s.to_why > 0 || s.to_change > 0 || s.check_end || s.focus_turns > 0 || s.travel is .Some(_) || s.drag is .Some(_)
+    s.to_caret || s.to_card || s.to_change > 0 || s.check_end || s.focus_turns > 0 || s.travel is .Some(_) || s.drag is .Some(_)
 }
 
 /// The keyboard should go to the block with the caret once that is drawn.

@@ -38,19 +38,30 @@ test "a line stands beside each part that another program changed, in the margin
         assert !is_drawn(own, line_of(own, 0)) && !is_drawn(own, pill("what"))
     }
 }
-test "a click on the line opens what it said before, another one closes it" {
+test "pointing at a line opens what it said before, and leaving closes it" {
     provide { std.sys.MemFs, ui.desktop.Host.Memory } {
         let d = changed_to(BEFORE.replace("one place", "two places").replace("\n\nlast words", ""))?
-        let next = word_rect(d, "first")
-        click(mut d, line_of(d, 0))
-        let old = barkdown.view.why_id()
-        assert is_drawn(d, old) && shows(d, "one") && rect(d, old).y >= rect(d, line_of(d, 0)).y + rect(d, line_of(d, 0)).h && word_rect(d, "first") == next
-        click(mut d, line_of(d, 0))
-        assert !is_drawn(d, old) && !shows(d, "one")
-        // What was taken out has a mark where it was.
-        click(mut d, line_of(d, 1))
-        assert shows(d, "last") && rect(d, line_of(d, 1)).y > word_rect(d, "second").y
-        assert d.app.file().doc.text == read("/a.md")
+        let (next, l) = (word_rect(d, "first"), rect(d, line_of(d, 0)))
+        // Just passing by, nothing opens.
+        rest_at(mut d, l.x + 2.0, l.y + 5.0, 80)
+        rest_at(mut d, l.x + 300.0, l.y + 200.0)
+        assert !has_balloon(d)
+        point_line(mut d, 0)
+        let b = rect(d, barkdown.view.why_id())
+        assert has_balloon(d) && shows(d, "one") && b.y >= l.y + l.h && word_rect(d, "first") == next
+        // Into the balloon, not in a straight line, and it stays for as long as that.
+        rest_at(mut d, l.x + 2.0, l.y + l.h + 2.0, 200)
+        rest_at(mut d, b.x + 20.0, b.y + 10.0, 5000)
+        assert has_balloon(d)
+        // From one line to another.
+        point_line(mut d, 1)
+        assert shows(d, "last") && !shows(d, "one") && rect(d, line_of(d, 1)).y > word_rect(d, "second").y
+        rest_at(mut d, l.x + 300.0, l.y + 300.0)
+        assert !has_balloon(d) && is_drawn(d, line_of(d, 0))
+        // Out of the window altogether.
+        point_line(mut d, 0)
+        rest_at(mut d, -1.0, -1.0)
+        assert !has_balloon(d) && d.app.file().doc.text == read("/a.md")
     }
 }
 test "N goes from one change to the next and around, also far away" {
@@ -116,14 +127,20 @@ test "a text that is mostly new has no lines and says so" {
         assert text_of(d, pill("what")) == "Mostly new" && !is_drawn(d, line_of(d, 0))
     }
 }
-/// Presses on the line of stretch `k`, as far from the text as it can be hit.
-fn press_line(mut d: Desk, k: u64) {
-    let r = rect(d, line_of(d, k))
-    let y = r.y + r.h / 2.0
-    send(mut d, ui.Input.Move { x: r.x + 2.0, y })
-    send(mut d, ui.Input.Down { x: r.x + 2.0, y })
-    send(mut d, ui.Input.Up { x: r.x + 2.0, y })
+/// Moves the pointer to a point and lets `ms` go by, a tenth of that at a time.
+fn rest_at(mut d: Desk, x: f32, y: f32, ms: u64 = 1000) {
+    send(mut d, ui.Input.Move { x, y })
+    for _ in 0..10 {
+        d.clock += ms * 100_000
+        if barkdown.app.follow_pointer(d.w, mut d.app, d.clock) { redraw(mut d) }
+    }
 }
+/// Rests on the line of stretch `k`, as far from the text as it goes.
+fn point_line(mut d: Desk, k: u64) {
+    let r = rect(d, line_of(d, k))
+    rest_at(mut d, r.x + 2.0, r.y + r.h / 2.0)
+}
+fn has_balloon(d: Desk) -> bool { is_drawn(d, barkdown.view.why_id()) }
 
 test "what changed without a break has one line, easy to hit, and counts once" {
     provide { std.sys.MemFs, ui.desktop.Host.Memory } {
@@ -132,38 +149,40 @@ test "what changed without a break has one line, easy to hit, and counts once" {
         assert text_of(d, pill("what")) == "1 change" && !is_drawn(d, line_of(d, 1))
         assert l.y <= first.y + 1.0 && l.y + l.h >= last.y + last.h - 1.0 && l.w >= 20.0 && l.x + l.w <= first.x + 1.0
         let thin = rect(d, line_of(d, 0).child("mark").child("line")).w
-        send(mut d, ui.Input.Move { x: l.x + 2.0, y: l.y + 40.0 })
-        assert rect(d, line_of(d, 0).child("mark").child("line")).w > thin && barkdown.app.pointer_over(d.w, d.app) == .Pointer
-        press_line(mut d, 0)
-        assert is_drawn(d, barkdown.view.why_id()) && barkdown.view.why_text(d.app, 0) == "**Why:** not known. Another program changed this file while it was open.\n\nAll of it is new."
+        rest_at(mut d, l.x + 2.0, l.y + 40.0, 50)
+        assert rect(d, line_of(d, 0).child("mark").child("line")).w > thin
+        point_line(mut d, 0)
+        assert has_balloon(d) && barkdown.view.why_text(d.app, 0) == "**Why it changed:** not known. Another program changed this file while it was open.\n\nAll of it is new."
     }
 }
-test "the box closes with Escape, and only the next one clears the lines; a click outside closes it too" {
+test "the pointer opens nothing while it selects text, and Escape clears the lines at once" {
     provide { std.sys.MemFs, ui.desktop.Host.Memory } {
         let d = changed_to(BEFORE.replace("one place", "two places"))?
-        press_line(mut d, 0)
+        let (l, w) = (rect(d, line_of(d, 0)), word_rect(d, "places."))
+        send(mut d, ui.Input.Down { x: w.x + 2.0, y: w.y + 5.0 })
+        rest_at(mut d, l.x + 2.0, l.y + 5.0)
+        assert !has_balloon(d)
+        send(mut d, ui.Input.Up { x: l.x + 2.0, y: l.y + 5.0 })
+        rest_at(mut d, l.x + 2.0, l.y + 5.0)
+        assert has_balloon(d)
         hit(mut d, .Escape, PLAIN)
-        assert !is_drawn(d, barkdown.view.why_id()) && is_drawn(d, line_of(d, 0))
-        press_line(mut d, 0)
-        // A click in it does not.
-        click(mut d, barkdown.view.why_id())
-        assert is_drawn(d, barkdown.view.why_id())
-        click_word(mut d, "last")
-        assert !is_drawn(d, barkdown.view.why_id()) && is_drawn(d, line_of(d, 0))
-        hit(mut d, .Escape, PLAIN)
-        assert !is_drawn(d, line_of(d, 0))
+        assert !has_balloon(d) && !is_drawn(d, line_of(d, 0))
     }
 }
-test "text in the box is selected and copied, also while editing" {
+test "text in the balloon is selected and copied, also while editing" {
     provide { std.sys.MemFs, ui.desktop.Host.Memory } {
         for is_editing in [false, true] {
             let d = changed_to(BEFORE.replace("one place", "two places"))?
             if is_editing { d.app.set_reading(false) }
             redraw(mut d)
-            press_line(mut d, 0)
+            point_line(mut d, 0)
             let (a, b) = (word_rect(d, "Before:"), word_rect(d, "one"))
             send(mut d, ui.Input.Down { x: a.x + 1.0, y: a.y + 5.0 })
             send(mut d, ui.Input.Move { x: b.x, y: b.y + 5.0 })
+            send(mut d, ui.Input.Move { x: b.x + b.w, y: b.y + 5.0 })
+            // Past the edge with the button held it goes on.
+            rest_at(mut d, 5.0, b.y + 5.0)
+            assert has_balloon(d)
             send(mut d, ui.Input.Move { x: b.x + b.w, y: b.y + 5.0 })
             send(mut d, ui.Input.Up { x: b.x + b.w, y: b.y + 5.0 })
             hit(mut d, .Char { ch: 'c' }, CMD)
@@ -172,7 +191,7 @@ test "text in the box is selected and copied, also while editing" {
         }
     }
 }
-test "the box names the comment that something was changed for, and leads to its card" {
+test "the balloon names the comment that something was changed for, and leads to its card" {
     provide { std.sys.MemFs, ui.desktop.Host.Memory } {
         let text = "one is here\n\ntwo is here\n\nthree is here"
         let (d, l) = reviewed(text)?
@@ -185,7 +204,7 @@ test "the box names the comment that something was changed for, and leads to its
         write("/brief.md", after)?
         let _ = barkdown.app.check_files(mut d.app)
         go_on(mut d)
-        assert barkdown.view.why_text(d.app, 0) == "**Why:** It is over\n\n**Before:** one is here"
+        assert barkdown.view.why_text(d.app, 0) == "**Why it changed:** It is over\n\n**Before:** one is here"
         assert barkdown.view.why_text(d.app, 1) == "**For your comment** “Say it better”\n\n**Agent:** Said it below\n\n**Before:** three is here"
         // The comment leads to what was changed for it, not to where it stands.
         click(mut d, card_id(1).child("text"))
@@ -194,8 +213,8 @@ test "the box names the comment that something was changed for, and leads to its
         let next = barkdown.review.listen(folder(), after)?
         next.beat()?
         go_on(mut d)
-        press_line(mut d, 1)
-        assert is_drawn(d, barkdown.view.why_id())
+        point_line(mut d, 1)
+        assert has_balloon(d)
         click(mut d, barkdown.view.why_id().child("in").index(1).child("card"))
         let card = barkdown.view.card_in(1, 1)
         assert is_drawn(d, card) && d.app.file().review is .Some(r) && r.lit == .Some((1, 1))
@@ -231,17 +250,47 @@ test "what the user writes after sending is no change in the next round" {
         }
     }
 }
-test "the box opens where a long stretch is clicked, and is in sight as a whole" {
+test "the balloon opens where a long stretch is pointed at, and is in sight as a whole" {
     provide { std.sys.MemFs, ui.desktop.Host.Memory } {
         let d = with_long_change()?
         let (l, page) = (rect(d, line_of(d, 0)), rect(d, barkdown.view.scroll_id()))
         for y in [l.y + 60.0, page.y + page.h - 20.0] {
-            send(mut d, ui.Input.Down { x: l.x + 3.0, y })
-            send(mut d, ui.Input.Up { x: l.x + 3.0, y })
-            let box = rect(d, barkdown.view.why_id())
-            assert box.h > 0.0 && box.y + box.h <= page.y + page.h && box.y >= page.y
-            assert y > l.y + 100.0 || (box.y - y).abs() < 45.0
-            hit(mut d, .Escape, PLAIN)
+            rest_at(mut d, l.x + 3.0, y)
+            let b = rect(d, barkdown.view.why_id())
+            assert b.h > 0.0 && b.y + b.h <= page.y + page.h && b.y >= page.y && scrolled(d) == 0.0
+            assert y > l.y + 100.0 || (b.y - y).abs() < 20.0
+            rest_at(mut d, l.x + 400.0, page.y + 2.0)
+        }
+        // Under a short one at the lower end there is no room, so it goes above.
+        another_writes(mut d, "${read("/a.md")}\n\nlast new line")?
+        hit(mut d, .End, PLAIN)
+        for _ in 0..40 {
+            if rect(d, line_of(d, 1)).y > page.y + page.h - 60.0 { break }
+            send(mut d, ui.Input.Wheel { x: 400.0, y: 300.0, dy: -20.0 })
+        }
+        point_line(mut d, 1)
+        let (b, short) = (rect(d, barkdown.view.why_id()), rect(d, line_of(d, 1)))
+        assert b.h > 0.0 && b.y + b.h <= short.y && b.y >= page.y
+    }
+}
+test "the window loop opens the balloon by itself when the pointer rests, and closes it" {
+    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let app = opened("/a.md", BEFORE)?
+        let r = windowed(mut app)
+        defer r.close()
+        write("/a.md", BEFORE.replace("one place", "two places"))?
+        let _ = barkdown.app.check_files(mut app)
+        run_turns(mut r, mut app)
+        let (l, _) = seen_at(mut r, barkdown.view.change_id(0))
+        assert l.h > 0.0
+        for (x, y, is_open) in [(l.x + 3.0, l.y + 5.0, true), (-1.0f32, -1.0f32, false)] {
+            post(mut r, mut app, ui.engine.EV_MOVE, (x * 16.0).to_i32(), (y * 16.0).to_i32())
+            let until = ui.WindowHost.now_ns() + 5_000_000_000
+            while ui.WindowHost.now_ns() < until && (if app.file().changes is .Some(c) { c.open is .Some(_) } else { false }) != is_open { run_turns(mut r, mut app) }
+            assert app.file().changes is .Some(c) && (c.open is .Some(_)) == is_open
+            // And it is there to be seen: only its first draws are hidden.
+            run_turns(mut r, mut app)
+            assert !is_open || app.file().changes is .Some(now) && now.unplaced == 0 && seen_at(mut r, barkdown.view.why_id()).0.h > 20.0
         }
     }
 }

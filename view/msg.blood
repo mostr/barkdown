@@ -104,10 +104,7 @@ pub enum LanguageMsg {
 @derive(Copy, Eq, Show)
 pub enum ChangesMsg {
     Next
-    /// Opens the box of stretch `at`, or closes it; `y` is where it was clicked.
-    Open { at: u64, y: f32 }
-    Fold
-    /// In the text of the box: from `at` on, or up to it.
+    /// In the text of the balloon: from `at` on, or up to it.
     Select { at: u64, extend: bool }
     Selected
     /// The user has seen them.

@@ -2,13 +2,12 @@
 /// and how many there are.
 namespace barkdown.view
 
-/// The line, left of the text. All of the gutter takes a click.
+/// The line, left of the text. All of the gutter opens the balloon.
 priv const LINE_W: f32 = 3.0
-/// So many parts of a long stretch are shown in the box.
+/// So many parts of a long stretch are shown in the balloon.
 priv const MOST_SHOWN: u64 = 8
 /// A stretch as tall as this is a long one.
 priv const LONG: f32 = 160.0
-priv const MOST_PIECES: u64 = 100
 priv const LINE_GAP: f32 = 6.0
 /// Where something was taken out there is no text to stand beside.
 priv const GONE_W: f32 = 12.0
@@ -67,24 +66,13 @@ priv fn draw_changes(app: barkdown.state.App, lines: Vec<ChangeLine>, left: f32,
             let tall = if l.is_gone { GONE_HIT } else { std.num.max(l.bottom - l.top, 1.0) }
             let y = if l.is_gone { l.top - GONE_HIT / 2.0 } else { l.top }
             v.col_ix(l.k, ui.Box { w: .Hug, h: .Hug, pad: top_left(left - GUTTER, y) }) { mut v =>
-                let id = change_id(l.k)
-                // Where a click opens it is easy to see.
-                let is_near = v.hover_within(id)
-                let ground = v.style(ui.Style { bg: .Some(if is_near || c.open == .Some(l.k) { code_bg(light) } else { ui.Color.clear() }), radius: 4.0 })
+                let is_near = c.near == .Some(l.k) || c.open == .Some(l.k)
+                let ground = v.style(ui.Style { bg: .Some(if is_near { code_bg(light) } else { ui.Color.clear() }), radius: 4.0 })
                 v.stack("hit", ui.Box { w: .Fixed(GUTTER), h: .Fixed(tall), style: ground }) { mut v =>
                     v.row("mark", ui.Box { w: .Fill, h: .Fixed(tall), align: .Center, justify: .End, pad: ui.Insets { left: 0.0, top: 0.0, right: LINE_GAP, bottom: 0.0, specified: true } }) { mut v =>
                         let style = v.style(ui.Style { bg: .Some(change_ink(light)), radius: LINE_W / 2.0 })
                         let line_w = if l.is_gone { GONE_W } else if is_near || c.at == .Some(l.k) { LINE_W + 2.0 } else { LINE_W }
                         v.rect("line", ui.Box { w: .Fixed(line_w), h: .Fixed(if l.is_gone { LINE_W } else { tall }), style })
-                    }
-                    // Pieces to click on tell where in a long one that was: the box opens
-                    // there, as the end may be far away.
-                    let (pieces, piece) = pieces_of(tall)
-                    v.col("pieces", ui.Box { w: .Fill, h: .Fixed(tall) }) { mut v =>
-                        for i in 0..pieces {
-                            v.col_ix(i, ui.Box { w: .Fill, h: .Fixed(piece) }) { mut v => v.spacer("pad", .Fill, .Fill) }
-                            v.on_click(Msg.Changes(.Open { at: l.k, y: piece * (i.to_f32() + 0.5) }))
-                        }
                     }
                 }
             }
@@ -93,17 +81,10 @@ priv fn draw_changes(app: barkdown.state.App, lines: Vec<ChangeLine>, left: f32,
     }
 }
 
-/// The box that is open.
+/// The balloon that is open.
 pub fn why_id() -> ui.Id { lines_id().child("was").child("panel") }
 
-/// How many pieces a line `tall` is clicked in, and how tall each is.
-priv fn pieces_of(tall: f32) -> (u64, f32) {
-    if tall <= LONG { return (1, tall) }
-    let n = std.num.min((tall / 40.0).to_u64(), MOST_PIECES)
-    (n, tall / n.to_f32())
-}
-
-/// What takes the clicks on the line of stretch `k`.
+/// Where the line of stretch `k` is pointed at.
 pub fn change_id(k: u64) -> ui.Id { lines_id().index(k).child("hit") }
 
 /// Which of the reasons are for stretch `k`.
@@ -126,7 +107,7 @@ priv fn comment_of(r: barkdown.review.Review, number: u64) -> Option<(str, u64)>
     .None
 }
 
-/// What the box of stretch `k` says, in Markdown: why it is there, and what was
+/// What the balloon of stretch `k` says, in Markdown: why it is there, and what was
 /// there before.
 pub fn why_text(app: barkdown.state.App, k: u64) -> str {
     let .Some(c) = app.file().changes else { return "" }
@@ -135,10 +116,10 @@ pub fn why_text(app: barkdown.state.App, k: u64) -> str {
         for i in origins_of(app, k) {
             let o = r.origins[i]
             if o.comment > 0 && comment_of(r, o.comment) is .Some((text, _)) { parts.push("**For your comment** “${text}”") }
-            parts.push("**${if o.comment > 0 { "Agent" } else { "Why" }}:** ${o.why}")
+            parts.push("**${if o.comment > 0 { "Agent" } else { "Why it changed" }}:** ${o.why}")
         }
-        if parts.is_empty() { parts.push("**Why:** the agent has not said.") }
-    } else { parts.push("**Why:** not known. Another program changed this file while it was open.") }
+        if parts.is_empty() { parts.push("**Why it changed:** the agent has not said.") }
+    } else { parts.push("**Why it changed:** not known. Another program changed this file while it was open.") }
     let run = c.runs[k]
     let (fresh, shown) = (0u64, 0u64)
     for m in c.marks[run.from..run.to] {
@@ -166,7 +147,8 @@ priv fn draw_why(app: barkdown.state.App, c: barkdown.changes.Changes, l: Change
     let look = app.look()
     let w = std.num.min(WRITE_W, width)
     let y = if l.bottom - l.top > LONG { std.num.min(l.top + c.open_at + 10.0, l.bottom + 6.0) } else { l.bottom + 6.0 }
-    v.col("was", ui.Box { w: .Hug, h: .Hug, pad: top_left(x, y), style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
+    // Not seen before it is known where it fits.
+    v.col("was", ui.Box { w: .Hug, h: .Hug, pad: top_left(x, std.num.max(y - c.lift, 0.0)), style: v.style(ui.Style { overlay: true, blocks_input: false, opacity: if c.unplaced > 0 { 0.0 } else { 1.0 } }) }) { mut v =>
         v.col("panel", box_panel(w, look, mut v)) { mut v =>
             v.on_input(|move _ev| .Take)
             v.col("in", ui.Box { w: .Fill, h: .Hug, gap: 8.0, pad: ui.Insets.xy(8.0, 6.0) }) { mut v =>
@@ -216,7 +198,7 @@ priv fn draw_why_text(app: barkdown.state.App, text: str, width: f32, mut v: ui.
     rows
 }
 
-/// What is selected in the open box, as it reads there.
+/// What is selected in the open balloon, as it reads there.
 priv fn why_selection(app: barkdown.state.App) -> str {
     let .Some(c) = app.file().changes else { return "" }
     let (.Some(k), .Some((a, b))) = (c.open, c.selection) else { return "" }
