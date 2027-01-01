@@ -35,6 +35,9 @@ priv fn select_tint(light: bool) -> ui.Color { if light { shade(0x465A82, 0.16) 
 /// Laid over what was found while reading.
 priv fn mark_tint(light: bool) -> ui.Color { if light { shade(0xFFC800, 0.18) } else { shade(0xFFC83C, 0.07) } }
 
+/// Laid over words for a moment, to show where they are.
+priv fn glow(light: bool) -> ui.Color { if light { shade(0xF2B93B, 0.17) } else { shade(0xE8B75A, 0.1) } }
+
 /// Its outline, which does the pointing out: the words stay easy to read.
 priv fn mark_edge(light: bool) -> ui.Color { if light { shade(0xD69E14) } else { shade(0xC4983A) } }
 

@@ -102,9 +102,9 @@ priv fn draw_light(app: barkdown.state.App, ix: u64, rows: Vec<barkdown.layout.R
     let boxes = barkdown.layout.marked(rows, l.from, l.to)
     // A diagram has no words to show.
     if boxes.is_empty() { boxes.push(ui.Rect.new(0.0, 0.0, width, h)) }
-    let style = v.style(ui.Style { bg: .Some(mark_tint(light)), border: .Some(mark_edge(light)), border_w: 1.0, radius: 4.0 })
+    let style = v.style(ui.Style { bg: .Some(glow(light)), radius: 4.0, opacity: l.strength })
     v.stack("lit", ui.Box { w: .Fill, h: .Hug }) { mut v =>
-        for i in 0..boxes.len() { v.col_ix(i, ui.Box { w: .Hug, h: .Hug, pad: top_left(boxes[i].x, boxes[i].y) }) { mut v => v.rect("m", ui.Box { w: .Fixed(boxes[i].w), h: .Fixed(boxes[i].h), style }) } }
+        for i in 0..boxes.len() { v.col_ix(i, ui.Box { w: .Hug, h: .Hug, pad: top_left(std.num.max(boxes[i].x - 2.0, 0.0), boxes[i].y) }) { mut v => v.rect("m", ui.Box { w: .Fixed(boxes[i].w + 4.0), h: .Fixed(boxes[i].h), style }) } }
     }
 }
 
