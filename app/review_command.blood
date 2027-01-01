@@ -23,7 +23,7 @@ priv fn review(config: str, name: [u8], path: str) -> u8 needs { Mac, std.sys.Fs
         for q in l.questions() { if !say("${q}\n") { return 1 } }
         if l.outcome() is .Some(outcome) {
             // Else the next review goes on here, and nothing is lost.
-            if !say(outcome) { return 1 }
+            if !say(outcome) || !say("The user sees what you say about the work with: barkdown --status '${quoted(path)}' \"Doing ...\"\nSay so when you begin and at each larger step. When the file is ready to be read again, run the same --review.\n") { return 1 }
             return if (try l.take()).is_ok() { 0 } else { failed(NO_ROOM) }
         }
         if l.is_left() {
@@ -43,6 +43,11 @@ priv fn reply(config: str, path: str, number: u64, given: Option<str>) -> u8 nee
     if why.is_empty() { 0 } else { failed(why) }
 }
 
+priv fn report(config: str, path: str, text: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let .Ok(why) = try barkdown.review.progress(barkdown.review.folder_of(config, path), text) else { return failed(NO_ROOM) }
+    if why.is_empty() { 0 } else { failed(why) }
+}
+
 /// Everything on standard input.
 priv fn read_input() -> Option<str> needs { std.sys.Stdio } {
     let raw = std.bytes.Bytes.new()
@@ -51,11 +56,14 @@ priv fn read_input() -> Option<str> needs { std.sys.Stdio } {
     text
 }
 
+/// `path` between single quotes in a shell.
+priv fn quoted(path: str) -> str { path.replace("'", "'\\''") }
+
 /// What the agent has to know.
 priv fn briefing(path: str) -> str {
     "The user is reading ${path} now.
 Questions appear here, a line for each. Answer each at once, in a few sentences, as the user reads on meanwhile:
-  barkdown --reply '${path.replace("'", "'\\''")}' NUMBER <<'END'
+  barkdown --reply '${quoted(path)}' NUMBER <<'END'
   ANSWER
   END
 A question is not a request: answer it and change nothing because of it.

@@ -27,6 +27,7 @@ priv fn on_review(mut app: barkdown.state.App, move msg: barkdown.view.ReviewMsg
                 app.files[app.active].scroll.to_caret = true
             }
         }
+        .Close => if r.notes.done { return app.files[app.active].scroll.wait_for_focus() }
         .Edit { number } => r.edit(number)
         .Remove { number } => if r.remove(number) { work = .Some(.KeepNotes) }
     }
@@ -98,7 +99,7 @@ priv fn review_folder(app: barkdown.state.App) -> Option<str> needs { std.sys.Fs
 
 /// The file at `ix` closes with its review still open: the agent need not wait.
 priv fn leave_review(mut app: barkdown.state.App, ix: u64) needs { std.sys.Fs } {
-    let is_told = if app.files[ix].review is .Some(r) { (try r.leave()).is_ok() } else { true }
+    let is_told = if app.files[ix].review is .Some(r) && !r.notes.done { (try r.leave()).is_ok() } else { true }
     if !is_told { tell(mut app, ix, "The agent could not be told that the file is closed") }
 }
 
@@ -112,9 +113,8 @@ priv fn finish_review(mut app: barkdown.state.App, ix: u64) needs { std.sys.Fs, 
     if app.files[ix].doc.file.dirty { save(mut app, ix) }
     if app.files[ix].doc.file.dirty { return }
     let .Some(r) = std.mem.replace(mut app.files[ix].review, .None) else { return }
-    if (try r.finish(app.files[ix].doc.text)).is_err() {
-        app.files[ix].review = .Some(move r)
-        return tell(mut app, ix, "Not sent: the notes could not be saved")
-    }
-    tell(mut app, ix, if r.has_agent() { "Sent to the agent" } else { "Kept for the agent, which gets it when it asks again" })
+    let is_sent = (try r.finish(app.files[ix].doc.text)).is_ok()
+    // The panel goes on to say what becomes of it.
+    app.files[ix].review = .Some(move r)
+    if !is_sent { tell(mut app, ix, "Not sent: the notes could not be saved") }
 }

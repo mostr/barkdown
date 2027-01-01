@@ -14,6 +14,11 @@ pub struct Review {
     pub draft: Option<Draft> = .None
     /// Done was pressed while something is open, and the reader is asked again.
     pub is_warned: bool = false
+    /// After Done: the agent has heard it, has changed the file, and what it says it
+    /// is doing.
+    pub is_taken: bool = false
+    pub is_answered: bool = false
+    pub progress: str = ""
     /// The panel is put away.
     pub is_hidden: bool = false
     beat: str = ""
@@ -60,6 +65,12 @@ pub fn look(mut seen: Option<Review>, folder: str) -> bool needs { std.sys.Fs } 
     r.quiet = if beat == r.beat { r.quiet + 1 } else { 0 }
     r.beat = move beat
     let changed = !is_same || r.has_agent() != had
+    if r.notes.done {
+        let (taken, progress) = (text_at(r.folder, TAKEN) is .Some(_), text_at(r.folder, PROGRESS) ?? "")
+        changed = changed || taken != r.is_taken || progress != r.progress
+        r.is_taken = taken
+        r.progress = move progress
+    }
     for note in mut r.notes.list {
         if !note.asks { continue }
         let .Some(answer) = text_at(r.folder, reply_file(note.number)) else { continue }
@@ -106,6 +117,16 @@ pub fn Review.remove(mut r: Review, number: u64) -> bool {
 
 /// How many comments wait for Done.
 pub fn Review.comments(r: Review) -> u64 { r.notes.list.fold(0u64) { n, note => if note.asks { n } else { n + 1 } } }
+
+/// The words that `note` is about in `block`, the source of its block now. They may
+/// have moved in it, or be gone.
+pub fn Note.words(note: Note, block: str) -> Option<(u64, u64)> {
+    if block == note.source || unticked(block) == unticked(note.source) { return .Some((note.from, std.num.min(note.to, block.len()))) }
+    if note.from >= note.to || note.to > note.source.len() { return .None }
+    let words = note.source[note.from..note.to]
+    let at: Option<u64> = try block.find(words)
+    if at is .Some(from) { .Some((from, from + words.len())) } else { .None }
+}
 
 pub fn Review.keep(r: Review) needs { std.sys.Fs } fails { std.sys.IoError } { put(r.folder, NOTES, std.json.encode(r.notes))? }
 

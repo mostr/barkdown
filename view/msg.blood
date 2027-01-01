@@ -115,6 +115,8 @@ pub enum ReviewMsg {
     Show { number: u64 }
     Edit { number: u64 }
     Remove { number: u64 }
+    /// Puts the panel away once all is sent.
+    Close
 }
 
 /// The open find box.

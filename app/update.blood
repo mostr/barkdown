@@ -17,7 +17,10 @@ pub fn on(mut app: barkdown.state.App, move msg: barkdown.view.Msg, mut cmds: ui
         .Language(language) => if !app.is_reading() { on_language(mut app.files[app.active], language, mut cmds) }
         .Edit(edit) => if app.is_reading() {
             if edit is .Typed { text } {
-                if note_key(app, text) is .Some(asks) { on_review(mut app, .Begin { asks }, mut cmds) } else { app.status = reading_hint(app) }
+                if note_key(app, text) is .Some(asks) { on_review(mut app, .Begin { asks }, mut cmds) } else if app.file().review is .Some(r) && r.draft is .Some(d) {
+                    // Typed before the field had the keyboard.
+                    on_review(mut app, .Draft { text: "${d.text}${text}" }, mut cmds)
+                } else { app.status = reading_hint(app) }
             }
         } else if on_edit(mut app.files[app.active], move edit, mut cmds) is .Some(work) { app.queue(move work) }
         .Review(review) => on_review(mut app, move review, mut cmds)
@@ -62,7 +65,7 @@ pub fn on(mut app: barkdown.state.App, move msg: barkdown.view.Msg, mut cmds: ui
 /// sends plain letters as text and never as keys.
 priv fn note_key(app: barkdown.state.App, text: str) -> Option<bool> {
     let .Some(r) = app.file().review else { return .None }
-    if r.draft is .Some(_) { return .None }
+    if r.notes.done || r.draft is .Some(_) { return .None }
     match text { "a" | "A" => .Some(true), "c" | "C" => .Some(false), _ => .None }
 }
 

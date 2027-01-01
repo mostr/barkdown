@@ -42,6 +42,8 @@ pub fn folder_of(config: str, path: str) -> str needs { std.sys.Fs } {
 priv const NOTES: str = "notes.json"
 /// The agent has heard that the reader is done.
 priv const TAKEN: str = "taken"
+/// What the agent says it is doing since.
+priv const PROGRESS: str = "progress"
 /// Not empty when the file was closed before that.
 priv const LEFT: str = "left"
 /// In the folder of the brief: the number of the newest reading, and a number that

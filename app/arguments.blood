@@ -18,6 +18,8 @@ pub enum Task {
     /// For agents: the answer to a question asked in a review.
     /// Without the answer here it comes from standard input.
     Reply { number: u64, answer: Option<str> }
+    /// For agents: what they are doing with the notes of the user.
+    Status(str)
 }
 
 pub fn read_arguments(args: [str]) -> Arguments {
@@ -33,6 +35,9 @@ pub fn read_arguments(args: [str]) -> Arguments {
         } else if a == "--reply" {
             // An answer may start with a dash, so this takes all that follows.
             return read_reply(args[i + 1..])
+        } else if a == "--status" {
+            let rest = args[i + 1..]
+            return if rest.len() == 2 { Arguments { files: [rest[0].clone()], task: .Status(rest[1].clone()) } } else { wrong("--status needs the file and one sentence") }
         } else if is_setting(a) {
             is_value = true
         } else if a.starts_with("-") {
@@ -71,5 +76,6 @@ pub fn refusal(problem: str) -> str {
 Usage: barkdown [file ...]
        barkdown --review file                     for agents: the user reads it and asks
        barkdown --reply file number \"answer\"     for agents: answers a question
+       barkdown --status file \"doing ...\"        for agents: says what they do with the comments
 For a file whose name starts with a dash, write ./ before it: barkdown ./-notes.md"
 }

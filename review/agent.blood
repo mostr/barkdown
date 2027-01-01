@@ -86,6 +86,14 @@ priv fn about(note: Note) -> str { if note.about.is_empty() { "on the whole brie
 
 priv fn one_line(text: str) -> str { text.replace("\n", " ") }
 
+/// Tells the reader what the agent is doing with their notes. Answers why not, if
+/// that cannot be.
+pub fn progress(folder: str, text: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let .Some(reading) = newest(folder) else { return "nobody has read this file with an agent" }
+    put(reading, PROGRESS, text)?
+    ""
+}
+
 /// Puts `answer` beside question `number` of the brief that `folder` is for.
 /// Answers why not, if that cannot be.
 pub fn reply(folder: str, number: u64, answer: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {

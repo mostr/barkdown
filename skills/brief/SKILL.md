@@ -37,6 +37,8 @@ Where the command `barkdown` knows `--review`, run `barkdown --review <file>` so
 - A question is not a request. Change nothing because of it, and leave the file alone until the command ends.
 - At the end it prints all comments and the decisions that are still open. Read the file again for the ticked boxes, then update the brief.
 - **Change only what a comment asks for, where it asks for it.** Leave all other text as it is, word for word: the reader knows it already and should not have to read it again. If something else has to change because of it, or could be better, say so and let them decide.
+- While you work on the comments, the user sees only what you tell them: `barkdown --status <file> "Updating the risks"`, when you begin and at each larger step.
+- When the file is ready to be read again, run `barkdown --review <file>` again.
 - If it stops early, start it again: it goes on where it was. If it says that the user closed the file, ask them first.
 
 Otherwise give the user the path.

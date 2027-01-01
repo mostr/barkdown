@@ -119,7 +119,7 @@ test "comments can be changed and removed in the panel until they are sent, ques
         click(mut d, finish_id())
         go_on(mut d)
         assert l.outcome() is .Some(said) && said.contains("more") && said.contains("one") && !said.contains("two")
-        assert !is_drawn(d, barkdown.view.panel_id())
+        assert !is_drawn(d, finish_id()) && !is_drawn(d, card_button(1, "edit"))
     }
 }
 test "what is still open stands in the panel, and finishing with it takes a second click" {
@@ -264,9 +264,9 @@ test "the panel is hidden and shown by key and by button, and notes can be writt
         let pill = barkdown.view.show_review_id()
         assert !is_drawn(d, pill)
         hit(mut d, .Char { ch: '2' }, CMD)
-        assert !is_drawn(d, finish_id()) && rect(d, barkdown.view.scroll_id()).w > narrow + 200.0 && text_of(d, pill) == "Show review"
+        assert !is_drawn(d, finish_id()) && rect(d, barkdown.view.scroll_id()).w > narrow + 200.0 && text_of(d, pill.child("label")) == "Show review"
         note_on(mut d, "last", true, "Why?")
-        assert l.questions().len() == 1 && text_of(d, pill) == "Show review (1)"
+        assert l.questions().len() == 1 && text_of(d, pill.child("label")) == "Show review (1)"
         click(mut d, pill)
         assert is_drawn(d, finish_id()) && shows(d, "Why?")
         click(mut d, barkdown.view.panel_id().child("in").child("head").child("top").child("hide"))
@@ -289,5 +289,65 @@ test "the panel is as wide as its edge is dragged, and stays so" {
         d.app.config.review_width = .Some(2000)
         redraw(mut d)
         assert rect(d, barkdown.view.scroll_id()).w > 200.0
+    }
+}
+fn panel_says(d: Desk) -> str { text_of(d, barkdown.view.panel_id().child("in").child("head").child("agent")) }
+
+test "after sending, the panel says how far the agent is, until it is closed or the next review begins" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let (d, l) = reviewed("one\n\nlast")?
+        note_on(mut d, "last", false, "Shorter")
+        click(mut d, finish_id())
+        go_on(mut d)
+        assert panel_says(d) == "Sent, waiting for the agent" && shows(d, "Shorter") && !is_drawn(d, finish_id())
+        // Nothing more goes into this one.
+        say(mut d, "c")
+        assert !is_writing(d)
+        l.take()?
+        go_on(mut d)
+        assert panel_says(d) == "● The agent has your notes"
+        assert barkdown.review.progress(folder(), "Cutting it down")? == ""
+        go_on(mut d)
+        assert shows(d, "Cutting")
+        write("/brief.md", "one\n\nend")?
+        let _ = barkdown.app.check_files(mut d.app)
+        go_on(mut d)
+        assert panel_says(d) == "● The agent changed the file" && shows(d, "end")
+        let next = barkdown.review.listen(folder(), "one\n\nend")?
+        next.beat()?
+        go_on(mut d)
+        assert panel_says(d) == "● The agent is listening" && !shows(d, "Shorter") && is_drawn(d, finish_id())
+        click(mut d, finish_id())
+        go_on(mut d)
+        click(mut d, barkdown.view.panel_id().child("in").child("finish").child("close"))
+        go_on(mut d)
+        assert !is_drawn(d, barkdown.view.panel_id())
+    }
+}
+test "without an agent, the panel says that the notes wait for it" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let (d, _) = reviewed("last")?
+        for _ in 0..10 { go_on(mut d) }
+        click(mut d, finish_id())
+        go_on(mut d)
+        assert panel_says(d) == "○ Kept until the agent asks again"
+    }
+}
+test "the tint stays on its words when the text around them changes, and goes with them" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let (d, _) = reviewed("one two three")?
+        select_words(mut d, "two", "two")
+        say(mut d, "c")
+        say(mut d, "note")
+        hit(mut d, .Enter, PLAIN)
+        go_on(mut d)
+        let tint = barkdown.view.tint_id(0, 0, 0)
+        for (text, is_there) in [("one two three", true), ("zero one and two three", true), ("one three", false)] {
+            write("/brief.md", text)?
+            let _ = barkdown.app.check_files(mut d.app)
+            go_on(mut d)
+            assert is_drawn(d, tint) == is_there
+            if is_there { assert (rect(d, tint).x - word_rect(d, "two").x).abs() < 2.0 }
+        }
     }
 }

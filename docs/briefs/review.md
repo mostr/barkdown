@@ -87,10 +87,16 @@ It was built twice. The first version was as plain as agreed, and the reader fou
 - **Beside the page** a panel has all questions with their answers, and all comments. A comment can be changed or removed until it is sent. A click on a note leads to its words, which are tinted.
 - **One button** says what it does: "Send 2 comments and finish". It replaces Done and Got it. What is still open stands above it, and finishing with that takes a second click.
 
+**Added after the reader's second look:**
+
+- **The panel can be resized** by its edge, which is remembered, and hidden with Cmd+2 or "Hide".
+- **After sending it stays** and says how far the agent is: sent, the agent has the notes, the agent changed the file. What the agent says about its work stands there too (`barkdown --status brief.md "..."`).
+- **Agents are told to change only what a comment asks for,** where it asks for it, and to say the rest instead of doing it.
+
 | Promise | Result |
 |---|---|
-| A question and its answer without leaving the page | Works, tried in the app with a script as the agent. With a real agent and a real reader: not tried yet |
-| No comment before the end, then all of them, open decisions named | Works, in tests. The reader finished a review with the first version, and the agent heard it |
+| A question and its answer without leaving the page | Works. The reader asked three questions of a real agent in the panel |
+| No comment before the end, then all of them, open decisions named | Works. The reader sent a comment and two decisions, and the agent got them |
 | Notes survive a restart of Barkdown | Works, tried with the first version, in tests with this one |
 | The window says when the agent is gone | Works, after about 5 seconds |
 | `barkdown brief.md` works as before | Works, and nothing of this shows |
@@ -100,4 +106,4 @@ It was built twice. The first version was as plain as agreed, and the reader fou
 
 **Found in a review of the first version and fixed,** the worst of it: a box in an agent's answer could tick a decision in the file, stopping the agent could close the window, and closing the file left the agent waiting for good.
 
-**Still open:** a note is a single line of text. Copies of old reviews are never deleted (part of #40). With two briefs in review, an answer shows only once its file is on the page. If the output of `--review` goes into a file, Barkdown cannot tell that the agent is gone.
+**Still open:** once the agent has the notes, Barkdown cannot tell whether it is still at work, only what it said last. A note is a single line of text. Copies of old reviews are never deleted (part of #40). With two briefs in review, an answer shows only once its file is on the page. If the output of `--review` goes into a file, Barkdown cannot tell that the agent is gone.
