@@ -9,7 +9,7 @@ priv fn on_review(mut app: barkdown.state.App, move msg: barkdown.view.ReviewMsg
     let was_warned = std.mem.replace(mut r.is_warned, false)
     let work: Option<barkdown.state.Work> = .None
     match move msg {
-        .Begin { asks } => r.draft = .Some(begin(app.file().doc, asks))
+        .Begin { asks } => r.draft = .Some(begin(app, asks))
         .Draft { text } => if move std.mem.replace(mut r.draft, .None) is .Some(d) { r.draft = .Some(barkdown.review.Draft { text, ..d }) }
         .Send => if r.add() { work = .Some(.KeepNotes) }
         .Cancel => r.draft = .None
@@ -19,14 +19,11 @@ priv fn on_review(mut app: barkdown.state.App, move msg: barkdown.view.ReviewMsg
             work = .Some(.KeepNotes)
         } else { work = .Some(.FinishReview) }
         .Stay => ()
-        .Show { number } => if r.find(number) is .Some(k) {
-            let doc = app.file().doc
-            let block = r.notes.list[k].place(doc.text, doc.blocks)
-            if block < doc.blocks.len() {
-                app.files[app.active].doc.point_at(std.num.min(doc.blocks[block].start + r.notes.list[k].from, doc.blocks[block].end))
-                app.files[app.active].scroll.to_caret = true
-            }
+        .Show { number, round } => {
+            for n in r.notes.list { if round == 0 && n.number == number { show_place(mut app.files[app.active], n) } }
+            for o in r.rounds { for n in o.notes { if o.number == round && n.number == number { show_place(mut app.files[app.active], n) } } }
         }
+        .ToggleRound { number } => for o in mut r.rounds { if o.number == number { o.is_open = !o.is_open } }
         .Close => if r.notes.done { return app.files[app.active].scroll.wait_for_focus() }
         .Edit { number } => r.edit(number)
         .Remove { number } => if r.remove(number) { work = .Some(.KeepNotes) }
@@ -39,12 +36,32 @@ priv fn on_review(mut app: barkdown.state.App, move msg: barkdown.view.ReviewMsg
     app.files[app.active].scroll.wait_for_focus()
 }
 
+/// Goes to where `note` stands, and there to what the agent changed, if it did.
+priv fn show_place(mut f: barkdown.state.OpenFile, note: barkdown.review.Note) {
+    let block = note.place(f.doc.text, f.doc.blocks)
+    if block >= f.doc.blocks.len() { return }
+    let at = std.num.min(f.doc.blocks[block].start + note.from, f.doc.blocks[block].end)
+    if move std.mem.replace(mut f.changes, .None) is .Some(c) {
+        // The one around the place, or else the first in its block.
+        let k = c.marks.find_index({ m => m.block == block && m.start <= at && at <= m.end })
+        if k is .None { k = c.marks.find_index({ m => m.block == block }) }
+        if k is .Some(mark) && !c.is_rewritten {
+            c.at = .Some(mark)
+            at = c.marks[mark].start
+        }
+        f.changes = .Some(move c)
+    }
+    f.doc.point_at(at)
+    f.scroll.to_caret = true
+}
+
 /// A note on the selection, or else on the part that was clicked last: in a list
 /// the line of its item, else the block.
-priv fn begin(doc: barkdown.document.Document, asks: bool) -> barkdown.review.Draft {
+priv fn begin(app: barkdown.state.App, asks: bool) -> barkdown.review.Draft {
+    let doc = app.file().doc
     let (anchor, caret) = doc.selection() ?? (0, 0)
     let (lo, hi) = (std.num.min(anchor, caret), std.num.max(anchor, caret))
-    let none = barkdown.review.Draft { asks, block: 0, from: 0, to: 0, source: "", about: "" }
+    let none = barkdown.review.Draft { asks, block: 0, from: 0, to: 0, source: "", about: "", shown: "" }
     if doc.focus() is .None { return none }
     let .Some(block) = barkdown.view.selection_end(doc, lo, hi) else { return none }
     let (start, end) = (doc.blocks[block].start, doc.blocks[block].end)
@@ -60,7 +77,7 @@ priv fn begin(doc: barkdown.document.Document, asks: bool) -> barkdown.review.Dr
         }
     }
     let about = doc.text[lo..hi].trim()
-    barkdown.review.Draft { asks, block, from: std.num.max(lo, start) - start, to: std.num.min(hi, end) - start, source: doc.text[start..end].clone(), about: if about.len() > ABOUT_ROOM { "${about[0..about.floor_char_boundary(ABOUT_ROOM)]}…" } else { about.clone() } }
+    barkdown.review.Draft { asks, block, from: std.num.max(lo, start) - start, to: std.num.min(hi, end) - start, source: doc.text[start..end].clone(), about: if about.len() > ABOUT_ROOM { "${about[0..about.floor_char_boundary(ABOUT_ROOM)]}…" } else { about.clone() }, shown: barkdown.view.drawn_between(app, lo, hi) }
 }
 
 /// Begins bold text and the like.

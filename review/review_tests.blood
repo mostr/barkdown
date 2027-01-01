@@ -14,7 +14,7 @@ priv fn seen() -> Option<Review> needs { std.sys.Fs } {
 /// The reader writes `text` under the last block.
 priv fn write(text: str, asks: bool) needs { std.sys.Fs } fails { std.sys.IoError } {
     let .Some(r) = seen() else { assert false }
-    r.draft = .Some(Draft { asks, block: 4, from: 0, to: 4, source: "last", about: "last", text: text.clone() })
+    r.draft = .Some(Draft { asks, block: 4, from: 0, to: 4, source: "last", about: "last", shown: "last", text: text.clone() })
     assert r.add()
     r.keep()?
 }
@@ -37,7 +37,7 @@ test "a question reaches the agent at once and its answer comes back, a comment 
         assert seen() is .Some(r) && r.notes.list[1].answer == "Because." && r.unanswered() == 0
         finish(PAGE.replace("[ ] here", "[x] here"))?
         let said = outcome(l)
-        assert said.contains("Comments:\n- on \"last\": Shorter, please\n") && !said.contains("Why") && !said.contains("Decisions still open")
+        assert said.contains("Comments:\n- comment 1, on \"last\": Shorter, please\n") && !said.contains("Why") && !said.contains("Decisions still open")
         // Nobody wants the rest rewritten.
         assert said.contains("Change only what a comment asks for")
         // The window is done with it.
@@ -114,10 +114,10 @@ test "decisions are open until one of their boxes is ticked" {
     assert open_in("# Decision: none yet\n\n- x\n\n- [ ] not in one") == "none yet" && open_in("- [ ] a task") == ""
 }
 test "a note stays with its text when blocks come and go above it, and with its place when the text changes" {
-    let note = Note { number: 1, asks: false, block: 1, from: 0, to: 1, source: "b", about: "", text: "", answer: "" }
+    let note = Note { number: 1, asks: false, block: 1, from: 0, to: 1, source: "b", about: "", shown: "", text: "", answer: "", fate: .Open, round: 0 }
     let (yes, both) = ("- [ ] yes\n- [ ] no", "# A\n\n- [ ] yes\n- [ ] no\n\n# B\n\n- [ ] yes\n- [ ] no")
     // Ticking a box is no other text.
-    for text in [both.replace("A\n\n- [ ] yes", "A\n\n- [x] yes"), both] { assert Note { number: 1, asks: false, block: 1, from: 0, to: 1, source: yes.clone(), about: "", text: "", answer: "" }.place(text, barkdown.blocks.parse_blocks(text)) == 1 }
+    for text in [both.replace("A\n\n- [ ] yes", "A\n\n- [x] yes"), both] { assert Note { number: 1, asks: false, block: 1, from: 0, to: 1, source: yes.clone(), about: "", shown: "", text: "", answer: "", fate: .Open, round: 0 }.place(text, barkdown.blocks.parse_blocks(text)) == 1 }
     for (text, at) in [("a\n\nb", 1u64), ("new\n\na\n\nb", 2), ("b", 0), ("a\n\nc\n\nd", 1), ("a", 0), ("", 0)] {
         assert note.place(text, barkdown.blocks.parse_blocks(text)) == at
     }
@@ -131,7 +131,7 @@ test "a comment can be changed and taken back until Done, and its number never c
         let .Some(r) = seen() else { assert false }
         r.edit(1)
         assert r.draft is .Some(d) && d.text == "one"
-        r.draft = .Some(Draft { asks: false, block: 4, from: 0, to: 4, source: "last", about: "last", text: "changed", number: .Some(1) })
+        r.draft = .Some(Draft { asks: false, block: 4, from: 0, to: 4, source: "last", about: "last", shown: "last", text: "changed", number: .Some(1) })
         assert r.add() && r.remove(2) && !r.remove(2) && r.comments() == 1
         r.keep()?
         assert l.questions().is_empty()
@@ -141,6 +141,38 @@ test "a comment can be changed and taken back until Done, and its number never c
         let .Some(now) = seen() else { assert false }
         assert !now.remove(3)
         finish(PAGE)?
-        assert outcome(l).contains("Comments:\n- on \"last\": changed\n")
+        assert outcome(l).contains("Comments:\n- comment 1, on \"last\": changed\n")
+    }
+}
+test "what the agent says about each comment is kept, and what was not done comes back in the next round" {
+    provide { std.sys.MemFs } {
+        let l = listen(AT, PAGE)?
+        write("one", false)?
+        write("Why?", true)?
+        write("two", false)?
+        assert reply(AT, 2, "So.")? == ""
+        assert settle(AT, 1, true, "x")?.contains("not sent")
+        finish(PAGE)?
+        assert unsettled(AT).is_empty() && outcome(l).contains("- comment 3, on \"last\": two\n")
+        l.take()?
+        // The next round waits until each comment has its answer.
+        assert unsettled(AT) == ["- comment 1, on \"last\": one", "- comment 3, on \"last\": two"]
+        assert settle(AT, 2, true, "x")?.contains("no comment 2") && settle(AT, 1, true, " ")?.contains("what you did") && settle(AT, 3, false, "")?.contains("why not")
+        assert settle(AT, 1, true, "Made it shorter")? == "" && settle(AT, 3, false, "It is needed\nbelow")? == ""
+        assert unsettled(AT).is_empty()
+        let next = listen(AT, PAGE)?
+        assert seen() is .Some(again) && again.notes.list.len() == 1
+        let .Some(s) = seen() else { assert false }
+        let carried = s.notes.list[0]
+        assert carried.text == "two" && carried.fate == .NotDone && carried.answer == "It is needed\nbelow" && carried.round == 1
+        assert s.rounds.len() == 1 && s.rounds[0].number == 1 && s.rounds[0].label() == "1 done, 1 not done, 1 question"
+        assert s.rounds[0].notes[0].answer == "Made it shorter" && s.rounds[0].notes[1].answer == "So."
+        // Sent again as it is, and not done again, it still says where it is from.
+        finish(PAGE)?
+        assert outcome(next).contains("- comment 1, on \"last\": two\n")
+        next.take()?
+        assert unsettled(AT).len() == 1 && settle(AT, 1, false, "Still needed")? == ""
+        let _ = listen(AT, PAGE)?
+        assert seen() is .Some(third) && third.notes.list[0].round == 1 && third.rounds.len() == 2 && third.rounds[0].number == 2
     }
 }

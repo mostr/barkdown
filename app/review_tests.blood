@@ -357,3 +357,66 @@ test "the tint stays on its words when the text around them changes, and goes wi
         }
     }
 }
+test "a card quotes the words as they read on the page, and the agent gets the source" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let (d, l) = reviewed("plain **bold words** and `code`\n\n- [ ] **Yes**, now\n\nend")?
+        select_words(mut d, "words", "code")
+        say(mut d, "a")
+        say(mut d, "Why?")
+        hit(mut d, .Enter, PLAIN)
+        go_on(mut d)
+        note_on(mut d, "now", true, "When?")
+        assert text_of(d, card_id(1).child("about")) == "“words and code”" && text_of(d, card_id(2).child("about")) == "“Yes, now”"
+        assert l.questions()[0].contains("words** and `code") && l.questions().is_empty()
+    }
+}
+test "each comment says what became of it, and leads to what was changed for it" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let long = "first words\n\n${"line\n\n".repeat(60)}second words"
+        let (d, l) = reviewed(long)?
+        note_on(mut d, "first", false, "one")
+        note_on(mut d, "line", false, "two")
+        click(mut d, finish_id())
+        go_on(mut d)
+        l.take()?
+        go_on(mut d)
+        assert text_of(d, card_id(1).child("kind")) == "Comment, waiting for the agent"
+        assert barkdown.review.progress(folder(), "Cutting")? == ""
+        go_on(mut d)
+        assert shows(d, "Cutting")
+        assert barkdown.review.settle(folder(), 1, true, "Shorter")? == "" && barkdown.review.settle(folder(), 2, false, "Needed")? == ""
+        write("/brief.md", long.replace("first words", "first word"))?
+        let _ = barkdown.app.check_files(mut d.app)
+        go_on(mut d)
+        assert text_of(d, card_id(1).child("kind")) == "✓ Done" && text_of(d, card_id(2).child("kind")) == "✗ Not done" && shows(d, "Shorter")
+        assert panel_says(d) == "● 2 of 2 comments answered" && !shows(d, "Cutting")
+        hit(mut d, .End, PLAIN)
+        click(mut d, card_id(1).child("text"))
+        assert is_visible(d, 0) && d.app.file().changes is .Some(c) && c.at == .Some(0)
+    }
+}
+test "earlier rounds stay in the panel, folded, and what was not done is there to send again" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let (d, l) = reviewed("one\n\nlast")?
+        note_on(mut d, "one", false, "cut")
+        note_on(mut d, "last", false, "keep")
+        click(mut d, finish_id())
+        go_on(mut d)
+        l.take()?
+        assert barkdown.review.settle(folder(), 1, true, "Gone")? == "" && barkdown.review.settle(folder(), 2, false, "Hard")? == ""
+        let next = barkdown.review.listen(folder(), "one\n\nlast")?
+        next.beat()?
+        go_on(mut d)
+        let fold = barkdown.view.panel_id().child("in").child("list").child("cards").child("round1").child("fold")
+        assert text_of(d, fold.child("label")) == "▸ Round 1: 1 done, 1 not done" && !shows(d, "cut")
+        assert text_of(d, card_id(1).child("kind")) == "Not done in round 1, goes along again" && shows(d, "keep") && finish_label(d) == "Send 1 comment and finish"
+        click(mut d, fold)
+        assert shows(d, "cut") && shows(d, "Gone")
+        click(mut d, fold)
+        assert !shows(d, "cut")
+        // Or the reader lets it be.
+        click(mut d, card_button(1, "remove"))
+        go_on(mut d)
+        assert finish_label(d) == "Finish without comments"
+    }
+}

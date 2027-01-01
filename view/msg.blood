@@ -121,9 +121,12 @@ pub enum ReviewMsg {
     Done
     /// Not done after all, or a click on what is no part of the page.
     Stay
-    /// A note in the panel, by its number: shows its place, opens it to change it,
+    /// A note in the panel, by its number, and the round when it is an earlier one
+    /// than this, 0: shows its place, opens it to change it,
     /// or takes it away.
-    Show { number: u64 }
+    Show { number: u64, round: u64 }
+    /// Unfolds the notes of an earlier round, or folds them.
+    ToggleRound { number: u64 }
     Edit { number: u64 }
     Remove { number: u64 }
     /// Puts the panel away once all is sent.

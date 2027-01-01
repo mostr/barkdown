@@ -93,6 +93,13 @@ It was built twice. The first version was as plain as agreed, and the reader fou
 - **After sending it stays** and says how far the agent is: sent, the agent has the notes, the agent changed the file. What the agent says about its work stands there too (`barkdown --status brief.md "..."`).
 - **Agents are told to change only what a comment asks for,** where it asks for it, and to say the rest instead of doing it.
 
+**Added after the third look:**
+
+- **Each comment says what became of it:** waiting, done or not done, with a line from the agent on what it changed or why not. "Done" is the agent's word. A click on the comment leads to the change.
+- **Earlier rounds stay in the panel,** folded: "Round 1: 2 done, 1 not done". What was not done comes back in the next round, to send again, change or delete. An agent cannot begin a new round before every comment has its answer.
+- **Quoted text reads as it does on the page.** The agent still gets it as it stands in the file.
+- **What the agent says about its work is marked as its words,** and goes once all comments are answered.
+
 | Promise | Result |
 |---|---|
 | A question and its answer without leaving the page | Works. The reader asked three questions of a real agent in the panel |

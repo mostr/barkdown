@@ -16,11 +16,21 @@ pub struct Note {
     pub from: u64
     pub to: u64
     pub source: str
-    /// The words it is about; "" for the whole brief.
+    /// The words it is about, as the file has them; "" for the whole brief.
     pub about: str
+    /// The same as they read on the page.
+    pub shown: str
     pub text: str
+    /// Of a question, or what the agent did about a comment.
     pub answer: str
+    pub fate: Fate
+    /// The reading that it was first written in, when that is an earlier one.
+    pub round: u64
 }
+
+/// What became of a comment, as the agent says.
+@derive(Copy, Eq, Show, std.Json)
+pub enum Fate { Open, Done, NotDone }
 
 @derive(std.Json)
 pub struct Notes {
@@ -52,6 +62,35 @@ priv const NEWEST: str = "newest"
 priv const BEAT: str = "beat"
 
 priv fn reply_file(number: u64) -> str { "reply-${number}" }
+/// What became of a comment: a line that says which, then the agent's words.
+priv fn fate_file(number: u64) -> str { "fate-${number}" }
+priv const DONE: str = "done"
+priv const NOT_DONE: str = "not done"
+
+/// Reads what became of the comments in `list`. True when that is new.
+priv fn read_fates(mut list: Vec<Note>, reading: str) -> bool needs { std.sys.Fs } {
+    let changed = false
+    for note in mut list {
+        if note.asks { continue }
+        let .Some(text) = text_at(reading, fate_file(note.number)) else { continue }
+        let end = std.text.skip_bytes(text, 0) { b => b != '\n' }
+        let fate: Fate = if text[0..end] == DONE { .Done } else { .NotDone }
+        let said = text[std.num.min(end + 1, text.len())..].trim().clone()
+        if fate == note.fate && said == note.answer { continue }
+        note.fate = fate
+        note.answer = said
+        changed = true
+    }
+    changed
+}
+
+/// The notes of the reading in the folder `reading`, with all that came back.
+priv fn settled_notes(reading: str) -> Vec<Note> needs { std.sys.Fs } {
+    let notes = notes_in(reading)
+    for note in mut notes.list { if note.asks { note.answer = text_at(reading, reply_file(note.number)) ?? "" } }
+    let _ = read_fates(mut notes.list, reading)
+    move notes.list
+}
 
 /// The text of a file; `.None` when there is none.
 priv fn text_at(folder: str, name: str) -> Option<str> needs { std.sys.Fs } {

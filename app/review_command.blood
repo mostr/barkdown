@@ -11,6 +11,8 @@ priv const NO_ROOM: str = "the folder for reviews, beside the settings, cannot b
 /// Shows `path` to the user and prints what they ask, a line for each question,
 /// until they are done; then all they have to say.
 priv fn review(config: str, name: [u8], path: str) -> u8 needs { Mac, std.sys.Fs, std.sys.Stdio } {
+    let silent = barkdown.review.unsettled(barkdown.review.folder_of(config, path))
+    if !silent.is_empty() { return failed("first say what became of these comments of the last round:\n${std.text.join(silent, "\n")}\n${settling(path)}") }
     let read: Option<str> = try std.sys.Fs.read_text(path)
     let .Some(brief) = read else { return failed("could not read ${path}") }
     let .Ok(l) = try barkdown.review.listen(barkdown.review.folder_of(config, path), brief) else { return failed(NO_ROOM) }
@@ -23,7 +25,7 @@ priv fn review(config: str, name: [u8], path: str) -> u8 needs { Mac, std.sys.Fs
         for q in l.questions() { if !say("${q}\n") { return 1 } }
         if l.outcome() is .Some(outcome) {
             // Else the next review goes on here, and nothing is lost.
-            if !say(outcome) || !say("The user sees what you say about the work with: barkdown --status '${quoted(path)}' \"Doing ...\"\nSay so when you begin and at each larger step. When the file is ready to be read again, run the same --review.\n") { return 1 }
+            if !say(outcome) || !say(afterwards(path)) { return 1 }
             return if (try l.take()).is_ok() { 0 } else { failed(NO_ROOM) }
         }
         if l.is_left() {
@@ -41,6 +43,33 @@ priv fn reply(config: str, path: str, number: u64, given: Option<str>) -> u8 nee
     let .Some(answer) = read else { return failed("the answer is not text") }
     let .Ok(why) = try barkdown.review.reply(barkdown.review.folder_of(config, path), number, answer) else { return failed("the answer could not be saved") }
     if why.is_empty() { 0 } else { failed(why) }
+}
+
+priv fn settle(config: str, path: str, number: u64, is_done: bool, given: Option<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let read = if given is .Some(text) { Option.Some(text.clone()) } else { read_input() }
+    let .Some(said) = read else { return failed("that is not text") }
+    let .Ok(why) = try barkdown.review.settle(barkdown.review.folder_of(config, path), number, is_done, said) else { return failed(NO_ROOM) }
+    if why.is_empty() { 0 } else { failed(why) }
+}
+
+/// What the agent has to do once the user is done.
+priv fn afterwards(path: str) -> str {
+    "Say what became of each comment as soon as you are through with it. The user sees it beside the comment:
+${settling(path)}
+Only say done what you did. The next --review waits until each comment has an answer, and brings back those that were not done.
+What you are at, in one sentence, and only about this file: barkdown --status '${quoted(path)}' \"...\"
+When the file is ready to be read again, run the same --review.
+"
+}
+
+/// How an agent says what became of a comment.
+priv fn settling(path: str) -> str {
+    "  barkdown --done '${quoted(path)}' NUMBER <<'END'
+  What you changed, in a few words
+  END
+  barkdown --not-done '${quoted(path)}' NUMBER <<'END'
+  Why not
+  END"
 }
 
 priv fn report(config: str, path: str, text: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } {

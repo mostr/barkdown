@@ -23,7 +23,7 @@ pub fn listen(folder: str, brief: str) -> Listener needs { std.sys.Fs } fails { 
     }
     if !goes_on || notes_in(reading).list.is_empty() { put(reading, "arrived.md", brief)? }
     if !goes_on {
-        put(reading, NOTES, std.json.encode(no_notes()))?
+        put(reading, NOTES, std.json.encode(carried_over(old)))?
         put(folder, NEWEST, barkdown.paths.basename(reading))?
     }
     put(reading, LEFT, "")?
@@ -31,6 +31,41 @@ pub fn listen(folder: str, brief: str) -> Listener needs { std.sys.Fs } fails { 
     // Goes on counting, so that the window sees a new agent at once.
     let beats = std.num.parse_u64((text_at(folder, BEAT) ?? "").trim()) ?? 0
     Listener { folder: folder.clone(), reading, beats }
+}
+
+/// The notes that a new reading begins with: the comments of the one in `old` that
+/// were not done. The reader sends them again, or takes them away.
+priv fn carried_over(old: str) -> Notes needs { std.sys.Fs } {
+    let notes = no_notes()
+    if old.is_empty() { return notes }
+    let from = std.num.parse_u64(barkdown.paths.basename(old)) ?? 0
+    for n in settled_notes(old) {
+        if n.asks || n.fate != .NotDone { continue }
+        notes.list.push(Note { number: notes.next, asks: false, block: n.block, from: n.from, to: n.to, source: n.source.clone(), about: n.about.clone(), shown: n.shown.clone(), text: n.text.clone(), answer: n.answer.clone(), fate: .NotDone, round: if n.round > 0 { n.round } else { from } })
+        notes.next += 1
+    }
+    notes
+}
+
+/// Comments of the last reading that the agent has said nothing about, a line each.
+/// A new one waits for that, or they would be forgotten.
+pub fn unsettled(folder: str) -> Vec<str> needs { std.sys.Fs } {
+    let .Some(reading) = newest(folder) else { return [] }
+    if text_at(reading, TAKEN) is .None { return [] }
+    let out: Vec<str> = []
+    for n in settled_notes(reading) { if !n.asks && n.fate == .Open { out.push("- comment ${n.number}, ${about(n)}: ${one_line(n.text)}") } }
+    out
+}
+
+/// Says what became of comment `number`. Answers why not, if that cannot be.
+pub fn settle(folder: str, number: u64, is_done: bool, said: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let .Some(reading) = newest(folder) else { return "nobody has read this file with an agent" }
+    let notes = notes_in(reading)
+    if !notes.done { return "the reader has not sent their comments yet" }
+    if !notes.list.any({ n => !n.asks && n.number == number }) { return "there is no comment ${number}" }
+    if said.trim().is_empty() { return if is_done { "say in a few words what you did" } else { "say why not" } }
+    put(reading, fate_file(number), "${if is_done { DONE } else { NOT_DONE }}\n${said}")?
+    ""
 }
 
 /// How long the copies of a reading are kept, in nanoseconds: 30 days.
@@ -81,7 +116,7 @@ pub fn Listener.outcome(l: Listener) -> Option<str> needs { std.sys.Fs } {
     let comments: Vec<str> = []
     let questions: Vec<str> = []
     for note in notes.list {
-        let line = "- ${about(note)}: ${one_line(note.text)}"
+        let line = "- ${if note.asks { "" } else { "comment ${note.number}, " }}${about(note)}: ${one_line(note.text)}"
         if !note.asks { comments.push(line) } else if text_at(l.reading, reply_file(note.number)) is .None { questions.push(line) }
     }
     push_part(mut out, "Comments:", comments)

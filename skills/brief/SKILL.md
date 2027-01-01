@@ -37,7 +37,8 @@ Where the command `barkdown` knows `--review`, run `barkdown --review <file>` so
 - A question is not a request. Change nothing because of it, and leave the file alone until the command ends.
 - At the end it prints all comments and the decisions that are still open. Read the file again for the ticked boxes, then update the brief.
 - **Change only what a comment asks for, where it asks for it.** Leave all other text as it is, word for word: the reader knows it already and should not have to read it again. If something else has to change because of it, or could be better, say so and let them decide.
-- While you work on the comments, the user sees only what you tell them: `barkdown --status <file> "Updating the risks"`, when you begin and at each larger step.
+- **Say what became of each comment** as soon as you are through with it: `barkdown --done <file> 3` or `barkdown --not-done <file> 3`, with a few words on standard input on what you changed, or why not. The user sees it beside the comment. Say done only for what you did, and not done rather than nothing. The next review waits until each comment has an answer, and brings back those that were not done.
+- `barkdown --status <file> "Working on your second comment"` says what you are at. Keep it to this file and this review, as it stands in the panel in your name. What you do next belongs in the chat.
 - When the file is ready to be read again, run `barkdown --review <file>` again.
 - If it stops early, start it again: it goes on where it was. If it says that the user closed the file, ask them first.
 

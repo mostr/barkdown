@@ -33,6 +33,9 @@ test "the commands for agents take their file, and say what is missing" {
     assert reply.task == .Reply { number: 2, answer: .Some("- one\n- --two") } && reply.files == ["a.md"]
     // The answer comes from standard input then.
     assert barkdown.app.read_arguments(["--reply", "a.md", "2"]).task == .Reply { number: 2, answer: .None }
+    assert barkdown.app.read_arguments(["--done", "a.md", "3", "Cut it"]).task == .Settle { number: 3, is_done: true, said: .Some("Cut it") }
+    assert barkdown.app.read_arguments(["--not-done", "a.md", "3"]).task == .Settle { number: 3, is_done: false, said: .None }
+    for typed in ["--done a.md", "--not-done a.md x"] { assert refused_in(typed).contains("needs the file and the number of the comment") }
     let status = barkdown.app.read_arguments(["--status", "a.md", "- at it"])
     assert status.task == .Status("- at it") && status.files == ["a.md"]
     for typed in ["--status", "--status a.md", "--status a.md two words"] { assert refused_in(typed).starts_with("--status needs the file") }

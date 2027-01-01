@@ -80,11 +80,17 @@ priv const ENDLESS: f32 = 1000000.0
 /// What is selected, as it is drawn; blocks are a blank line apart. It may reach
 /// past what is drawn, so its blocks are laid out aside, where no line wraps.
 priv fn selected_text(app: barkdown.state.App) -> str {
+    let (a, b) = app.file().doc.selection() ?? (0, 0)
+    drawn_between(app, std.num.min(a, b), std.num.max(a, b))
+}
+
+/// The source `lo..hi` as it reads on the page.
+pub fn drawn_between(app: barkdown.state.App, lo: u64, hi: u64) -> str {
     let doc = app.file().doc
     let parts: Vec<str> = []
     let aside = ui.View.new<Msg>(256, ENDLESS, ENDLESS)
     for ix in 0..doc.blocks.len() {
-        let .Some((lo, hi)) = selected_in(doc, ix) else { continue }
+        if lo == hi || lo >= doc.blocks[ix].end || hi <= doc.blocks[ix].start { continue }
         aside.begin()
         let ink = Pen { app, block: ix }
         aside.col("aside", ui.Box { w: .Fill }) { mut v => { let _ = ink.render(doc.blocks[ix].node, Spot { width: ENDLESS }, mut v) } }

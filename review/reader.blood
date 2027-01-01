@@ -12,6 +12,8 @@ pub struct Review {
     pub notes: Notes
     /// The brief as it was at the end of the reading before, to compare with.
     pub before: Option<str> = .None
+    /// The readings before, the last one first.
+    pub rounds: Vec<Round> = []
     /// What is being written.
     pub draft: Option<Draft> = .None
     /// Done was pressed while something is open, and the reader is asked again.
@@ -27,6 +29,9 @@ pub struct Review {
     quiet: u64 = 0
 }
 
+/// An earlier reading. Its notes are shown when it `is_open`.
+pub struct Round { pub number: u64, pub notes: Vec<Note>, pub is_open: bool = false }
+
 pub struct Draft {
     pub asks: bool
     pub block: u64
@@ -34,6 +39,7 @@ pub struct Draft {
     pub to: u64
     pub source: str
     pub about: str
+    pub shown: str
     pub text: str = ""
     /// The comment that this changes.
     pub number: Option<u64> = .None
@@ -61,7 +67,7 @@ pub fn look(mut seen: Option<Review>, folder: str) -> bool needs { std.sys.Fs } 
         if notes.done { return had }
         let number = std.num.parse_u64(barkdown.paths.basename(now)) ?? 1
         let before = text_at(std.path.join(folder, "${number - std.num.min(number, 1)}"), "done.md")
-        seen = .Some(Review { home: folder.clone(), folder: now, notes: move notes, before })
+        seen = .Some(Review { home: folder.clone(), folder: now, notes: move notes, before, rounds: rounds_before(folder, number) })
     }
     let .Some(r) = std.mem.replace(mut seen, .None) else { return !is_same }
     let had = r.has_agent()
@@ -74,6 +80,7 @@ pub fn look(mut seen: Option<Review>, folder: str) -> bool needs { std.sys.Fs } 
         changed = changed || taken != r.is_taken || progress != r.progress
         r.is_taken = taken
         r.progress = move progress
+        changed = read_fates(mut r.notes.list, r.folder) || changed
     }
     for note in mut r.notes.list {
         if !note.asks { continue }
@@ -86,6 +93,29 @@ pub fn look(mut seen: Option<Review>, folder: str) -> bool needs { std.sys.Fs } 
     changed
 }
 
+/// The readings before number `now` that had any notes, the last one first.
+priv fn rounds_before(folder: str, now: u64) -> Vec<Round> needs { std.sys.Fs } {
+    let out: Vec<Round> = []
+    for back in 1..std.num.max(now, 1) {
+        let notes = settled_notes(std.path.join(folder, "${now - back}"))
+        if !notes.is_empty() { out.push(Round { number: now - back, notes: move notes }) }
+    }
+    out
+}
+
+/// "3 done, 1 not done, 2 questions".
+pub fn Round.label(r: Round) -> str {
+    let (done, not_done, silent, questions) = (0u64, 0u64, 0u64, 0u64)
+    for n in r.notes { if n.asks { questions += 1 } else { match n.fate { .Done => done += 1, .NotDone => not_done += 1, .Open => silent += 1 } } }
+    let parts: Vec<str> = []
+    for (n, what) in [(done, "done"), (not_done, "not done"), (silent, "without an answer")] { if n > 0 { parts.push("${n} ${what}") } }
+    if questions > 0 { parts.push("${questions} question${if questions == 1 { "" } else { "s" }}") }
+    std.text.join(parts, ", ")
+}
+
+/// How many comments the agent has said something about.
+pub fn Review.settled(r: Review) -> u64 { r.notes.list.fold(0u64) { n, note => if note.asks || note.fate == .Open { n } else { n + 1 } } }
+
 /// Turns the draft into a note, or puts it into the comment that it changes. False
 /// when nothing was written.
 pub fn Review.add(mut r: Review) -> bool {
@@ -96,7 +126,7 @@ pub fn Review.add(mut r: Review) -> bool {
         r.notes.list[k].text = text
         return true
     }
-    r.notes.list.push(Note { number: r.notes.next, asks: d.asks, block: d.block, from: d.from, to: d.to, source: d.source.clone(), about: d.about.clone(), text, answer: "" })
+    r.notes.list.push(Note { number: r.notes.next, asks: d.asks, block: d.block, from: d.from, to: d.to, source: d.source.clone(), about: d.about.clone(), shown: d.shown.clone(), text, answer: "", fate: .Open, round: 0 })
     r.notes.next += 1
     true
 }
@@ -108,7 +138,7 @@ pub fn Review.edit(mut r: Review, number: u64) {
     let .Some(k) = r.find(number) else { return }
     let n = r.notes.list[k]
     if n.asks { return }
-    r.draft = .Some(Draft { asks: false, block: n.block, from: n.from, to: n.to, source: n.source.clone(), about: n.about.clone(), text: n.text.clone(), number: .Some(number) })
+    r.draft = .Some(Draft { asks: false, block: n.block, from: n.from, to: n.to, source: n.source.clone(), about: n.about.clone(), shown: n.shown.clone(), text: n.text.clone(), number: .Some(number) })
 }
 
 /// Takes comment `number` away.
@@ -139,6 +169,12 @@ pub fn Review.finish(mut r: Review, text: str) needs { std.sys.Fs } fails { std.
     put(r.folder, "done.md", text)?
     r.notes.done = true
     errdefer { r.notes.done = false }
+    // What the agent said about one from an earlier round was about that round.
+    for note in mut r.notes.list {
+        if note.asks { continue }
+        note.fate = .Open
+        note.answer = ""
+    }
     r.keep()?
 }
 

@@ -80,6 +80,7 @@ An agent can ask you to read a file, answer your questions while you read, and g
 ```sh
 barkdown --review plan.md               # opens it, prints your questions, and your comments when you send them
 barkdown --reply plan.md 1 "Because…"   # puts an answer beside question 1
+barkdown --done plan.md 2 "Cut it"      # says what became of comment 2; also --not-done
 barkdown --status plan.md "Updating…"   # tells you what it does with your comments
 ```
 
