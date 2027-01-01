@@ -1,6 +1,6 @@
 # What is left to make briefs easy to take in
 
-Status: waiting for a decision · Updated: 2027-01-01
+Status: agreed · Updated: 2027-01-01
 
 **Problem.** ("I" is the reader.) Three things from the first plan are not there yet: folding a long brief, more kinds of diagrams, and looking at older versions. They were ideas from before anybody had used a brief. Now I have, and each of them should earn its place.
 
@@ -8,19 +8,19 @@ Status: waiting for a decision · Updated: 2027-01-01
 
 ### Decision: should sections fold?
 
-- [ ] **Yes, by hand** (recommended): a small arrow beside each heading closes what is below it, and one key closes or opens all. A brief always opens in full, so nothing is missed. In a review, a section with a note or a change in it opens by itself when I go there
+- [x] **Yes, by hand** (recommended): a small arrow beside each heading closes what is below it, and one key closes or opens all. A brief always opens in full, so nothing is missed. In a review, a section with a note or a change in it opens by itself when I go there
 - [ ] **Yes, and long briefs start closed**: an overview first, but I have to open each part, and can overlook one
 - [ ] **No**: briefs should be shorter instead. The skill asks for about 600 words
 
 ### Decision: should I be able to look at older versions?
 
-- [ ] **Not now** (recommended): the lines already show what changed since I last read it, and what it said before. Older rounds are in the panel. Nobody has asked for more so far
+- [x] **Not now** (recommended): the lines already show what changed since I last read it, and what it said before. Older rounds are in the panel. Nobody has asked for more so far
 - [ ] **Compare with any earlier round**: pick "since round 1" instead of "since the last one", to see how far an idea has moved
 - [ ] **Open and restore them, too**: the full history, and clearly the most work
 
 ### Decision: what about more diagrams?
 
-- [ ] **Later, with the next update of Blood** (recommended): mindmaps, timelines and class diagrams then come almost for free. That update touches all of Barkdown, so it should not be mixed into this
+- [x] **Later, with the next update of Blood** (recommended): mindmaps, timelines and class diagrams then come almost for free. That update touches all of Barkdown, so it should not be mixed into this
 - [ ] **Now**: the same, but this work waits until the update is done and tested
 - [ ] **Not at all**: the four kinds there are have been enough
 
