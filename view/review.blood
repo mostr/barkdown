@@ -176,7 +176,7 @@ priv fn draw_review(app: barkdown.state.App, r: barkdown.review.Review, width: f
                 v.row("top", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
                     v.text("title", "Your review", v.style(ui.Style { color: .Some(strong(light)), font: mono_font(barkdown.blocks.RunStyle { bold: true }, look, TITLE_PT) }))
                     v.space()
-                    button("hide", "Hide", Msg.Do(.ToggleReview), action_style(look, mut v), mut v)
+                    icon_button("hide", panel_id().child("in").child("head").child("top"), "sidebar.right", Msg.Do(.ToggleReview), 0, look, mut v)
                 }
                 let (says, kind) = agent_state(r)
                 v.text("agent", says, v.style(ui.Style { color: .Some(callout_ink(kind, light)), font: small }))
@@ -204,6 +204,22 @@ priv fn solid_button(key: str, label: str, move msg: Msg, is_wide: bool, inks: (
     v.row(key, ui.Box { w: if is_wide { .Fill } else { .Hug }, h: .Hug, align: .Center, justify: .Center, pad: ui.Insets.xy(12.0, 6.0), style }) { mut v =>
         v.on_click(move msg)
         v.text("label", label, v.style(ui.Style { color: .Some(inks.0), font: bar_font(look, STATUS_PT) }))
+    }
+}
+
+priv const ICON_W: f32 = 26.0
+priv const ICON_H: f32 = 22.0
+
+/// A quiet button that is just a sign, in the box `parent`, with a `count` beside it
+/// unless that is 0.
+priv fn icon_button(key: str, parent: ui.Id, sign: str, move msg: Msg, count: u64, look: barkdown.state.Look, mut v: ui.View<Msg>) {
+    let light = look.light
+    let ink = if v.hover_within(parent.child(key)) { paper(light) } else { muted(light) }
+    let style = v.style(ui.Style { hover_bg: .Some(sel(light)), radius: 5.0 })
+    v.row(key, ui.Box { w: if count > 0 { .Hug } else { .Fixed(ICON_W) }, min_w: ICON_W, h: .Fixed(ICON_H), gap: 2.0, align: .Center, justify: .Center, pad: ui.Insets.xy(if count > 0 { 5.0 } else { 0.0 }, 0.0), style }) { mut v =>
+        v.on_click(move msg)
+        if count > 0 { v.text("count", "${count}", v.style(ui.Style { color: .Some(ink), font: bar_font(look, HINT_PT) })) }
+        v.system_symbol("sign", sign, 18.0, 13.0, 2, .Color { color: ink })
     }
 }
 
@@ -270,10 +286,8 @@ priv fn draw_corner(app: barkdown.state.App, mut v: ui.View<Msg>) {
         return
     }
     if !r.is_hidden { return }
-    let light = app.look().light
-    let n = r.notes.list.len()
     v.row("away", ui.Box { w: .Fill, h: .Hug, justify: .End, pad: ui.Insets.xy(BAR_W + 4.0, 10.0), style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
-        solid_button("show", if n == 0 { "Show review" } else { "Show review (${n})" }, Msg.Do(.ToggleReview), false, (bg(light), link(light), strong(light)), app.look(), mut v)
+        icon_button("show", ui.key("root").child("body").child("page").child("away"), "sidebar.right", Msg.Do(.ToggleReview), r.notes.list.len(), app.look(), mut v)
     }
 }
 
@@ -294,20 +308,21 @@ priv fn draw_card(app: barkdown.state.App, n: barkdown.review.Note, round: u64, 
     v.col_ix(n.number, ui.Box { w: .Fixed(width), h: .Hug, gap: 6.0, pad: ui.Insets.xy(CARD_PAD, 10.0), style: v.style(ui.Style { bg: .Some(bg(light)), border: .Some(if is_lit { link(light) } else { hairline(light) }), border_w: if is_lit { 2.0 } else { 1.0 }, radius: 8.0 }) }) { mut v =>
         v.on_click(Msg.Review(.Show { number: n.number, round }))
         let (says, kind) = card_state(n, is_sent)
-        v.text("kind", says, v.style(ui.Style { color: .Some(callout_ink(kind, light)), font: small }))
+        v.row("top", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
+            v.text("kind", says, v.style(ui.Style { color: .Some(callout_ink(kind, light)), font: small }))
+            v.space()
+            if !n.asks && !is_sent {
+                let top = card_in(n.number, round).child("top")
+                icon_button("edit", top, "pencil", Msg.Review(.Edit { number: n.number }), 0, look, mut v)
+                icon_button("remove", top, "trash", Msg.Review(.Remove { number: n.number }), 0, look, mut v)
+            }
+        }
         if !n.shown.is_empty() { v.text("about", ui.tokens.fit("“${n.shown.replace("\n", " ")}”", cells_in(inner, small, mut v), .Right), v.style(ui.Style { color: .Some(muted(light)), font: small })) }
         draw_words(app, "text", n.text, inner, false, mut v)
         for k in 0..n.thread.len() { draw_words(app, "said${k}", "**${if n.thread[k].by_agent { "Agent" } else { "You" }}:** ${n.thread[k].text}", inner, n.thread[k].by_agent, mut v) }
         let inks = (link(light), code_bg(light), sel(light))
         let can_reply = if app.file().review is .Some(r) { !r.notes.done && (round > 0 && n.fate != .Open || !n.thread.is_empty()) } else { false }
-        if !n.asks && is_sent && can_reply { v.row("change", ui.Box { w: .Fill, h: .Hug }) { mut v => solid_button("reply", "Reply", Msg.Review(.Reply { number: n.number, round }), false, inks, look, mut v) } }
-        if !n.asks && !is_sent {
-            v.row("change", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
-                if can_reply { solid_button("reply", if n.replied().is_empty() { "Reply" } else { "Change reply" }, Msg.Review(.Reply { number: n.number, round }), false, inks, look, mut v) }
-                solid_button("edit", "Edit", Msg.Review(.Edit { number: n.number }), false, inks, look, mut v)
-                solid_button("remove", "Delete", Msg.Review(.Remove { number: n.number }), false, inks, look, mut v)
-            }
-        }
+        if !n.asks && can_reply { v.row("change", ui.Box { w: .Fill, h: .Hug }) { mut v => solid_button("reply", if is_sent || n.replied().is_empty() { "Reply" } else { "Change reply" }, Msg.Review(.Reply { number: n.number, round }), false, inks, look, mut v) } }
         if n.asks {
             v.rect("line", ui.Box { w: .Fill, h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(hairline(light)) }) })
             if n.answer.is_empty() { v.text("waiting", "Waiting for the answer…", v.style(ui.Style { color: .Some(muted(light)), font: small })) } else { draw_words(app, "answer", n.answer, inner, false, mut v) }

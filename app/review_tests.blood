@@ -12,7 +12,7 @@ fn show_review_id() -> ui.Id { ui.key("root").child("body").child("page").child(
 fn tint_id(ix: u64, k: u64, i: u64) -> ui.Id { barkdown.view.block_id(ix).child("marked").child("noted").index(k).index(i).child("m") }
 fn finish_id() -> ui.Id { barkdown.view.panel_id().child("in").child("finish").child("done") }
 fn finish_label(d: Desk) -> str { text_of(d, finish_id().child("label")) }
-fn card_button(n: u64, key: str) -> ui.Id { card_id(n).child("change").child(key) }
+fn card_button(n: u64, key: str) -> ui.Id { card_id(n).child(if key == "reply" { "change" } else { "top" }).child(key) }
 fn is_writing(d: Desk) -> bool { d.app.file().review is .Some(r) && r.draft is .Some(_) }
 /// The note box, wherever it is open.
 fn note_box(d: Desk) -> ui.Id { if barkdown.view.box_block(d.app) is .Some(ix) { barkdown.view.note_box_id(ix) } else { ui.Id.none() } }
@@ -276,16 +276,20 @@ test "the panel is hidden and shown by key and by button, and notes can be writt
     provide { std.sys.MemFs, ui.desktop.Host.Memory } {
         let (d, l) = reviewed(BRIEF)?
         let narrow = rect(d, barkdown.view.scroll_id()).w
-        let pill = show_review_id()
-        assert !is_drawn(d, pill)
+        let (icon, hide) = (show_review_id(), barkdown.view.panel_id().child("in").child("head").child("top").child("hide"))
+        let was = rect(d, hide)
+        assert !is_drawn(d, icon)
         hit(mut d, .Char { ch: '2' }, CMD)
-        assert !is_drawn(d, finish_id()) && rect(d, barkdown.view.scroll_id()).w > narrow + 200.0 && text_of(d, pill.child("label")) == "Show review"
+        assert !is_drawn(d, finish_id()) && rect(d, barkdown.view.scroll_id()).w > narrow + 200.0 && !is_drawn(d, icon.child("count"))
+        // The same small sign in about the same place.
+        let now = rect(d, icon)
+        assert now.w < 40.0 && (now.w - was.w).abs() < 1.0 && (now.x + now.w - was.x - was.w).abs() < 24.0 && (now.y - was.y).abs() < 12.0
         note_on(mut d, "last", true, "Why?")
-        assert l.questions().len() == 1 && text_of(d, pill.child("label")) == "Show review (1)"
-        click(mut d, pill)
+        assert l.questions().len() == 1 && text_of(d, icon.child("count")) == "1"
+        click(mut d, icon)
         assert is_drawn(d, finish_id()) && shows(d, "Why?")
-        click(mut d, barkdown.view.panel_id().child("in").child("head").child("top").child("hide"))
-        assert !is_drawn(d, finish_id()) && is_drawn(d, pill)
+        click(mut d, hide)
+        assert !is_drawn(d, finish_id()) && is_drawn(d, icon)
     }
 }
 test "the panel is as wide as its edge is dragged, and stays so" {
@@ -440,7 +444,7 @@ test "each comment says what became of it, and leads to what was changed for it"
         go_on(mut d)
         l.take()?
         go_on(mut d)
-        assert text_of(d, card_id(1).child("kind")) == "Comment, waiting for the agent"
+        assert text_of(d, card_id(1).child("top").child("kind")) == "Comment, waiting for the agent"
         assert barkdown.review.progress(folder(), "Cutting")? == ""
         go_on(mut d)
         assert shows(d, "Cutting")
@@ -448,7 +452,7 @@ test "each comment says what became of it, and leads to what was changed for it"
         write("/brief.md", long.replace("first words", "first word"))?
         let _ = barkdown.app.check_files(mut d.app)
         go_on(mut d)
-        assert text_of(d, card_id(1).child("kind")) == "✓ Done" && text_of(d, card_id(2).child("kind")) == "✗ Not done" && shows(d, "Shorter")
+        assert text_of(d, card_id(1).child("top").child("kind")) == "✓ Done" && text_of(d, card_id(2).child("top").child("kind")) == "✗ Not done" && shows(d, "Shorter")
         assert panel_says(d) == "● 2 of 2 comments answered" && !shows(d, "Cutting")
         hit(mut d, .End, PLAIN)
         click(mut d, card_id(1).child("text"))
@@ -469,7 +473,7 @@ test "earlier rounds stay in the panel, folded, and what was not done is there t
         go_on(mut d)
         let fold = barkdown.view.panel_id().child("in").child("list").child("cards").child("round1").child("fold")
         assert text_of(d, fold.child("label")) == "▸ Round 1: 1 done, 1 not done" && !shows(d, "cut")
-        assert text_of(d, card_id(1).child("kind")) == "Not done in round 1, goes along again" && shows(d, "keep") && finish_label(d) == "Send 1 comment"
+        assert text_of(d, card_id(1).child("top").child("kind")) == "Not done in round 1, goes along again" && shows(d, "keep") && finish_label(d) == "Send 1 comment"
         click(mut d, fold)
         assert shows(d, "cut") && shows(d, "Gone")
         click(mut d, fold)
