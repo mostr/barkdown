@@ -66,9 +66,9 @@ In this order. Problem, recommendation and decisions come first and fit on one s
 | Problem | What is wrong or missing, for whom, why now? | Always |
 | Recommendation | What do you suggest, and why? | Always |
 | Decisions | What does the user have to choose? | When there are any |
+| One-way or two-way door | Can this be undone once it is done, and how? What could go wrong? | Always |
 | Today and after | What will somebody notice? | Always |
 | What I'll decide without you | What do you choose or assume yourself? | When there is any |
-| Risks | What is the worst that can happen, how is it noticed, can it be undone? | Always |
 | Promises | What will be true when it is done? | Always |
 | Evidence | What was checked, and how? | Always |
 | Out of scope | What is left alone on purpose? | When somebody might expect it |
@@ -78,19 +78,25 @@ In this order. Problem, recommendation and decisions come first and fit on one s
 
 **Problem.** Plain English for somebody outside the project, without the solution in it: what people run into, not what the system lacks.
 
-**Decisions.** Say first which door it is, and what makes it so. Then real options, what each one costs, and the one you recommend with its reason. Below them, say in one line what would change your recommendation. Include "do nothing" when it is a real option, and something that exists already when it would do. Do not make up a decision to have one. Only the user ticks a box, and one per decision: if two are ticked, ask. Once decided, keep the options that lost, and say why.
+**Decisions.** Say first which door it is and why it is the user's to choose; if the options differ in that, say it at each. Then real options, what each one costs, and the one you recommend with its reason. Below them, say in one line what would change your recommendation. Include "do nothing" when it is a real option, and something that exists already when it would do. Do not make up a decision to have one. Only the user ticks a box. `### Decision:` takes one answer. If each option makes sense together with the others, as in "do A and also B", write `### Decision, pick any:` instead, and say what ticking none would mean. When in doubt, take one answer and add "both" as an option. Once decided, keep the options that lost, and say why.
+
+**One-way or two-way door.** A section of its own, about the whole change once it is done and in use, not only while it is being built. Three parts:
+
+- **Which door, and why.** Name what makes it so: what is lost, who relies on it, what it costs to go back. If one part cannot be undone, the whole is a one-way door: name that part, and say whether it can be made smaller, tried first, or done last.
+- **Risks.** What is the worst that can happen, how likely is it, and how would somebody notice?
+- **Way back.** The steps to undo it, how long they take, and what is not restored, such as data written since. Say until when it works, and whether you tried it. For a one-way door, say what can be done instead: a backup, a repair, a stop before the point of no return. "Revert the commit" is enough only if nothing else stays behind.
+
+One line for each is enough for a two-way door. Where the order of steps is itself the risk, as in a data migration, give the few that matter, with the point of no return.
 
 **Today and after.** One real example, followed from start to end: what happens today, and what will happen. For anything visible, a picture of each, or the exact words if only words change. If you cannot make a picture, describe it. If concepts or parts of the system change, add one small picture of how they relate. For a bug, "today" is the smallest steps that show it, with what was expected and what happened. Then name the cause in a sentence or two about how the thing behaves. If you could not reproduce it, say so in a callout right below the status, and say what the cause rests on instead.
 
 **What I'll decide without you.** At most five, one line each: what you chose or assume, and why. Only what the user might object to. An assumption the idea depends on is a risk, so check it first if that takes minutes.
 
-**Risks.** Where the order of steps is itself the risk, as in a data migration, give the few that matter: the order, the point of no return, the way back.
-
 **Promises.** Three to five, numbered. This is what the user signs off at the end, so each is something a person can see or do. "Sign-out works everywhere" is too loose; see the example below. One says what must still work as before. If the work touches saved data, access or money, one is about that. End a promise with "(you check)" if it needs a person.
 
 **Evidence.** Show how: a command and its output, a measurement, a picture, a link. "I looked into it" is not evidence. Reading the code is not the same as trying it, so say which one it was. Here you may name files, in one line, so that the next agent finds the place.
 
-**Outcome.** Begin with the count: "3 of 4 promises proven." Then each promise with its number, as **proven**, **failed** or **not checked**, and the proof next to it. Not checked is never proven. Then what is different from what was agreed, and up to three steps to try it.
+**Outcome.** Begin with the count: "3 of 4 promises proven." Then each promise with its number, as **proven**, **failed** or **not checked**, and the proof next to it. Not checked is never proven. Say whether the way back still holds and was tried. Then what is different from what was agreed, and up to three steps to try it.
 
 ## How to show it
 
@@ -98,7 +104,7 @@ Use the smallest view that makes the point. Pictures are linked, with alt text.
 
 | For | Write |
 |---|---|
-| A choice | `### Decision: <question>` and a task list, one box per option, its name in bold |
+| A choice | `### Decision: <question>`, or `### Decision, pick any: <question>`, and a task list, one box per option, its name in bold |
 | How parts relate, flows, states | `mermaid`: flowchart, sequence, state or pie |
 | A serious risk, an unchecked assumption, "not reproduced" | A callout: `> [!WARNING]` or `> [!IMPORTANT]`, with the text on the next line |
 | Proof | A short code block with the command and its output |
@@ -132,6 +138,16 @@ Two-way door: moving later signs everyone out once more. It is yours because Red
 
 If we expect to stay below a few thousand users, I would take Postgres.
 
+## One-way or two-way door
+
+**One-way door, because of one part:** everyone is signed out when it ships. The rest can be undone, as the old way of keeping sessions stays in place for a month.
+
+> [!WARNING]
+> Signing everyone out cannot be undone. We do it at night, when few people notice.
+
+- **Risks:** if the shared place is down, nobody can sign in. An alarm tells us within a minute.
+- **Way back:** switch the setting back, about five minutes. Everyone is signed out once more, and nothing else is lost. Tried on the test system. After a month the old way is removed, and going back means building it again.
+
 ## Today and after
 
 Anna signs in on her phone and her laptop, then signs out on the phone.
@@ -143,11 +159,6 @@ Anna signs in on her phone and her laptop, then signs out on the phone.
 
 - Sessions still end after a week, as now.
 - I assume that one more lookup per request is fast enough. I measure it before it ships.
-
-## Risks
-
-> [!WARNING]
-> Everyone is signed out once when this ships. This cannot be undone.
 
 ## Promises
 

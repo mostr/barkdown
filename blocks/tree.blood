@@ -121,3 +121,16 @@ pub fn first_source(nodes: Vec<Node>) -> Option<u64> {
     }
     .None
 }
+
+/// How many task boxes there are in `nodes`: those that `toggle_task` counts.
+pub fn boxes_in(nodes: Vec<Node>) -> u64 {
+    let n: u64 = 0
+    for node in nodes {
+        match node {
+            .List { items, .. } => for item in items { n += boxes_in(item.children) + if item.task is .None { 0 } else { 1 } }
+            .Quote { children } | .Callout { children, .. } => n += boxes_in(children)
+            _ => ()
+        }
+    }
+    n
+}

@@ -152,25 +152,40 @@ priv fn notes_in(reading: str) -> Notes needs { std.sys.Fs } {
 }
 
 /// A question to the reader: what follows "Decision:" in a heading, with the boxes
-/// below it that are ticked, each by its name.
+/// below it that are ticked, each by its name. It `takes_any` of them, or just one.
 @derive(Eq)
-pub struct Decision { pub title: str, pub chosen: Vec<str> }
+pub struct Decision { pub title: str, pub takes_any: bool, pub chosen: Vec<str> }
+
+/// How a heading begins that asks for one answer, and one that takes several.
+priv const PICK_ONE: str = "Decision:"
+priv const PICK_ANY: str = "Decision, pick any:"
+
+/// What a heading asks, and whether it takes several answers.
+priv fn question_in(runs: Vec<barkdown.blocks.Run>) -> Option<(str, bool)> {
+    let text = text_of_runs(runs)
+    for (sign, takes_any) in [(PICK_ONE, false), (PICK_ANY, true)] { if text.starts_with(sign) { return .Some((text[sign.len()..].trim().clone(), takes_any)) } }
+    .None
+}
+
+/// Nobody has answered it, or nobody knows which of the answers counts.
+priv fn Decision.is_open(d: Decision) -> bool { d.chosen.is_empty() || !d.takes_any && d.chosen.len() > 1 }
 
 /// The decisions in `blocks` that have any boxes.
 pub fn decisions_in(blocks: [barkdown.blocks.Block]) -> Vec<Decision> {
     let out: Vec<Decision> = []
-    let title = ""
+    let (title, takes_any) = ("", false)
     let has_box = false
     for b in blocks {
         match b.node {
             .Heading { runs, .. } => {
-                let text = text_of_runs(runs)
-                title = if text.starts_with("Decision:") { text["Decision:".len()..].trim().clone() } else { "" }
+                let asked = question_in(runs) ?? ("", false)
+                title = asked.0
+                takes_any = asked.1
                 has_box = false
             }
             .List { items, .. } if !title.is_empty() => for item in items {
                 if item.task is .None { continue }
-                if !has_box { out.push(Decision { title: title.clone(), chosen: [] }) }
+                if !has_box { out.push(Decision { title: title.clone(), takes_any, chosen: [] }) }
                 has_box = true
                 if item.task is .Checked { out[out.len() - 1].chosen.push(name_of(item)) }
             }
@@ -198,14 +213,44 @@ priv fn name_of(item: barkdown.blocks.Item) -> str {
     if bold.trim().is_empty() { barkdown.changes.one_spaced(text_of_runs(runs)) } else { bold.trim().clone() }
 }
 
+/// The ticked boxes that have to go when box `task` of `block` is ticked, each by its
+/// block and its number there: the other answers to a question that takes one.
+pub fn rivals(blocks: [barkdown.blocks.Block], block: u64, task: u64) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    let takes_one = false
+    let is_answer = false
+    for ix in 0..blocks.len() {
+        match blocks[ix].node {
+            .Heading { runs, .. } => {
+                if ix > block { break }
+                takes_one = question_in(runs) is .Some((_, false))
+                out.clear()
+            }
+            .List { items, .. } if takes_one => {
+                let n: u64 = 0
+                for item in items {
+                    if !(item.task is .None) {
+                        if ix == block && n == task { is_answer = item.task is .Unchecked } else if item.task is .Checked { out.push((ix, n)) }
+                        n += 1
+                    }
+                    n += barkdown.blocks.boxes_in(item.children)
+                }
+            }
+            _ => ()
+        }
+    }
+    // Taking one back, or a box within an answer, is no other answer.
+    if is_answer { move out } else { [] }
+}
+
 /// The questions in `blocks` that nobody has answered yet.
-pub fn open_decisions(blocks: [barkdown.blocks.Block]) -> Vec<str> { [d.title.clone() for d in decisions_in(blocks) if d.chosen.is_empty()] }
+pub fn open_decisions(blocks: [barkdown.blocks.Block]) -> Vec<str> { [d.title.clone() for d in decisions_in(blocks) if d.is_open()] }
 
 /// Those of `now` that were made, or made in another way, since they were as in
 /// `given`.
 pub fn made_since(now: Vec<Decision>, given: Vec<Decision>) -> Vec<Decision> {
     let out: Vec<Decision> = []
-    for d in now { if !d.chosen.is_empty() && !given.any({ g => g == d }) { out.push(Decision { title: d.title.clone(), chosen: d.chosen.clone() }) } }
+    for d in now { if !d.is_open() && !given.any({ g => g == d }) { out.push(Decision { title: d.title.clone(), takes_any: d.takes_any, chosen: d.chosen.clone() }) } }
     out
 }
 

@@ -167,7 +167,7 @@ test "what is half written is not lost by finishing" {
 test "nothing is sent while the file cannot be saved" {
     provide { std.sys.MemFs, ui.desktop.Host.Memory } {
         let (d, l) = reviewed("- [ ] a\n\nlast")?
-        d.app.files[0].doc.toggle_task(0, 0)
+        d.app.files[0].doc.toggle_task(0, 0, [])
         write("/brief.md", "theirs")?
         click(mut d, finish_id())
         go_on(mut d)
@@ -630,13 +630,47 @@ test "a card scrolls to its very words, also deep in a long list, and lights the
         assert rect(d, barkdown.view.flash_id(d.app)).h > 0.0 && word_rect(d, "needle").y > page.y
     }
 }
+/// Clicks the box before the line that begins with `word`.
+fn tick(mut d: Desk, word: str) {
+    let r = word_rect(d, word)
+    send(mut d, ui.Input.Down { x: r.x - 14.0, y: r.y + r.h / 2.0 })
+    send(mut d, ui.Input.Up { x: r.x - 14.0, y: r.y + r.h / 2.0 })
+}
+test "a decision takes one answer, or several when it says so, and other lists are left alone" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let one = "- [x] wash\n- [ ] cook\n\n### Decision: where?\n\n- [ ] Paris\n    - [x] with Anna\n- [ ] Rome\n\nor\n\n- [ ] Oslo\n\n"
+        let any = "### Decision, pick any: what?\n\n- [ ] Chart\n- [ ] Table"
+        let (d, l) = reviewed("${one}${any}")?
+        tick(mut d, "Paris")
+        assert d.app.file().doc.text == std.text.join([one.replace("[ ] Paris", "[x] Paris"), any.clone()], "")
+        // Also in a list further below, and what belongs to an option stays.
+        tick(mut d, "Oslo")
+        assert d.app.file().doc.text == std.text.join([one.replace("[ ] Oslo", "[x] Oslo"), any.clone()], "")
+        // One step back. There is none while reading, only in the text.
+        hit(mut d, .Char { ch: 'e' }, CMD)
+        click_word(mut d, "wash")
+        hit(mut d, .Char { ch: 'z' }, CMD)
+        hit(mut d, .Char { ch: 'e' }, CMD)
+        assert d.app.file().doc.text == std.text.join([one.replace("[ ] Paris", "[x] Paris"), any.clone()], "")
+        redraw(mut d)
+        tick(mut d, "Rome")
+        let rome = one.replace("[ ] Rome", "[x] Rome").replace("[ ] cook", "[x] cook")
+        for word in ["Chart", "Table", "cook"] { tick(mut d, word) }
+        assert d.app.file().doc.text == std.text.join([rome.clone(), any.replace("[ ]", "[x]")], "")
+        assert finish_label(d) == "Send 2 decisions"
+        click(mut d, finish_id())
+        go_on(mut d)
+        assert (l.outcome() ?? "").contains("Decisions the reader made:\n- where? Rome\n- what? Chart, Table\n")
+        // The one that is ticked can be taken back.
+        tick(mut d, "Rome")
+        assert d.app.file().doc.text == std.text.join([rome.replace("[x] Rome", "[ ] Rome"), any.replace("[ ]", "[x]")], "")
+    }
+}
 test "what the reader decides is shown before it is sent, saved with it, and told to the agent in words" {
     provide { std.sys.MemFs, ui.desktop.Host.Memory } {
         let (d, l) = reviewed("### Decision: where?\n\n- [ ] **In one place** (recommended): calm\n- [ ] in two places\n\n### Decision: old\n\n- [x] yes\n- [ ] no\n\nlast words")?
         assert finish_label(d) == "Finish without comments" && !shows(d, "decided:")
-        let r = word_rect(d, "In")
-        send(mut d, ui.Input.Down { x: r.x - 14.0, y: r.y + r.h / 2.0 })
-        send(mut d, ui.Input.Up { x: r.x - 14.0, y: r.y + r.h / 2.0 })
+        tick(mut d, "In")
         assert shows(d, "decided:") && finish_label(d) == "Send 1 decision"
         note_on(mut d, "last", false, "Shorter")
         assert finish_label(d) == "Send 1 decision and 1 comment"

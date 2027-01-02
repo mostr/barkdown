@@ -182,13 +182,13 @@ test "a paste keeps the caret at its end and turns Windows line ends plain" {
 }
 test "ticking a task box ticks that one" {
     let d = doc("1. [x] a\n   - [ ] b\n   - [ ] c\n\n```\n- [ ] code\n```\n\n- [ ] ‸d")
-    d.toggle_task(0, 2)
+    d.toggle_task(0, 2, [])
     assert drawn(d) == "1. [x] a\n   - [ ] b\n   - [x] c\n\n```\n- [ ] code\n```\n\n- [ ] ‸d"
     undo(mut d)
     assert d.text.contains("- [ ] c")
     // Boxes in code before the task do not count.
     let e = barkdown.document.Document.new("- a\n\n  ~~~~\n  ```\n  - [ ] no\n  ~~~~\n- [ ] b")
-    e.toggle_task(0, 0)
+    e.toggle_task(0, 0, [])
     assert e.text.ends_with("- [x] b")
 }
 test "Enter behind the word or title of a callout goes on right below it" {

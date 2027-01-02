@@ -108,10 +108,16 @@ test "an answer that fits nothing is refused with the reason" {
 }
 priv fn open_in(text: str) -> str { std.text.join(open_decisions(barkdown.blocks.parse_blocks(text)), "|") }
 
+priv fn made_in(text: str) -> Vec<str> { [d.text() for d in made_since(decisions_in(barkdown.blocks.parse_blocks(text)), [])] }
+
 test "decisions are open until one of their boxes is ticked" {
     assert open_in(PAGE) == "where?" && open_in(PAGE.replace("[ ] there", "[x] there")) == ""
     assert open_in("## Decision: a **b**\n\ntext\n\n- [ ] x\n\n## Tasks\n\n- [ ] y\n\n# Decision: c\n\n- [ ] z") == "a b|c"
     assert open_in("# Decision: none yet\n\n- x\n\n- [ ] not in one") == "none yet" && open_in("- [ ] a task") == ""
+    // With more answers than it takes, nobody knows which one counts.
+    let (two, any) = ("# Decision: a\n\n- [x] x\n- [x] y", "# Decision, pick any: a\n\n- [x] x\n- [x] y")
+    assert open_in(two) == "a" && open_in(any) == "" && open_in(any.replace("[x]", "[ ]")) == "a"
+    assert made_in(two).is_empty() && made_in(any) == ["a: x, y"]
 }
 test "a note stays with its text when blocks come and go above it, and with its place when the text changes" {
     let note = Note { number: 1, asks: false, block: 1, from: 0, to: 1, source: "b", about: "", shown: "", text: "", thread: [], answer: "", fate: .Open, round: 0 }

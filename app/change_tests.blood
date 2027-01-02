@@ -34,7 +34,7 @@ test "a line stands beside each part that another program changed, in the margin
         assert text_of(d, pill("what")) == "2 changes"
         // A file that nobody else touches has none, whatever the user does to it.
         let own = open_in(opened("/b.md", BEFORE)?, 900.0, 700.0)
-        own.app.files[0].doc.toggle_task(0, 0)
+        own.app.files[0].doc.toggle_task(0, 0, [])
         assert !is_drawn(own, line_of(own, 0)) && !is_drawn(own, pill("what"))
     }
 }
@@ -110,7 +110,7 @@ test "in a review the lines show what changed since the last one, until it is se
         assert beside(again, 0, "places.") && !is_drawn(again, line_of(again, 1)) && !is_drawn(again, pill("what"))
         assert text_of(again, barkdown.view.panel_id().child("in").child("changes").child("what")) == "1 change since you last read it"
         // Ticking a box is the reader's own.
-        again.app.files[0].doc.toggle_task(3, 1)
+        again.app.files[0].doc.toggle_task(3, 1, [(3, 0)])
         redraw(mut again)
         assert !is_drawn(again, line_of(again, 1))
         hit(mut again, .Escape, PLAIN)
