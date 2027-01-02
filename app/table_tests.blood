@@ -1,0 +1,234 @@
+// The shortcut for a new table, in the window.
+namespace barkdown.tests
+
+const CMD_OPT: ui.Mods = ui.Mods { cmd: true, opt: true }
+
+test "Cmd+Opt+T puts in a table and typing goes on in its first cell" {
+    let d = open("one\n\ntwo")
+    let _ = click_word(mut d, "one")
+    hit(mut d, .Char { ch: 't' }, CMD_OPT)
+    say(mut d, "Name")
+    assert d.app.file().doc.text == "one\n\n| Name |  |\n|---|---|\n|  |  |\n\ntwo"
+}
+test "Cmd+Opt+T leaves a page that is only read alone and says why" {
+    let d = reading("one")
+    hit(mut d, .Char { ch: 't' }, CMD_OPT)
+    assert d.app.file().doc.text == "one" && d.app.is_reading()
+    assert d.app.status.starts_with("Reading mode")
+}
+test "Cmd+Opt+T with the find box open gives the keyboard to the table" {
+    let d = open("one")
+    let _ = click_word(mut d, "one")
+    hit(mut d, .Char { ch: 'f' }, CMD)
+    hit(mut d, .Char { ch: 't' }, CMD_OPT)
+    say(mut d, "x")
+    assert d.app.file().doc.text == "one\n\n| x |  |\n|---|---|\n|  |  |"
+}
+
+const TABLE: str = "| aa | bb |\n|---|---|\n| cc |  |\n| dd |"
+
+/// Presses and lets go at the middle of `r`.
+fn click_middle(mut d: Desk, r: ui.Rect) {
+    send(mut d, ui.Input.Down { x: r.x + r.w / 2.0, y: r.y + r.h / 2.0 })
+    send(mut d, ui.Input.Up { x: r.x + r.w / 2.0, y: r.y + r.h / 2.0 })
+}
+
+test "a table stays drawn while a cell is edited, and nothing in it moves" {
+    let d = open("${TABLE}\n\nend")
+    let (bb, cc, end) = (word_rect(d, "bb"), word_rect(d, "cc"), word_rect(d, "end"))
+    let _ = click_word(mut d, "aa")
+    assert is_editing(d) && word_rect(d, "aa").x < 0.0
+    for (word, was) in [("bb", bb), ("cc", cc), ("end", end)] {
+        let now = word_rect(d, word)
+        assert (now.x - was.x).abs() < 0.5 && (now.y - was.y).abs() < 0.5
+    }
+    say(mut d, "x")
+    assert d.app.file().doc.text.starts_with("| xaa | bb |")
+}
+test "a click in an empty or missing cell goes there" {
+    for (row, want) in [("cc", "| cc | x |"), ("dd", "| dd | x |")] {
+        let d = open(TABLE)
+        let (bb, at) = (word_rect(d, "bb"), word_rect(d, row))
+        click_middle(mut d, ui.Rect.new(bb.x, at.y, bb.w, at.h))
+        say(mut d, "x")
+        assert d.app.file().doc.text.contains(want)
+    }
+}
+test "a click in another cell goes there, also from the cell being edited" {
+    let d = open(TABLE)
+    let _ = click_word(mut d, "aa")
+    assert click_word(mut d, "cc").starts_with("cc")
+    assert click_word(mut d, "bb").starts_with("bb")
+}
+test "the caret of a cell is found where its text is" {
+    let d = open(TABLE)
+    let bb = word_rect(d, "bb")
+    let _ = click_word(mut d, "bb")
+    let at = rect(d, barkdown.view.caret_of(d.app.file().doc.editor ?? barkdown.document.Editor.new(0, 0, "", 0)))
+    assert (at.x - bb.x).abs() < 1.0 && (at.y - bb.y).abs() < 6.0
+}
+test "a drag in a cell selects there, one out of the table goes on in the source" {
+    let d = open("| some words | bb |\n|---|---|\n| cc | dd |\n\nend")
+    let (some, cc, end) = (word_rect(d, "some"), word_rect(d, "cc"), word_rect(d, "end"))
+    send(mut d, ui.Input.Down { x: some.x + 1.0, y: some.y + some.h / 2.0 })
+    send(mut d, ui.Input.Move { x: some.x + some.w - 0.5, y: some.y + some.h / 2.0 })
+    assert drawn(d.app.file().doc).starts_with("| «some» words")
+    send(mut d, ui.Input.Move { x: some.x + some.w - 0.5, y: cc.y + cc.h / 2.0 })
+    assert d.app.file().doc.editor is .Some(e) && e.text == "some words"
+    send(mut d, ui.Input.Move { x: some.x + some.w, y: end.y + 60.0 })
+    assert d.app.file().doc.editor is .Some(e) && e.last_block() == 1
+}
+test "the source switch has a shortcut, and a setting for good" {
+    let d = open(TABLE)
+    let _ = click_word(mut d, "aa")
+    hit(mut d, .Char { ch: '/' }, CMD)
+    assert d.app.file().doc.editor is .Some(e) && e.text == TABLE
+    hit(mut d, .Char { ch: '/' }, CMD)
+    assert d.app.file().doc.editor is .Some(e) && e.text == "aa"
+    let app = showing(TABLE)
+    app.config = barkdown.config.parse("tables = source\nmode = edit")
+    assert app.config.problems.is_empty()
+    let s = open_in(move app, 800.0, 600.0)
+    let _ = click_word(mut s, "aa")
+    assert s.app.file().doc.editor is .Some(e) && e.text == TABLE
+}
+test "leaving reading mode with the caret in a table goes on in the cell" {
+    let d = reading(TABLE)
+    let r = word_rect(d, "bb")
+    click_middle(mut d, r)
+    hit(mut d, .Char { ch: 'e' }, CMD)
+    assert d.app.file().doc.editor is .Some(e) && e.text == "bb"
+}
+test "a line break in a cell is drawn, while reading and while editing" {
+    let d = open("| one<br>two | x |\n|---|---|")
+    let (one, two) = (word_rect(d, "one"), word_rect(d, "two"))
+    assert two.y > one.y + 5.0 && (two.x - one.x).abs() < 0.5
+    let _ = click_word(mut d, "one")
+    let before = rect(d, barkdown.view.block_id(0)).h
+    hit(mut d, .End, PLAIN)
+    hit(mut d, .Enter, SHIFT)
+    assert rect(d, barkdown.view.block_id(0)).h > before + 10.0
+}
+test "End stays on its line of a cell, before the break" {
+    let d = open("| one<br>two | x |\n|---|---|")
+    let _ = click_word(mut d, "one")
+    hit(mut d, .End, PLAIN)
+    hit(mut d, .End, PLAIN)
+    assert drawn(d.app.file().doc).starts_with("| one‸<br>two")
+    hit(mut d, .Down, PLAIN)
+    assert drawn(d.app.file().doc).starts_with("| one<br>two‸")
+}
+test "a click into a selected table goes to a cell" {
+    let d = open("one\n\n${TABLE}")
+    let _ = click_word(mut d, "one")
+    hit(mut d, .End, PLAIN)
+    hit(mut d, .Delete, PLAIN)
+    assert d.app.file().doc.editor is .Some(e) && e.selected() == TABLE
+    click_block(mut d, 1)
+    assert d.app.file().doc.editor is .Some(e) && e.is_cell()
+}
+/// What the editor paints, in one.
+fn cell_paint(d: Desk) -> str { std.text.join(painted(d), "") }
+test "the backslash of a pipe is not shown in a cell, only in the source" {
+    let d = open("| aa | `x\\|y` |\n|---|---|\n| cc | dd |")
+    let _ = click_word(mut d, "aa")
+    hit(mut d, .End, PLAIN)
+    say(mut d, "|b")
+    assert d.app.file().doc.text.starts_with("| aa\\|b |") && cell_paint(d) == "aa|b"
+    hit(mut d, .Tab, PLAIN)
+    assert cell_paint(d).contains("x|y") && !cell_paint(d).contains("\\")
+    hit(mut d, .Char { ch: '/' }, CMD)
+    assert cell_paint(d).contains("\\")
+}
+test "a click beside a pipe in a cell lands on the nearer side of it" {
+    let d = open("| aa\\|bb |\n|---|")
+    let _ = click_block(mut d, 0)
+    let r = rect(d, barkdown.view.block_id(0))
+    let w = 0.6 * barkdown.layout.BODY_PT
+    for (at, want) in [(2.2f32, "| aa‸\\|bb |"), (2.8, "| aa\\|‸bb |"), (4.2, "| aa\\|b‸b |")] {
+        for start in [0.0f32, 6.0] {
+            for x in [start, at] {
+                send(mut d, ui.Input.Down { x: r.x + x * w, y: r.y + 20.0 })
+                send(mut d, ui.Input.Up { x: r.x + x * w, y: r.y + 20.0 })
+            }
+            assert drawn(d.app.file().doc).starts_with(want)
+        }
+    }
+}
+fn row_rect(d: Desk, row: u64) -> ui.Rect { rect(d, barkdown.view.block_id(0).child("tbl").index(row)) }
+
+test "of a long table the rows near the visible part are drawn, and none is missing there" {
+    let text = "| name | other |\n|---|---|\n${std.text.join(["| r${i} | some words<br>more |\n" for i in 0..300], "")}\nend"
+    for is_read in [false, true] {
+        let d = if is_read { reading(text) } else { open(text) }
+        let table = rect(d, barkdown.view.block_id(0))
+        let first = row_rect(d, 1).y - table.y
+        let step = row_rect(d, 2).y - row_rect(d, 1).y
+        assert row_rect(d, 3).h > 0.0 && row_rect(d, 250).h == 0.0
+        for k in 0..80 {
+            wheel(mut d, if k < 50 { 450.0 } else { -700.0 })
+            let (page, now) = (rect(d, barkdown.view.scroll_id()), rect(d, barkdown.view.block_id(0)))
+            assert (now.h - table.h).abs() < 0.5
+            for ri in 1..301 {
+                let y = now.y + first + (ri - 1).to_f32() * step
+                if y + step > page.y && y < page.y + page.h { assert (row_rect(d, ri).y - y).abs() < 0.5 && row_rect(d, ri).h > 0.0 }
+            }
+        }
+    }
+}
+test "scrolling close to the rows that are not drawn asks for the next draw" {
+    let d = open("| name |\n|---|\n${"| r |\n".repeat(300)}")
+    wheel(mut d, 1500.0)
+    assert !barkdown.app.has_run_out(d.w, d.app)
+    d.w.input_with(mut d.app, ui.Input.Wheel { x: 400.0, y: 300.0, dy: 500.0 }, barkdown.view.draw, barkdown.app.on_cmd)
+    assert barkdown.app.has_run_out(d.w, d.app)
+    redraw(mut d)
+    assert !barkdown.app.has_run_out(d.w, d.app)
+}
+test "the cell being edited stays when its row is out of sight, and typing comes back to it" {
+    let d = open("| name |\n|---|\n${std.text.join(["| r${i} |\n" for i in 0..300], "")}")
+    let _ = click_word(mut d, "r2")
+    for _ in 0..12 { wheel(mut d, 500.0) }
+    assert row_rect(d, 3).h > 0.0 && row_rect(d, 10).h == 0.0
+    say(mut d, "x")
+    assert d.app.file().doc.text.contains("| xr2 |")
+    let (page, row) = (rect(d, barkdown.view.scroll_id()), row_rect(d, 3))
+    assert row.y >= page.y && row.y < page.y + page.h
+}
+/// Whether rows of the table in block `ix` are drawn from the upper to the lower end
+/// of what is visible.
+fn rows_fill(d: Desk, n: u64) -> bool {
+    let page = rect(d, barkdown.view.scroll_id())
+    let (top, bottom) = (page.y + page.h, page.y)
+    for k in 0..n {
+        let r = row_rect(d, k)
+        if r.h <= 0.0 { continue }
+        if r.y < top && r.y + r.h > page.y { top = r.y }
+        if r.y < page.y + page.h { bottom = std.num.max(bottom, r.y + r.h) }
+    }
+    top <= page.y + 1.0 && bottom >= page.y + page.h - 2.0
+}
+test "scrolling a table with a selection asks for the rows as well" {
+    let d = reading("| name |\n|---|\n${"| r |\n".repeat(300)}")
+    d.app.files[0].doc.select(0, d.app.file().doc.text.len())
+    redraw(mut d)
+    wheel(mut d, 1500.0)
+    assert !barkdown.app.has_run_out(d.w, d.app)
+    d.w.input_with(mut d.app, ui.Input.Wheel { x: 400.0, y: 300.0, dy: 700.0 }, barkdown.view.draw, barkdown.app.on_cmd)
+    assert barkdown.app.has_run_out(d.w, d.app)
+}
+test "in a long table the very first draw at another width has its rows in sight" {
+    let text = "| a | b |\n|---|---|\n${"| r | ${"many words in this one ".repeat(9)} |\n".repeat(120)}"
+    for k in 0..4 {
+        let d = open_in(showing(text), 1400.0, 600.0)
+        for _ in 0..k * 3 + 2 { wheel(mut d, 500.0) }
+        // The sidebar takes a part of the width, and gives it back.
+        for _ in 0..2 {
+            d.app.toggle_sidebar()
+            d.app.config.sidebar_width = .Some(600)
+            draw_once(mut d)
+            assert rows_fill(d, 121)
+            redraw(mut d)
+        }
+    }
+}

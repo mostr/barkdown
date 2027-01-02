@@ -1,0 +1,299 @@
+/// Editing a table cell by cell. The editor holds the text of one cell; the rest
+/// of the table is not touched.
+namespace barkdown.document
+
+/// Whether block `ix` is a table that is edited as source though it need not be.
+priv fn is_in_source(d: Document, ix: u64) -> bool { d.tables_in_source != (d.switched == .Some(ix)) }
+
+/// Has the table `ix` edited as source, or in cells, until the caret leaves it.
+priv fn switch_table(mut d: Document, ix: u64, source: bool) { d.switched = if d.tables_in_source == source { .None } else { .Some(ix) } }
+
+/// The rows of block `ix`, in document offsets, if it is a table with all its
+/// pipes.
+priv fn rows_of(d: Document, ix: u64) -> Option<Vec<barkdown.source.TableRow>> {
+    // The parser takes two backticks in different cells of a header for code, and
+    // then sees no table: until the one just typed has its other half.
+    if !is_table(d, ix) && !(ix < d.blocks.len() && d.blocks[ix].node is .Para { .. }) { return .None }
+    let start = d.blocks[ix].start
+    let end = content_end(d, ix)
+    let rows = barkdown.source.table_rows(d.text, start, end, true)?
+    if !is_table(d, ix) && !is_under(d.text[start..end], rows[0].cells.len()) { return .None }
+    .Some(rows)
+}
+
+priv fn is_table(d: Document, ix: u64) -> bool { ix < d.blocks.len() && d.blocks[ix].node is .Table { .. } }
+
+/// Whether the second line of `text` is the dashes for a header of so many cells.
+priv fn is_under(text: str, columns: u64) -> bool {
+    let from = barkdown.source.line_end(text, 0) + 1
+    if from >= text.len() { return false }
+    let dashes = barkdown.blocks.row_cells(text[from..barkdown.source.line_end(text, from)])
+    dashes.len() == columns && dashes.all({ c => c.contains("-") && barkdown.source.is_only(c, "-:") })
+}
+
+/// The same if it is to be edited in cells. Not when its rows are read in
+/// another way: a pipe between two backticks ends no cell for the parser.
+priv fn cells_of(d: Document, ix: u64) -> Option<Vec<barkdown.source.TableRow>> {
+    if !is_table(d, ix) || is_in_source(d, ix) { return .None }
+    let rows = rows_of(d, ix)?
+    if has_cells(d.blocks[ix].node, rows) { .Some(rows) } else { .None }
+}
+
+priv fn has_cells(node: barkdown.blocks.Node, rows: Vec<barkdown.source.TableRow>) -> bool {
+    let .Table { rows: drawn, .. } = node else { return false }
+    if drawn.len() != rows.len() { return false }
+    for i in 0..rows.len() { if drawn[i].len() != rows[i].cells.len() { return false } }
+    true
+}
+
+/// How many cells one can go to in row `r`: also those that it lacks.
+priv fn columns(rows: Vec<barkdown.source.TableRow>, r: u64) -> u64 { std.num.max(rows[0].cells.len(), rows[r].cells.len()) }
+
+/// The row and column at document offset `at`. Behind the last pipe of a row that
+/// is too short it is the next cell, which is not there yet.
+priv fn cell_at(d: Document, rows: Vec<barkdown.source.TableRow>, at: u64) -> (u64, u64) {
+    let r: u64 = 0
+    while r + 1 < rows.len() && barkdown.source.line_start(d.text, rows[r + 1].end) <= at { r += 1 }
+    let n = rows[r].cells.len()
+    if at >= rows[r].end && at <= barkdown.source.line_end(d.text, rows[r].end) && n < columns(rows, r) { return (r, n) }
+    (r, rows[r].cells.find_index({ c => c.end >= at }) ?? n - 1)
+}
+
+priv fn cell_editor(d: Document, ix: u64, rows: Vec<barkdown.source.TableRow>, row: u64, column: u64) -> Editor {
+    let at = if column < rows[row].cells.len() { barkdown.source.cell_text(d.text, rows[row].cells[column]) } else { md.Span { start: rows[row].end, end: rows[row].end } }
+    Editor.new(ix, at.start, d.text[at.start..at.end].clone(), 0, .Cell { row, column })
+}
+
+/// An editor on block `ix` for `lo..hi`: on the cell that holds both, or on the
+/// one nearest to a mere caret; else on the source of the block.
+priv fn editor_for(d: Document, ix: u64, lo: u64, hi: u64) -> Editor {
+    let .Some(rows) = cells_of(d, ix) else { return editor_on(d, ix, 0) }
+    let (row, column) = cell_at(d, rows, lo)
+    let e = cell_editor(d, ix, rows, row, column)
+    if lo == hi { return e }
+    // Half of a `\|` cannot be selected in a cell.
+    let fits = lo >= e.start && hi <= e.end && !barkdown.source.is_in_pipe(e.text, lo - e.start) && !barkdown.source.is_in_pipe(e.text, hi - e.start)
+    if fits { e } else { editor_on(d, ix, 0) }
+}
+
+/// Goes from the source of a table into its cell with the caret, if it is edited
+/// in cells.
+priv fn go_into_cell(mut d: Document) -> bool {
+    let .Some(e) = d.editor else { return false }
+    if !e.is_one_block() || e.has_selection() || cells_of(d, e.block) is .None { return false }
+    place(mut d, e.start + e.sel.caret)
+    true
+}
+
+/// Finds the cells that places in the text are in, from top to bottom: each table
+/// is read once.
+struct CellWalk {
+    block: Option<u64> = .None
+    rows: Vec<barkdown.source.TableRow> = []
+    row: u64 = 0
+    /// The last place was in a table.
+    in_table: bool = false
+}
+
+/// The cell that holds all of `from..to`, if one does.
+fn CellWalk.around(mut w: CellWalk, d: Document, from: u64, to: u64) -> Option<md.Span> {
+    if d.blocks.is_empty() { return .None }
+    let ix = block_at(d, from)
+    if w.block != .Some(ix) {
+        w.block = .Some(ix)
+        w.in_table = is_table(d, ix)
+        w.rows = if w.in_table { barkdown.source.table_rows(d.text, d.blocks[ix].start, content_end(d, ix), false) ?? [] } else { [] }
+        w.row = 0
+    }
+    while w.row < w.rows.len() && w.rows[w.row].end <= from { w.row += 1 }
+    if w.row >= w.rows.len() { return .None }
+    for c in w.rows[w.row].cells { if from >= c.start && to <= c.end { return .Some(c) } }
+    .None
+}
+
+/// Puts the caret into a cell, at its start or end or `column_in` characters on.
+priv fn go_to_cell(mut d: Document, ix: u64, row: u64, column: u64, at: CellPlace) -> bool {
+    let .Some(rows) = rows_of(d, ix) else { return false }
+    if row >= rows.len() || column >= columns(rows, row) { return false }
+    let e = cell_editor(d, ix, rows, row, column)
+    e.set_caret(match at { .Start => 0, .End => e.text.len(), .Column(n) => ui.edit_snap(e.text, 0, e.text.len(), barkdown.source.column_offset(e.text, n)) }, false)
+    // With half a pair of backticks left behind, its cells cannot be told apart.
+    let caret = e.start + e.sel.caret
+    d.editor = .Some(move e)
+    if is_in_source(d, ix) || !has_cells(d.blocks[ix].node, rows) { place(mut d, caret) }
+    d.history.streak = .None
+    true
+}
+
+/// The same for the nearest cell of `row` when it has fewer.
+priv fn go_to_row(mut d: Document, ix: u64, row: u64, column: u64, at: CellPlace) -> bool {
+    let .Some(rows) = rows_of(d, ix) else { return false }
+    row < rows.len() && go_to_cell(mut d, ix, row, std.num.min(column, columns(rows, row) - 1), at)
+}
+
+@derive(Copy)
+priv enum CellPlace {
+    Start
+    End
+    /// As many characters in, if there are.
+    Column(u64)
+}
+
+/// Goes to the next cell or the one before. False at the end of the table.
+priv fn step_cell(mut d: Document, forward: bool, at: CellPlace) -> bool {
+    let .Some(e) = d.editor else { return false }
+    let .Cell { row, column } = e.area else { return false }
+    let ix = e.block
+    if forward { return go_to_cell(mut d, ix, row, column + 1, at) || go_to_cell(mut d, ix, row + 1, 0, at) }
+    if column > 0 { return go_to_cell(mut d, ix, row, column - 1, at) }
+    let .Some(rows) = rows_of(d, ix) else { return false }
+    row > 0 && go_to_cell(mut d, ix, row - 1, columns(rows, row - 1) - 1, at)
+}
+
+/// Goes to the cell above or below, the caret as far in as it is.
+priv fn step_row(mut d: Document, down: bool) -> bool {
+    let .Some(e) = d.editor else { return false }
+    let .Cell { row, column } = e.area else { return false }
+    if !down && row == 0 { return false }
+    let at = CellPlace.Column(barkdown.source.column_at(e.text, e.sel.caret))
+    go_to_row(mut d, e.block, if down { row + 1 } else { row - 1 }, column, at)
+}
+
+/// Tab and Enter in a cell. `.None` when the editor should handle the key.
+priv fn cell_key(mut d: Document, key: ui.KeyIn, shift: bool) -> Option<Outcome> {
+    let .Some(e) = d.editor else { return .None }
+    let .Cell { row, column } = e.area else { return .None }
+    let ix = e.block
+    match key {
+        .Tab => if !step_cell(mut d, !shift, .End) && !shift {
+            add_row(mut d, ix)
+            let _ = go_to_cell(mut d, ix, row + 1, 0, .End)
+        }
+        .Enter if shift => return .None
+        .Enter => if !go_to_row(mut d, ix, row + 1, column, .End) && !leave_empty_row(mut d, ix) {
+            // A new row is filled in from its start.
+            add_row(mut d, ix)
+            let _ = go_to_cell(mut d, ix, row + 1, 0, .End)
+        }
+        _ => return .None
+    }
+    .Some(.Changed)
+}
+
+/// Adds an empty row at the end of table `ix`.
+priv fn add_row(mut d: Document, ix: u64) {
+    let .Some(rows) = rows_of(d, ix) else { return }
+    // Not behind the last row: with only a header, that is above the dashes.
+    let end = content_end(d, ix)
+    splice(mut d, end, end, "\n${empty_row(rows[0].cells.len())}")
+}
+
+/// Goes on below the table when its last row is empty. That row is taken away,
+/// unless there is no other under the header.
+priv fn leave_empty_row(mut d: Document, ix: u64) -> bool {
+    let .Some(rows) = rows_of(d, ix) else { return false }
+    let last = rows.len() - 1
+    if last == 0 || !is_empty_row(d, rows[last]) { return false }
+    let end = content_end(d, ix)
+    let from = if last > 1 { barkdown.source.line_start(d.text, rows[last].end) - 1 } else { end }
+    splice(mut d, from, end, "\n\n")
+    place(mut d, from + 2)
+    true
+}
+
+priv fn is_empty_row(d: Document, r: barkdown.source.TableRow) -> bool { r.cells.all({ c => d.text[c.start..c.end].trim().is_empty() }) }
+
+/// Selects all of table `ix`, for the next key to take it away.
+priv fn select_table(mut d: Document, ix: u64) -> Option<Outcome> {
+    d.select(d.blocks[ix].start, content_end(d, ix))
+    .Some(.Changed)
+}
+
+/// Goes into the last cell of table `ix`, for Backspace right below it. The empty
+/// line there goes, if the caret is on one.
+priv fn enter_last_cell(mut d: Document, ix: u64, from_gap: bool) -> Option<Outcome> {
+    if from_gap { splice(mut d, content_end(d, ix), zone_end(d, ix), if ix + 1 < d.blocks.len() { "\n\n" } else { "\n" }) }
+    place(mut d, content_end(d, ix))
+    .Some(.Changed)
+}
+
+/// Backspace at the start of a cell, as if the table was text: from an empty cell
+/// to the one before, and an empty row goes away. So does a table with nothing in
+/// it. Nothing happens where that would touch other text.
+priv fn backspace_cell(mut d: Document) -> Option<Outcome> {
+    let .Some(e) = d.editor else { return .None }
+    let .Cell { row, column } = e.area else { return .None }
+    let (ix, has_text) = (e.block, !e.text.is_empty())
+    let .Some(rows) = rows_of(d, ix) else { return .Some(.None) }
+    if rows.all({ r => is_empty_row(d, r) }) {
+        let start = d.blocks[ix].start
+        splice(mut d, start, content_end(d, ix), "")
+        place(mut d, start)
+        return .Some(.Changed)
+    }
+    if has_text { return .Some(.None) }
+    if column == 0 {
+        if row == 0 || !is_empty_row(d, rows[row]) { return .Some(.None) }
+        // With the line end before it, as a table may end the text.
+        splice(mut d, barkdown.source.line_start(d.text, rows[row].end) - 1, barkdown.source.line_end(d.text, rows[row].end), "")
+        return if go_to_row(mut d, ix, row - 1, std.u64.MAX, .End) { .Some(.Changed) } else { .Some(.None) }
+    }
+    if go_to_cell(mut d, ix, row, column - 1, .End) { .Some(.Changed) } else { .Some(.None) }
+}
+
+/// `sync` for a cell: writes its text into the table so that it stays one cell.
+priv fn sync_cell(mut d: Document, move e: Editor, row: u64, column: u64) {
+    if d.text[e.start..e.end] == e.text {
+        d.editor = .Some(move e)
+        return
+    }
+    let text = barkdown.source.in_cell(e.text)
+    let caret = barkdown.source.in_cell(e.text[0..e.sel.caret].clone()).len()
+    let anchor = barkdown.source.in_cell(e.text[0..e.sel.anchor].clone()).len()
+    // A backslash right before the pipe would take it into the cell.
+    let is_tight = e.end < d.text.len() && d.text.byte(e.end) == '|'
+    let (before, after) = ("", if is_tight && barkdown.source.ends_open(text) { " " } else { "" })
+    // A missing cell begins and ends just past the last pipe.
+    if e.start == e.end && rows_of(d, e.block) is .Some(rows) && row < rows.len() && column >= rows[row].cells.len() {
+        before = "${EMPTY_CELL.repeat(column - rows[row].cells.len())} "
+        after = " |"
+    }
+    let start = e.start + before.len()
+    splice(mut d, e.start, e.end, "${before}${text}${after}")
+    let next = Editor { start, end: start + text.len(), text, sel: ui.doc.Selection { anchor, caret }, ..e }
+    if holds_cell(d, next, row, column) { d.editor = .Some(move next) } else { place(mut d, start + caret) }
+}
+
+/// Whether `e` is still all there is in its cell.
+priv fn holds_cell(d: Document, e: Editor, row: u64, column: u64) -> bool {
+    if d.blocks.is_empty() || block_at(d, e.start) != e.block { return false }
+    let .Some(rows) = rows_of(d, e.block) else { return false }
+    if row >= rows.len() || column >= rows[row].cells.len() { return false }
+    let c = rows[row].cells[column]
+    c.start <= e.start && e.end <= c.end && d.text[c.start..e.start].trim().is_empty() && d.text[e.end..c.end].trim().is_empty()
+}
+
+/// Shows the source of the table with the caret, or its cells again. False when
+/// the caret is in no table.
+pub fn Document.toggle_table_source(mut d: Document) -> bool {
+    let .Some(e) = d.editor else { return false }
+    let ix = e.block
+    if e.is_gap() || e.last_block() != ix || !is_table(d, ix) { return false }
+    let at = e.start + e.sel.caret
+    switch_table(mut d, ix, e.is_cell())
+    place(mut d, at)
+    d.history.streak = .None
+    true
+}
+
+/// The table `ix` as it is drawn around the cell being edited. While a backtick
+/// there waits for its other half, the parser takes the cells up to the next one
+/// for code: then this is the table read without that cell, else `.None`.
+pub fn Document.table_around(d: Document, e: Editor) -> Option<barkdown.blocks.Node> {
+    let .Some(rows) = rows_of(d, e.block) else { return .None }
+    if has_cells(d.blocks[e.block].node, rows) { return .None }
+    let start = d.blocks[e.block].start
+    let blank = "${d.text[start..e.start]}${" ".repeat(e.end - e.start)}${d.text[e.end..content_end(d, e.block)]}"
+    let read = barkdown.blocks.parse_blocks(blank)
+    if read.len() == 1 && has_cells(read[0].node, rows) { .Some(read[0].node.clone()) } else { .None }
+}

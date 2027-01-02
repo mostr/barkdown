@@ -16,6 +16,8 @@ priv struct SourceLine {
     /// piece each, and its list marker. They stand before `pieces`.
     lead: Vec<Piece> = []
     pieces: Vec<Piece> = []
+    /// How long the `<br>` is that ends it.
+    tail: u64 = 0
 }
 
 priv const CODE: barkdown.blocks.RunStyle = barkdown.blocks.RunStyle { code: true }
@@ -56,6 +58,52 @@ priv fn source_lines(text: str, code: bool) -> Vec<SourceLine> {
         }
         out.push(move line)
         at = end + 1
+    }
+    out
+}
+
+/// The lines of a table cell: each `<br>` ends one, and stands at its end.
+priv fn cell_lines(text: str, bold: bool) -> Vec<SourceLine> {
+    let out: Vec<SourceLine> = []
+    let style = barkdown.blocks.RunStyle { bold }
+    let from: u64 = 0
+    let i: u64 = 0
+    while i < text.len() {
+        let br = barkdown.source.br_len(text, i, text.len())
+        if br > 0 {
+            let line = SourceLine { start: from, tail: br }
+            push_styled(mut line.pieces, text, from, i, style)
+            line.pieces = hide_escapes(move line.pieces)
+            push_words(mut line.pieces, text[i..i + br], Piece { text: "", style, ink: .Mark })
+            out.push(move line)
+            from = i + br
+        }
+        // Not in code or after a backslash, where it is text.
+        i = if br > 0 { from } else if text.byte(i) == '\\' { i + 2 } else if text.byte(i) == '`' && barkdown.source.pair_at(text, from, i, text.len()) is .Some(p) { std.num.max(p.end, i + 1) } else { i + 1 }
+    }
+    let line = SourceLine { start: from }
+    push_styled(mut line.pieces, text, from, text.len(), style)
+    line.pieces = hide_escapes(move line.pieces)
+    out.push(move line)
+    out
+}
+
+/// Takes the backslash of each `\|` out of sight. The user typed only the pipe.
+priv fn hide_escapes(move pieces: Vec<Piece>) -> Vec<Piece> {
+    let out: Vec<Piece> = []
+    for p in move pieces {
+        if !p.text.contains("\\|") {
+            out.push(move p)
+            continue
+        }
+        let from: u64 = 0
+        for i in 1..p.text.len() {
+            if !barkdown.source.is_in_pipe(p.text, i) { continue }
+            if i - 1 > from { out.push(Piece { text: p.text[from..i - 1].clone(), ..p.clone() }) }
+            out.push(Piece { text: "\\", ink: .Hidden, ..p.clone() })
+            from = i
+        }
+        out.push(Piece { text: p.text[from..].clone(), ..p.clone() })
     }
     out
 }

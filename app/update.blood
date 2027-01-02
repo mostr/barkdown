@@ -10,6 +10,7 @@ pub fn on(mut app: barkdown.state.App, move msg: barkdown.view.Msg, mut cmds: ui
         app.status = "Finish your note or cancel it first"
         return app.files[app.active].scroll.wait_for_focus()
     }
+    app.files[app.active].doc.tables_in_source = app.config.tables_in_source
     match move msg {
         .Do(command) => run_command(mut app, command, mut cmds)
         .Queue(work) => {
@@ -26,7 +27,7 @@ pub fn on(mut app: barkdown.state.App, move msg: barkdown.view.Msg, mut cmds: ui
                     // Typed before the field had the keyboard.
                     on_review(mut app, .Draft { text: "${d.text}${text}" }, mut cmds)
                 } else { app.status = reading_hint(app) }
-            }
+            } else if edit is .InsertTable { app.status = reading_hint(app) }
         } else if on_edit(mut app.files[app.active], move edit, mut cmds) is .Some(work) { app.queue(move work) }
         .Review(review) => on_review(mut app, move review, mut cmds)
         .Fold { block } => {
@@ -162,7 +163,7 @@ priv fn on_edit(mut f: barkdown.state.OpenFile, move msg: barkdown.view.EditMsg,
         .Focus { block, at } => {
             // A press in the block being edited just moves the caret.
             let start = f.doc.source_start(block)
-            let here = if f.doc.editor is .Some(e) { focus == .Some(block) && !e.is_gap() && !f.doc.blocks.is_empty() } else { false }
+            let here = if f.doc.editor is .Some(e) { focus == .Some(block) && !e.is_gap() && !e.is_cell() && !e.has_selection() && !f.doc.blocks.is_empty() } else { false }
             if here { f.doc.set_caret(at - start, false) } else { let _ = f.doc.enter(block, std.num.max(at, start) - start) }
             focus_doc(mut f, mut cmds)
             // It also starts a possible drag-selection.
@@ -170,6 +171,16 @@ priv fn on_edit(mut f: barkdown.state.OpenFile, move msg: barkdown.view.EditMsg,
         }
         .Open { block, at } => {
             let _ = f.doc.enter(block, at - f.doc.source_start(block))
+            f.dragging = false
+            f.scroll.to_caret = true
+            focus_doc(mut f, mut cmds)
+        }
+        .InsertTable => if f.doc.insert_table() {
+            f.dragging = false
+            f.scroll.to_caret = true
+            focus_doc(mut f, mut cmds)
+        }
+        .ToggleTableSource => if f.doc.toggle_table_source() {
             f.dragging = false
             f.scroll.to_caret = true
             focus_doc(mut f, mut cmds)

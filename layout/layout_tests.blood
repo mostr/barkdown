@@ -65,3 +65,9 @@ test "columns keep their width when they fit, else the wide ones share" {
     assert barkdown.layout.fit_columns([100.0, 150.0], 600.0) == [100.0, 150.0]
     assert barkdown.layout.fit_columns([100.0, 900.0, 800.0], 600.0) == [100.0, 250.0, 250.0]
 }
+test "a long word in a cell never wraps between a pipe and its hidden backslash" {
+    for width in 5..15 {
+        let rows = barkdown.layout.cell_rows("abcdefghi\\|".repeat(20), width.to_f32(), 1.0, 1.0, false) { t, _, _ => t.len().to_f32() }
+        for r in rows { assert r.pieces.is_empty() || r.pieces[r.pieces.len() - 1].ink != .Hidden }
+    }
+}

@@ -7,6 +7,8 @@ priv fn break_line(mut e: Editor) -> bool {
     let caret = e.sel.caret
     let start = barkdown.source.line_start(e.text, caret)
     let end = barkdown.source.line_end(e.text, caret)
+    // `in_cell` makes a break of it.
+    if e.is_cell() { return e.insert("\n") }
     if e.is_code() {
         // Code has no Markdown markers; the new line keeps the indentation.
         let text_at = std.num.min(caret, std.text.skip_bytes(e.text, start) { b => b == ' ' || b == '\t' })

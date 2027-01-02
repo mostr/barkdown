@@ -32,6 +32,11 @@ priv fn run_command(mut app: barkdown.state.App, command: barkdown.config.Comman
             app.switcher = .None
             open_find(mut app.files[app.active], command is .Replace, mut cmds)
         }
+        .InsertTable => {
+            app.close_switcher()
+            on(mut app, .Edit(.InsertTable), mut cmds)
+        }
+        .ToggleTableSource => on(mut app, .Edit(.ToggleTableSource), mut cmds)
         .ToggleReading => {
             app.set_reading(!app.is_reading())
             // The next file opens the same way; a page not on disk says nothing

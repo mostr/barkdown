@@ -33,6 +33,11 @@ pub fn editor_id(e: barkdown.document.Editor) -> ui.Id { if e.is_gap() { gap_edi
 /// The caret's line inside the node `around` the editor.
 pub fn caret_id(around: ui.Id) -> ui.Id { around.child("ed").child("caret").child("at") }
 
+/// The same for editor `e`.
+pub fn caret_of(e: barkdown.document.Editor) -> ui.Id {
+    caret_id(if e.area is .Cell { row, column } { cell_id(e.block, row, column) } else { editor_id(e) })
+}
+
 /// What should have the keyboard; none without a caret.
 pub fn focus_target(app: barkdown.state.App) -> ui.Id {
     let f = app.file()
@@ -172,7 +177,7 @@ priv fn draw_blocks(app: barkdown.state.App, width: f32, top: f32, mut drawn: Ve
         if !app.is_reading() && app.file().doc.editor is .Some(e) && e.block == i {
             // The gap is the space after its block, which itself renders.
             let h: f32 = if e.is_gap() { draw_rendered(app, i, places, width, y, mut lines, mut v).1 } else { 0.0 }
-            h += draw_edited(app, e, width, mut v)
+            h += draw_edited(app, e, width, y, mut v)
             drawn.push(barkdown.state.Drawn { ix: i, height: h, editor: edited_blocks(app.file()) })
             y += h
             // A selection across blocks draws as one editor over all of them.
@@ -199,7 +204,7 @@ priv fn draw_blocks(app: barkdown.state.App, width: f32, top: f32, mut drawn: Ve
     }
     if !app.file().doc.blocks.is_empty() { return pages }
     if !app.is_reading() && app.file().doc.editor is .Some(e) {
-        let _ = draw_edited(app, e, width, mut v)
+        let _ = draw_edited(app, e, width, y, mut v)
         return pages
     }
     v.col_ix(0, ui.Box { w: .Fill, h: .Fixed(64.0) }) { mut v =>
@@ -232,10 +237,17 @@ priv fn space_after(app: barkdown.state.App, ix: u64) -> f32 {
     barkdown.layout.space_between(app.file().doc.blocks[ix].node, app.file().doc.blocks[ix + 1].node, look.scale)
 }
 
+/// What of block `ix`, which is `top` from the upper end of the column, is near
+/// the visible part, if it is a table. Others are drawn whole.
+priv fn near_part(app: barkdown.state.App, ix: u64, top: f32) -> Option<(f32, f32)> {
+    let .Some((from, to)) = app.file().page.near else { return .None }
+    if app.file().doc.blocks[ix].node is .Table { .. } { .Some(((from - top.to_f64()).to_f32(), (to - top.to_f64()).to_f32())) } else { .None }
+}
+
 /// Block `ix` rendered; a click focuses it at the character under the pointer.
 /// While reading, it answers its rows and height, and the column takes clicks.
 priv fn draw_rendered(app: barkdown.state.App, ix: u64, places: Vec<u64>, width: f32, top: f32, mut lines: Vec<ChangeLine>, mut v: ui.View<Msg>) -> (Vec<barkdown.layout.RenderedRow>, f32) {
-    let ink = Pen { app, block: ix }
+    let ink = Pen { app, block: ix, near: near_part(app, ix, top) }
     let space = space_after(app, ix)
     let h: f32 = 0.0
     // The space between blocks is the block's own bottom padding, so a click
@@ -263,7 +275,8 @@ priv fn draw_rendered(app: barkdown.state.App, ix: u64, places: Vec<u64>, width:
 }
 
 /// Answers how tall the editor is, with the space under it.
-priv fn draw_edited(app: barkdown.state.App, e: barkdown.document.Editor, width: f32, mut v: ui.View<Msg>) -> f32 {
+priv fn draw_edited(app: barkdown.state.App, e: barkdown.document.Editor, width: f32, top: f32, mut v: ui.View<Msg>) -> f32 {
+    if e.is_cell() { return draw_table_edited(app, e, width, top, mut v) }
     let look = app.look()
     let last = e.last_block()
     // One block and not the lines below it. A new last line has none yet.
@@ -291,6 +304,18 @@ priv fn draw_edited(app: barkdown.state.App, e: barkdown.document.Editor, width:
     }
     v.on_input(|move ev| editor_reply(app, e, layout, move ev))
     h
+}
+
+/// The table around the cell being edited, drawn as ever.
+priv fn draw_table_edited(app: barkdown.state.App, e: barkdown.document.Editor, width: f32, top: f32, mut v: ui.View<Msg>) -> f32 {
+    let ink = Pen { app, block: e.block, editor: .Some(e.clone()), near: near_part(app, e.block, top) }
+    let space = space_after(app, e.block)
+    let h: f32 = 0.0
+    v.col_ix(e.block, ui.Box { w: .Fill, pad: bottom_pad(space) }) { mut v =>
+        h = if app.file().doc.table_around(e) is .Some(table) { ink.render(table, Spot { width }, mut v) } else { ink.render(app.file().doc.blocks[e.block].node, Spot { width }, mut v) }
+    }
+    v.on_input(|move ev| table_reply(app, e, ink, h, move ev))
+    h + space
 }
 
 /// The pictures of the paragraph being edited, under its source: they stay in

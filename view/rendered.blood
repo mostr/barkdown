@@ -23,6 +23,14 @@ struct Pen {
     is_note: bool = false
     /// Where its source starts, in what it is a part of.
     base: u64 = 0
+    /// The cell being edited, in the table that is drawn.
+    editor: Option<barkdown.document.Editor> = .None
+    /// Where that ended up.
+    cell: Option<EditedCell> = .None
+    /// The part of the block that is near the visible one, when it is a table.
+    near: Option<(f32, f32)> = .None
+    /// What is rendered is only measured: it is out of sight.
+    only_measures: bool = false
 }
 
 fn Pen.look(p: Pen) -> barkdown.state.Look {
@@ -195,8 +203,10 @@ fn Pen.render_runs(mut p: Pen, runs: Vec<barkdown.blocks.Run>, size: f32, at: Sp
         let inset: f32 = match at.align { .Right => spare, .Center => spare / 2.0, _ => 0.0 }
         // A line with a picture is as tall as the picture.
         let h = lines[i].fold(text_h) { h, piece => std.num.max(h, piece.h) }
-        v.row_ix(i, ui.Box { h: .Fixed(h), align: if h > text_h { .End } else { .Start } }) { mut v =>
-            render_line(lines[i], ui.Rect.new(inset, h - text_h, at.width, text_h), size, at, look, mut v)
+        if !p.only_measures {
+            v.row_ix(i, ui.Box { h: .Fixed(h), align: if h > text_h { .End } else { .Start } }) { mut v =>
+                render_line(lines[i], ui.Rect.new(inset, h - text_h, at.width, text_h), size, at, look, mut v)
+            }
         }
         p.rows.push(barkdown.layout.RenderedRow { x: at.x, y, w: at.width, h, inset, pieces: lines[i].clone(), serif: look.serif, follows: if i == 0 || barkdown.layout.is_broken(lines[i - 1]) { .Line } else { .Space } })
         y += h
@@ -214,7 +224,7 @@ priv fn render_line(line: Vec<barkdown.layout.Piece>, box: ui.Rect, size: f32, a
         if line[i].hard { continue }
         let style = v.style(ui.Style { color: .Some(if at.callout is .Some(kind) { callout_ink(kind, look.light) } else { ink_for(line[i].style, at.quiet, look) }), font: font_for(line[i].style, look, size) })
         // Exactly the measured width: what a click is mapped with.
-        v.row_ix(i, ui.Box { w: .Fixed(line[i].w), h: .Fixed(std.num.max(box.h, line[i].h)), align: .Center, pad: if line[i].style.code { sunk } else { ui.Insets {} } }) { mut v => render_piece(line[i], box.h, style, mut v) }
+        v.row_ix(i, ui.Box { w: .Fixed(line[i].w), h: .Fixed(std.num.max(box.h, line[i].h)), align: .Center, pad: if line[i].style.code { sunk } else { ui.Insets {} } }) { mut v => if !line[i].is_space { render_piece(line[i], box.h, style, mut v) } }
     }
 }
 

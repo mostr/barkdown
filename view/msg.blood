@@ -60,6 +60,10 @@ pub enum EditMsg {
     Stay
     /// Click in the empty space below the text: a new line at the end.
     FocusEnd
+    /// An empty table below the caret's block.
+    InsertTable
+    /// The table with the caret as Markdown, or in cells again.
+    ToggleTableSource
     /// No block is edited any more.
     Blur
     NextBlock

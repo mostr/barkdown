@@ -15,6 +15,9 @@ pub enum Command {
     SearchFiles
     Find
     Replace
+    InsertTable
+    /// The table with the caret: its Markdown, or its cells.
+    ToggleTableSource
     ToggleReading
     ToggleTheme
     ToggleFont
@@ -56,6 +59,8 @@ priv fn default_shortcuts() -> Vec<Shortcut> {
         (Command.SearchFiles, "search_files", "cmd+p")
         (Command.Find, "find", "cmd+f")
         (Command.Replace, "replace", "cmd+r")
+        (Command.InsertTable, "insert_table", "cmd+opt+t")
+        (Command.ToggleTableSource, "toggle_table_source", "cmd+/")
         (Command.ToggleReading, "toggle_reading", "cmd+e")
         (Command.ToggleTheme, "toggle_theme", "cmd+shift+l")
         (Command.ToggleFont, "toggle_font", "cmd+shift+f")
