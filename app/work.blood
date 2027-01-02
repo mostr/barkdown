@@ -12,7 +12,7 @@ pub fn perform(mut app: barkdown.state.App, job: barkdown.state.Job) needs { std
         .Quit => return leave(mut app, .None)
         .SaveFirst => return save_asked(mut app)
         .DropText => return drop_asked(mut app)
-        .Save | .SaveAs | .KeepMine | .LoadTheirs | .FollowLink(_) | .KeepNotes | .FinishReview => ()
+        .Save | .SaveAs | .KeepMine | .LoadTheirs | .FollowLink(_) | .KeepNotes | .FinishReview | .OpenReview => ()
     }
     // The file may have been closed since.
     let .Some(ix) = app.find_file(job.file) else { return }
@@ -28,6 +28,7 @@ pub fn perform(mut app: barkdown.state.App, job: barkdown.state.Job) needs { std
         .FollowLink(target) => follow_link(mut app, ix, target)
         .KeepNotes => keep_notes(mut app, ix)
         .FinishReview => finish_review(mut app, ix)
+        .OpenReview => open_review(mut app, ix)
         _ => ()
     }
     // Any of these may have settled the file a close is waiting for.
@@ -168,10 +169,15 @@ priv fn save_as(mut app: barkdown.state.App, ix: u64) needs { std.sys.Fs, ui.des
     }
     let done = try {
         // The dialog already asked about an existing file.
-        app.files[ix].doc.save_as(path)?
-        "Saved"
+        if save_under(mut app, ix, path)? { "Saved" } else { "Saved, but the notes of the review could not go along" }
     } catch { std.sys.IoError { .. } => NOT_SAVED }
     tell(mut app, ix, done)
+}
+
+/// Goes on as the file at `path`. False when the notes of a review did not go along.
+pub fn save_under(mut app: barkdown.state.App, ix: u64, path: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    app.files[ix].doc.save_as(path)?
+    move_review(mut app, ix, path)
 }
 
 priv fn ask_open(mut app: barkdown.state.App) -> Vec<str> needs { ui.desktop.Host } {

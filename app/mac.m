@@ -208,6 +208,16 @@ bool barkdown_hand_over(const uint8_t *name, size_t name_len, const uint8_t *pat
     }
 }
 
+bool barkdown_is_running(const uint8_t *name, size_t name_len) {
+    @autoreleasepool {
+        CFMessagePortRef port = CFMessagePortCreateRemote(NULL, (__bridge CFStringRef)port_name(name, name_len));
+        if (!port) return false;
+        bool is_there = CFMessagePortIsValid(port);
+        CFRelease(port);
+        return is_there;
+    }
+}
+
 // Takes files from later launches and from Finder from now on. False when another process
 // already does under this name.
 bool barkdown_listen(const uint8_t *name, size_t name_len) {

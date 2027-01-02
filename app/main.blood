@@ -28,6 +28,7 @@ extern service Mac {
     fn wait(ms: u32) -> bool = "barkdown_wait"
     /// False when no Barkdown called `name` is running.
     fn hand_over(name: [u8], paths: [u8]) -> bool = "barkdown_hand_over"
+    fn is_running(name: [u8]) -> bool = "barkdown_is_running"
     /// False when one is running already.
     fn listen(name: [u8]) -> bool = "barkdown_listen"
     /// Another launch, or Finder, has called; `len` bytes of paths wait.

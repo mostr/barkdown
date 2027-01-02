@@ -62,6 +62,8 @@ pub enum Work {
     KeepNotes
     /// The reader is done: the file is saved and the agent gets everything.
     FinishReview
+    /// A review that no agent asked for, or the last one again.
+    OpenReview
     Close
     Quit
     /// The answers to the question about unsaved text.

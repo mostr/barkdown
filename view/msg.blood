@@ -136,8 +136,8 @@ pub enum ReviewMsg {
     /// To what the agent said about it.
     Reply { number: u64, round: u64 }
     Remove { number: u64 }
-    /// Puts the panel away once all is sent.
-    Close
+    /// Copies what to tell an agent, so that it asks for the notes.
+    CopyCall
 }
 
 /// The open find box.

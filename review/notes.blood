@@ -75,8 +75,28 @@ priv const TAKEN: str = "taken"
 priv const KNOWN: str = "known.md"
 /// What the agent says it is doing since.
 priv const PROGRESS: str = "progress"
-/// Not empty when the file was closed before that.
+/// Not empty when the reader stopped before that.
 priv const LEFT: str = "left"
+/// What is being written, as it was when it was last looked at.
+priv const DRAFT: str = "draft.json"
+/// Not empty while no agent has asked for this reading: the reader began it.
+priv const OWN: str = "own"
+/// Not empty when the file may have been changed by others since `arrived.md`.
+priv const MIXED: str = "mixed"
+
+priv fn is_set(reading: str, name: str) -> bool needs { std.sys.Fs } { !(text_at(reading, name) ?? "").is_empty() }
+
+priv fn number_of(reading: str) -> u64 { std.num.parse_u64(barkdown.paths.basename(reading)) ?? 1 }
+
+/// The folder of the reading before that in `reading`. Before the first there is none.
+priv fn round_before(reading: str) -> str {
+    let number = number_of(reading)
+    std.path.join(std.path.parent(reading) ?? "/", "${number - std.num.min(number, 1)}")
+}
+
+/// Whether being done means yes, which the button says, and the agent is told: with
+/// nothing to send and nothing left open.
+pub fn is_yes(comments: u64, made: u64, open: u64, unanswered: u64) -> bool { comments + made + open + unanswered == 0 }
 /// In the folder of the brief: the number of the newest reading, and a number that
 /// grows for as long as an agent listens.
 priv const NEWEST: str = "newest"
@@ -116,9 +136,14 @@ priv fn read_fates(mut list: Vec<Note>, reading: str) -> bool needs { std.sys.Fs
 /// The notes of the reading in the folder `reading`, with all that came back.
 priv fn settled_notes(reading: str) -> Vec<Note> needs { std.sys.Fs } {
     let notes = notes_in(reading)
-    for note in mut notes.list { if note.asks { note.answer = text_at(reading, reply_file(note.number)) ?? "" } }
-    let _ = read_fates(mut notes.list, reading)
+    settle_in(mut notes.list, reading)
     move notes.list
+}
+
+/// Adds what came back to the notes in `list`.
+priv fn settle_in(mut list: Vec<Note>, reading: str) needs { std.sys.Fs } {
+    for note in mut list { if note.asks { note.answer = text_at(reading, reply_file(note.number)) ?? "" } }
+    let _ = read_fates(mut list, reading)
 }
 
 /// The text of a file; `.None` when there is none.

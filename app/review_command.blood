@@ -5,6 +5,9 @@ namespace barkdown.app
 /// life for the window.
 priv const LOOK_MS: u32 = 250
 priv const BEAT_EVERY: u64 = 4
+/// The same for looking whether the window is still there.
+priv const ALIVE_EVERY: u64 = 12
+priv const START_LOOKS: u64 = 60
 
 priv const NO_ROOM: str = "the folder for reviews, beside the settings, cannot be written"
 
@@ -23,6 +26,8 @@ priv fn review(config: str, name: [u8], path: str) -> u8 needs { Mac, std.sys.Fs
     if !Mac.hand_over(name, packed_paths([path.clone()]).view_of()) && !Mac.start_for(std.bytes.of_str(path)) { return failed("could not open a window") }
     if !say(briefing(path)) { return 1 }
     let looks: u64 = 0
+    let was_there = false
+    let missed: u64 = 0
     while Mac.wait(LOOK_MS) {
         for q in l.questions() { if !say("${q}\n") { return 1 } }
         if l.outcome() is .Some(outcome) {
@@ -35,6 +40,16 @@ priv fn review(config: str, name: [u8], path: str) -> u8 needs { Mac, std.sys.Fs
             return 1
         }
         looks += 1
+        if looks % ALIVE_EVERY == 0 {
+            let is_there = Mac.is_running(name)
+            missed = if is_there || !was_there { 0 } else { missed + 1 }
+            // It had time enough to start by then.
+            was_there = was_there || is_there || looks >= START_LOOKS
+            if missed > 1 {
+                let _ = say("stopped: Barkdown is not running any more, it may have crashed. The user's notes are kept. Ask the user; the same command goes on where they stopped.\n")
+                return 1
+            }
+        }
         if looks % BEAT_EVERY == 0 && (try l.beat()).is_err() { return failed(NO_ROOM) }
     }
     1

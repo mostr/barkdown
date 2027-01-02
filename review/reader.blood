@@ -40,6 +40,21 @@ pub struct Review {
     pub lit: Option<(u64, u64)> = .None
     /// The panel is put away.
     pub is_hidden: bool = false
+    /// The reader began it, and no agent has asked for it so far. It is on the disk
+    /// only from the first note on; `arrived` is what the file said at the start, and
+    /// `first` the notes that it began with.
+    pub is_own: bool = false
+    is_new: bool = false
+    arrived: str = ""
+    first: str = ""
+    /// The reader was writing the file when they began it.
+    pub was_writing: bool = false
+    /// It was sent with nothing to say and nothing open: the reader agrees.
+    pub is_yes: bool = false
+    /// It was sent before this window knew of it, so nobody knows how long ago.
+    pub is_resumed: bool = false
+    /// What is being written, as it is on the disk.
+    drafted: str = ""
     beat: str = ""
     quiet: u64 = 0
 }
@@ -47,6 +62,7 @@ pub struct Review {
 /// An earlier reading. Its notes are shown when it `is_open`.
 pub struct Round { pub number: u64, pub notes: Vec<Note>, pub is_open: bool = false }
 
+@derive(std.Json)
 pub struct Draft {
     pub asks: bool
     pub block: u64
@@ -87,16 +103,18 @@ pub fn Review.unanswered(r: Review) -> u64 {
 /// a clock that only goes forward.
 pub fn look(mut seen: Option<Review>, folder: str, now_ns: u64) -> bool needs { std.sys.Fs } {
     let now = newest(folder) ?? ""
-    let is_same = if seen is .Some(r) { r.folder == now } else { false }
+    // One that is not on the disk yet goes on until an agent begins that very one.
+    let is_same = if seen is .Some(r) { if r.is_new { r.folder != now } else { r.folder == now } } else { false }
     if !is_same {
+        let draft: Option<Draft> = if seen is .Some(r) && r.is_new { r.draft.clone() } else { .None }
         let had = seen is .Some(_)
         seen = .None
         if now.is_empty() { return had }
         let notes = notes_in(now)
         if notes.done { return had }
-        let number = std.num.parse_u64(barkdown.paths.basename(now)) ?? 1
-        let before = text_before(std.path.join(folder, "${number - std.num.min(number, 1)}"))
-        seen = .Some(Review { home: folder.clone(), folder: now, notes: move notes, given: decisions_in(barkdown.blocks.parse_blocks(text_at(now, "arrived.md") ?? "")), before, rounds: rounds_before(folder, number) })
+        let r = reading_in(folder, now, notes)
+        r.draft = move draft
+        seen = .Some(move r)
     }
     let .Some(r) = std.mem.replace(mut seen, .None) else { return !is_same }
     let had = r.has_agent()
@@ -105,6 +123,12 @@ pub fn look(mut seen: Option<Review>, folder: str, now_ns: u64) -> bool needs { 
     r.beat = move beat
     let changed = !is_same || r.has_agent() != had
     let is_heard = std.mem.replace(mut r.is_heard, false)
+    // An agent that comes back, or a new one, wants it read.
+    if !had && r.has_agent() && !r.notes.done { r.is_hidden = false }
+    if r.is_own && !r.is_new && !is_set(r.folder, OWN) {
+        r.is_own = false
+        changed = true
+    }
     if r.notes.done {
         let (taken, progress) = (text_at(r.folder, TAKEN) is .Some(_), text_at(r.folder, PROGRESS) ?? "")
         is_heard = is_heard || taken != r.is_taken || progress != r.progress
@@ -113,8 +137,7 @@ pub fn look(mut seen: Option<Review>, folder: str, now_ns: u64) -> bool needs { 
         is_heard = read_fates(mut r.notes.list, r.folder) || is_heard
     }
     // Changes come after the end of a reading.
-    let number = std.num.parse_u64(barkdown.paths.basename(r.folder)) ?? 1
-    let origins = origins_in(if r.notes.done { r.folder.clone() } else { std.path.join(folder, "${number - std.num.min(number, 1)}") })
+    let origins = origins_in(if r.notes.done { r.folder.clone() } else { round_before(r.folder) })
     if std.json.encode(origins) != std.json.encode(r.origins) {
         r.origins = move origins
         is_heard = true
@@ -126,7 +149,10 @@ pub fn look(mut seen: Option<Review>, folder: str, now_ns: u64) -> bool needs { 
         note.answer = move answer
         is_heard = true
     }
-    if is_heard { r.heard_ns = now_ns }
+    if is_heard {
+        r.heard_ns = now_ns
+        r.is_resumed = false
+    }
     let silent = (now_ns - std.num.min(r.heard_ns, now_ns)) / MINUTE_NS
     if silent != r.silent_min {
         r.silent_min = silent
@@ -135,6 +161,59 @@ pub fn look(mut seen: Option<Review>, folder: str, now_ns: u64) -> bool needs { 
     }
     seen = .Some(move r)
     changed || is_heard
+}
+
+/// The reading in the folder `now`, as it was left.
+priv fn reading_in(home: str, now: str, move notes: Notes) -> Review needs { std.sys.Fs } {
+    let before = text_before(round_before(now))
+    let drafted = text_at(now, DRAFT) ?? ""
+    let r = Review { home: home.clone(), folder: now.clone(), notes: move notes, given: decisions_in(barkdown.blocks.parse_blocks(text_at(now, "arrived.md") ?? "")), before, rounds: rounds_before(home, number_of(now)), is_own: is_set(now, OWN), drafted }
+    // Else an agent would seem to listen until the first few looks are over.
+    if r.is_own {
+        r.beat = text_at(home, BEAT) ?? ""
+        r.quiet = PATIENCE
+    }
+    if !r.notes.done && !r.drafted.is_empty() {
+        r.draft = try { Option.Some(std.json.decode<Draft>(r.drafted)?) } catch { std.json.Bad { .. } => Option<Draft>.None }
+        let _ = r.rescue()
+    }
+    r
+}
+
+/// A review that the reader asks for themselves, of the file that says `text`. What
+/// was sent and is not answered yet comes back as it is. Otherwise it is a new one
+/// that shows what was said in the last.
+pub fn open_own(folder: str, text: str) -> Review needs { std.sys.Fs } {
+    let last = newest(folder) ?? ""
+    let beat = text_at(folder, BEAT) ?? ""
+    if !last.is_empty() {
+        let r = reading_in(folder, last, notes_in(last))
+        r.is_taken = text_at(last, TAKEN) is .Some(_)
+        r.progress = text_at(last, PROGRESS) ?? ""
+        settle_in(mut r.notes.list, last)
+        r.beat = beat.clone()
+        if !r.notes.done || !r.is_taken || r.is_awaited() {
+            r.is_resumed = true
+            return r
+        }
+    }
+    let number = (std.num.parse_u64(barkdown.paths.basename(last)) ?? 0) + 1
+    let notes = carried_over(last)
+    let first = std.json.encode(notes)
+    let rounds = rounds_before(folder, number)
+    if !rounds.is_empty() { rounds[0].is_open = true }
+    Review { home: folder.clone(), folder: std.path.join(folder, "${number}"), notes: move notes, given: decisions_in(barkdown.blocks.parse_blocks(text)), rounds: move rounds, is_own: true, is_new: true, arrived: text.clone(), first, beat, quiet: PATIENCE }
+}
+
+/// Whether something would be lost, or somebody waits, if it was put away for good.
+pub fn Review.is_waiting(r: Review) -> bool {
+    if r.is_new { return r.is_touched() }
+    !r.notes.done || !r.is_taken || r.is_awaited()
+}
+
+/// Whether the reader has added anything to a new one.
+priv fn Review.is_touched(r: Review) -> bool {
+    !r.draft_text().is_empty() || std.json.encode(r.notes) != r.first
 }
 
 /// The readings before number `now` that had any notes, the last one first.
@@ -258,7 +337,33 @@ pub fn Note.words(note: Note, block: str) -> Option<(u64, u64)> {
     if at is .Some(from) { .Some((from, from + words.len())) } else { .None }
 }
 
-pub fn Review.keep(r: Review) needs { std.sys.Fs } fails { std.sys.IoError } { put(r.folder, NOTES, std.json.encode(r.notes))? }
+/// Writes the notes down, with what is being written. A new review that says nothing
+/// stays off the disk.
+pub fn Review.keep(mut r: Review) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if r.is_new {
+        if !r.is_touched() && !r.notes.done { return }
+        // An agent may have begun this very one since the last look: then it is that one's.
+        r.is_own = newest(r.home) != .Some(r.folder.clone())
+        if r.is_own {
+            put(r.folder, "arrived.md", r.arrived)?
+            put(r.folder, OWN, "yes")?
+            put(r.folder, MIXED, "yes")?
+        }
+    }
+    put(r.folder, NOTES, std.json.encode(r.notes))?
+    let draft = r.draft_text()
+    if draft != r.drafted { put(r.folder, DRAFT, draft)? }
+    r.drafted = move draft
+    // Only now, as everybody finds it by this.
+    if r.is_new { put(r.home, NEWEST, barkdown.paths.basename(r.folder))? }
+    r.is_new = false
+}
+
+/// The same when only what is being written is another, so that a crash costs no more
+/// than the last second of it.
+pub fn Review.keep_draft(mut r: Review) needs { std.sys.Fs } fails { std.sys.IoError } { if !r.notes.done && r.draft_text() != r.drafted { r.keep()? } }
+
+priv fn Review.draft_text(r: Review) -> str { if r.draft is .Some(d) && !d.text.trim().is_empty() { std.json.encode(d) } else { "" } }
 
 /// The reader is done with the brief, which says `text` now.
 pub fn Review.finish(mut r: Review, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
@@ -277,10 +382,30 @@ pub fn Review.finish(mut r: Review, text: str) needs { std.sys.Fs } fails { std.
 /// Remembers `known` as what the next reading is compared with. This one, once it is
 /// sent, is the last one; before that it is the one before.
 pub fn Review.remember(r: Review, known: str) needs { std.sys.Fs } fails { std.sys.IoError } {
-    let number = std.num.parse_u64(barkdown.paths.basename(r.folder)) ?? 1
-    let last = if r.notes.done { r.folder.clone() } else { std.path.join(r.home, "${number - std.num.min(number, 1)}") }
+    let before = round_before(r.folder)
     // Without one there is nothing to compare with.
-    if text_at(last, "done.md") is .Some(_) { put(last, KNOWN, known)? }
+    if r.notes.done && text_at(r.folder, "done.md") is .Some(_) { put(r.folder, KNOWN, known)? }
+    // An agent that has not asked for this one is held to the one before.
+    if (!r.notes.done || r.is_own) && text_at(before, "done.md") is .Some(_) { put(before, KNOWN, known)? }
+}
+
+/// The file goes on under another name, whose folder is `home`. What no agent has
+/// asked for goes along, as the next one will ask under that name.
+pub fn Review.move_to(mut r: Review, home: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if !r.is_own || home == r.home { return }
+    let last = newest(home)
+    let folder = std.path.join(home, "${if last is .Some(old) { number_of(old) + 1 } else { 1 }}")
+    if !r.is_new {
+        for name in ["arrived.md", OWN, MIXED, NOTES, DRAFT, "done.md", KNOWN] { if text_at(r.folder, name) is .Some(text) { put(folder, name, text)? } }
+        put(home, NEWEST, barkdown.paths.basename(folder))?
+        // All of it is there, so it goes from under the old name, or it would come twice.
+        let number = number_of(r.folder)
+        put(r.home, NEWEST, if number > 1 { "${number - 1}" } else { "" })?
+        let _ = (try std.sys.Fs.remove_tree(r.folder)).is_ok()
+    }
+    r.rounds = rounds_before(home, number_of(folder))
+    r.home = home.clone()
+    r.folder = move folder
 }
 
 /// Makes a note of a draft that would be lost. Half a question is none yet, so it
@@ -290,8 +415,8 @@ pub fn Review.rescue(mut r: Review) -> bool {
     r.add()
 }
 
-/// The file is closed without that.
-pub fn Review.leave(r: Review) needs { std.sys.Fs } fails { std.sys.IoError } { put(r.folder, LEFT, "yes")? }
+/// The reader stops without that.
+pub fn Review.leave(r: Review) needs { std.sys.Fs } fails { std.sys.IoError } { if !r.is_new { put(r.folder, LEFT, "yes")? } }
 
 /// Ticking a box does not make it another text.
 priv fn unticked(text: str) -> str { text.replace("[x] ", "[ ] ").replace("[X] ", "[ ] ") }

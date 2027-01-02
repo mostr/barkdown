@@ -110,6 +110,20 @@ priv fn open_in(text: str) -> str { std.text.join(open_decisions(barkdown.blocks
 
 priv fn made_in(text: str) -> Vec<str> { [d.text() for d in made_since(decisions_in(barkdown.blocks.parse_blocks(text)), [])] }
 
+test "an answer goes to the round that the agent has asked for, whatever the reader began since" {
+    provide { std.sys.MemFs } {
+        let l = listen(AT, PAGE)?
+        write("Why?", true)?
+        finish(PAGE)?
+        l.take()?
+        let own = Review { home: "/c/reviews/2", folder: "/c/reviews/2/1", notes: no_notes(), is_own: true, is_new: true }
+        own.draft = .Some(Draft { asks: false, block: 4, from: 0, to: 4, source: "last", about: "last", shown: "last", text: "Mine" })
+        assert own.add()
+        own.keep()?
+        own.move_to(AT)?
+        assert reply(AT, 1, "Because")? == "" && unsettled(AT).is_empty()
+    }
+}
 test "decisions are open until one of their boxes is ticked" {
     assert open_in(PAGE) == "where?" && open_in(PAGE.replace("[ ] there", "[x] there")) == ""
     assert open_in("## Decision: a **b**\n\ntext\n\n- [ ] x\n\n## Tasks\n\n- [ ] y\n\n# Decision: c\n\n- [ ] z") == "a b|c"

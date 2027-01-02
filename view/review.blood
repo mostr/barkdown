@@ -187,7 +187,7 @@ priv fn draw_review(app: barkdown.state.App, r: barkdown.review.Review, width: f
             v.scroll("list", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(PANEL_PAD, 4.0) }) { mut v =>
                 v.col("cards", ui.Box { w: .Fill, h: .Hug, gap: 10.0 }) { mut v =>
                     let inner = width - GRIP_W - 2.0 * PANEL_PAD
-                    if r.notes.list.is_empty() { draw_words(app, "how", "Select text in the page, then press **A** to ask about it or **C** to comment.\n\nQuestions go to the agent at once. Comments wait here until you send them.", inner, true, mut v) }
+                    if r.notes.list.is_empty() && !r.notes.done { draw_words(app, "how", "Select text in the page, then press **A** to ask about it or **C** to comment.\n\nQuestions go to the agent at once. Comments wait here until you send them.", inner, true, mut v) }
                     for n in r.notes.list { draw_card(app, n, 0, r.notes.done, inner, mut v) }
                     for o in r.rounds { draw_round(app, o, inner, mut v) }
                 }
@@ -252,16 +252,17 @@ priv fn draw_round(app: barkdown.state.App, o: barkdown.review.Round, width: f32
 
 /// Where the agent is with the review, and the colour for it.
 priv fn agent_state(r: barkdown.review.Review) -> (str, barkdown.blocks.Callout) {
-    if !r.notes.done { return if r.has_agent() { ("● The agent is listening", .Tip) } else { ("○ No agent is listening", .Warning) } }
+    if !r.notes.done { return if r.has_agent() { ("● The agent is listening", .Tip) } else if r.is_own { ("Your notes wait here for an agent", .Note) } else { ("○ No agent is listening", .Warning) } }
     if !r.is_taken {
         if r.is_answered { return ("● The agent changed the file", .Tip) }
-        return if r.has_agent() { ("Sent, waiting for the agent", .Note) } else { ("○ Kept until the agent asks again", .Warning) }
+        return if r.has_agent() { ("Sent, waiting for the agent", .Note) } else if r.is_own { ("Sent, waits for an agent", .Note) } else { ("○ Kept until the agent asks again", .Warning) }
     }
     // Nobody knows whether an agent at work is still there: it says nothing until it
     // has something to say. So the line tells when that was last.
     if r.is_silent() { return ("○ No sign of the agent for ${time_of(r.silent_min)}. Ask it in the chat", .Warning) }
-    let what = if r.settled() > 0 { "${r.settled()} of ${r.comments()} comment${if r.comments() == 1 { "" } else { "s" }} answered" } else if r.is_answered { "The agent changed the file" } else if r.is_awaited() { "Delivered to the agent" } else { "The agent has your notes" }
+    let what = if r.settled() > 0 { "${r.settled()} of ${r.comments()} comment${if r.comments() == 1 { "" } else { "s" }} answered" } else if r.is_answered { "The agent changed the file" } else if r.is_awaited() { "Delivered to the agent" } else if r.is_yes { "The agent knows that you agree" } else { "The agent has your notes" }
     if !r.is_awaited() { return ("● ${what}", .Tip) }
+    if r.is_resumed { return (what, .Note) }
     ("${what} ${if r.silent_min == 0 { "just now" } else { "${time_of(r.silent_min)} ago" }}", .Note)
 }
 
@@ -273,9 +274,15 @@ priv fn draw_sent(app: barkdown.state.App, width: f32, mut v: ui.View<Msg>) {
     v.col("finish", ui.Box { w: .Fill, h: .Hug, gap: 8.0, pad: ui.Insets.xy(PANEL_PAD, 12.0) }) { mut v =>
         if app.file().review is .Some(sent) { draw_decisions(app, made_now(app, sent), width - 2.0 * PANEL_PAD, mut v) }
         let waits = if app.file().review is .Some(r) { r.notes.list.any({ n => n.fate == .NotDone }) } else { false }
-        draw_words(app, "then", if waits { "You can reply when the agent shows you the file again." } else { "The page follows by itself when the agent changes the file." }, width - 2.0 * PANEL_PAD, true, mut v)
-        button("close", "Close panel", Msg.Review(.Close), action_style(app.look(), mut v), mut v)
+        let is_alone = if app.file().review is .Some(r) { !r.is_taken && !r.has_agent() } else { false }
+        if is_alone { draw_call(app, width - 2.0 * PANEL_PAD, mut v) } else { draw_words(app, "then", if waits { "You can reply when the agent shows you the file again." } else { "The page follows by itself when the agent changes the file." }, width - 2.0 * PANEL_PAD, true, mut v) }
     }
+}
+
+/// How to get an agent, as Barkdown calls none.
+priv fn draw_call(app: barkdown.state.App, width: f32, mut v: ui.View<Msg>) {
+    draw_words(app, "call", "To bring in an agent, paste this into its chat:", width, true, mut v)
+    button("copy", "Copy the message", Msg.Review(.CopyCall), action_style(app.look(), mut v), mut v)
 }
 
 /// Over the corner of the page: what is new in a file without a review, or a way
@@ -340,15 +347,24 @@ priv fn draw_finish(app: barkdown.state.App, r: barkdown.review.Review, width: f
     let made = made_now(app, r)
     let parts: Vec<str> = []
     for (n, what) in [(made.len(), "decision"), (r.comments(), "comment")] { if n > 0 { parts.push("${n} ${what}${if n == 1 { "" } else { "s" }}") } }
-    let what = if parts.is_empty() { "Finish without comments" } else { "Send ${std.text.join(parts, " and ")}" }
+    // With something open it is no yes, and the button says so.
+    let (decisions, questions) = open_counts(app, r)
+    let left = decisions + questions
+    // Nobody waits for a yes.
+    if r.is_own && !r.has_agent() && parts.is_empty() && questions == 0 { return }
+    let point = if questions == 0 { "decision" } else if decisions == 0 { "question" } else { "point" }
+    let what = if left > 0 && (r.is_warned || parts.is_empty()) { "Send with ${left} ${point}${if left == 1 { "" } else { "s" }} open" } else if parts.is_empty() { "Looks good" } else { "Send ${std.text.join(parts, " and ")}" }
     v.rect("rule", ui.Box { w: .Fill, h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(hairline(light)) }) })
     v.col("finish", ui.Box { w: .Fill, h: .Hug, gap: 8.0, pad: ui.Insets.xy(PANEL_PAD, 12.0) }) { mut v =>
         draw_decisions(app, made, inner, mut v)
-        if !open.is_empty() { draw_words(app, "open", if r.is_warned { "**Still open:** ${open}. Finish anyway?" } else { "**Still open:** ${open}" }, inner, false, mut v) }
-        solid_button("done", if r.is_warned { "Finish anyway" } else { what }, Msg.Review(.Done), true, (bg(light), link(light), strong(light)), app.look(), mut v)
+        if !open.is_empty() { draw_words(app, "open", if r.is_warned { "**Still open:** ${open}. Send anyway?" } else { "**Still open:** ${open}" }, inner, false, mut v) }
+        solid_button("done", what, Msg.Review(.Done), true, (bg(light), link(light), strong(light)), app.look(), mut v)
         if r.is_warned { button("stay", "Keep reading", Msg.Review(.Stay), action_style(app.look(), mut v), mut v) }
     }
 }
+
+/// Whether there is more to send than that the reader is done.
+pub fn has_to_send(app: barkdown.state.App, r: barkdown.review.Review) -> bool { r.comments() > 0 || !made_now(app, r).is_empty() }
 
 /// What the reader decided in this review.
 priv fn made_now(app: barkdown.state.App, r: barkdown.review.Review) -> Vec<barkdown.review.Decision> {
@@ -362,12 +378,20 @@ priv fn draw_decisions(app: barkdown.state.App, made: Vec<barkdown.review.Decisi
     draw_words(app, "decided", std.text.join(lines, "\n"), width, false, mut v)
 }
 
+/// Decisions and questions that are still open.
+priv fn open_counts(app: barkdown.state.App, r: barkdown.review.Review) -> (u64, u64) { (barkdown.review.open_decisions(app.file().doc.blocks).len(), r.unanswered()) }
+
+/// Whether being done now means yes.
+pub fn would_agree(app: barkdown.state.App, r: barkdown.review.Review) -> bool {
+    let (decisions, questions) = open_counts(app, r)
+    barkdown.review.is_yes(r.comments(), made_now(app, r).len(), decisions, questions)
+}
+
 /// What finishing would leave open: "2 decisions, 1 question without an answer",
 /// or "".
 pub fn what_is_open(app: barkdown.state.App, r: barkdown.review.Review) -> str {
     let parts: Vec<str> = []
-    let decisions = barkdown.review.open_decisions(app.file().doc.blocks).len()
-    let questions = r.unanswered()
+    let (decisions, questions) = open_counts(app, r)
     if decisions > 0 { parts.push("${decisions} decision${if decisions == 1 { "" } else { "s" }}") }
     if questions > 0 { parts.push("${questions} question${if questions == 1 { "" } else { "s" }} without an answer") }
     std.text.join(parts, ", ")

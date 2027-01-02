@@ -27,10 +27,11 @@ fn select_words(mut d: Desk, a: str, b: str) {
 fn folder() -> str needs { std.sys.Fs } { barkdown.review.folder_of(CONFIG, "/brief.md") }
 
 /// The brief in the window and the agent that asked for it.
-fn reviewed(text: str) -> (Desk, barkdown.review.Listener) needs { std.sys.Fs } fails { std.sys.IoError } {
-    let app = opened("/brief.md", text)?
+fn reviewed(text: str) -> (Desk, barkdown.review.Listener) needs { std.sys.Fs } fails { std.sys.IoError } { reviewed_at("/brief.md", text)? }
+fn reviewed_at(path: str, text: str) -> (Desk, barkdown.review.Listener) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let app = opened(path, text)?
     app.settings_file = barkdown.config.SettingsFile.new(CONFIG, app.config)
-    let l = barkdown.review.listen(folder(), text)?
+    let l = barkdown.review.listen(barkdown.review.folder_of(CONFIG, path), text)?
     l.beat()?
     let _ = barkdown.app.follow_review(mut app, 0)
     (open_in(move app, 900.0, 700.0), l)
@@ -142,9 +143,12 @@ test "what is still open stands in the panel, and finishing with it takes a seco
         let (d, l) = reviewed(BRIEF)?
         note_on(mut d, "last", true, "Why?")
         assert d.app.file().review is .Some(r) && barkdown.view.what_is_open(d.app, r) == "1 decision, 1 question without an answer"
+        // With comments the button says just those at first.
+        note_on(mut d, "one", false, "Shorter")
+        assert finish_label(d) == "Send 1 comment"
         click(mut d, finish_id())
         go_on(mut d)
-        assert l.outcome() is .None && finish_label(d) == "Finish anyway"
+        assert l.outcome() is .None && finish_label(d) == "Send with 2 points open"
         let r = word_rect(d, "there")
         send(mut d, ui.Input.Down { x: r.x - 14.0, y: r.y + r.h / 2.0 })
         send(mut d, ui.Input.Up { x: r.x - 14.0, y: r.y + r.h / 2.0 })
@@ -338,7 +342,7 @@ test "after sending, the panel says how far the agent is, until it is closed or 
         assert panel_says(d) == "● The agent is listening" && !shows(d, "Shorter") && is_drawn(d, finish_id())
         click(mut d, finish_id())
         go_on(mut d)
-        click(mut d, barkdown.view.panel_id().child("in").child("finish").child("close"))
+        hit(mut d, .Char { ch: '2' }, CMD)
         go_on(mut d)
         assert !is_drawn(d, barkdown.view.panel_id())
     }
@@ -391,7 +395,7 @@ test "an agent that owes nothing may be silent" {
         go_on(mut d)
         l.take()?
         at_minute(mut d, 1)
-        assert !at_minute(mut d, 60) && panel_says(d) == "● The agent has your notes"
+        assert !at_minute(mut d, 60) && panel_says(d) == "● The agent knows that you agree"
     }
 }
 test "without an agent, the panel says that the notes wait for it" {
@@ -481,7 +485,7 @@ test "earlier rounds stay in the panel, folded, and what was not done is there t
         // Or the reader lets it be.
         click(mut d, card_button(1, "remove"))
         go_on(mut d)
-        assert finish_label(d) == "Finish without comments"
+        assert finish_label(d) == "Looks good"
     }
 }
 test "a reply goes under what the agent said, also to something done, and the agent gets the whole talk" {
@@ -673,7 +677,7 @@ test "a decision takes one answer, or several when it says so, and other lists a
 test "what the reader decides is shown before it is sent, saved with it, and told to the agent in words" {
     provide { std.sys.MemFs, ui.desktop.Host.Memory } {
         let (d, l) = reviewed("### Decision: where?\n\n- [ ] **In one place** (recommended): calm\n- [ ] in two places\n\n### Decision: old\n\n- [x] yes\n- [ ] no\n\nlast words")?
-        assert finish_label(d) == "Finish without comments" && !shows(d, "decided:")
+        assert finish_label(d) == "Send with 1 decision open" && !shows(d, "decided:")
         tick(mut d, "In")
         assert shows(d, "decided:") && finish_label(d) == "Send 1 decision"
         note_on(mut d, "last", false, "Shorter")

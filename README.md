@@ -86,7 +86,7 @@ barkdown --why plan.md "Typo" --at "teh" # why else it changed something
 barkdown --status plan.md "Updating…"   # tells you what it does with your comments
 ```
 
-In the window, select some text and press A to ask or C to comment. A panel beside the page shows the answers and all your comments, which you can edit or delete until you send them. Drag its edge to resize it, and hide it with Cmd+2. Notes are kept beside Barkdown's settings, never in your file. When the agent shows you the file again, a line in the margin marks each part that changed since you last read it: N goes to the next one, and pointing at a line shows why it changed, and what it said before. Any open file that another program changes gets these lines too, until you press Esc. The [brief skill](skills/brief/SKILL.md) tells an agent how to use this.
+In the window, select some text and press A to ask or C to comment. A panel beside the page shows the answers and all your comments, which you can edit or delete until you send them. Drag its edge to resize it, and hide it with Cmd+2. The same key opens it on any file, to review without an agent or to see the last round again: once you have sent your comments, paste the message it offers into the chat with your agent. Notes are kept beside Barkdown's settings, never in your file. When the agent shows you the file again, a line in the margin marks each part that changed since you last read it: N goes to the next one, and pointing at a line shows why it changed, and what it said before. Any open file that another program changes gets these lines too, until you press Esc. The [brief skill](skills/brief/SKILL.md) tells an agent how to use this.
 
 ## Using it
 
@@ -147,7 +147,7 @@ zoom_reset = none          # no shortcut
 | `new_file`, `open_file`, `close_file` | `cmd+n`, `cmd+o`, `cmd+w` | |
 | `save`, `save_as` | `cmd+s`, `cmd+shift+s` | |
 | `toggle_sidebar` | `cmd+1` | |
-| `toggle_review` | `cmd+2` | the panel of a review |
+| `toggle_review` | `cmd+2` | the panel of a review, or begins one |
 | `search_files` | `cmd+p` | |
 | `find`, `replace` | `cmd+f`, `cmd+r` | |
 | `toggle_reading` | `cmd+e` | |

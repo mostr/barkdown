@@ -54,8 +54,8 @@ Stop, update the brief and ask if a promise, a decision, the scope or a risk wou
 Where the command `barkdown` knows `--review`, run `barkdown --review <file>` in the background, so that you see each line as it comes, and do what it prints. Otherwise give the user the path.
 
 - Reading can take long. Set no short time limit, and start no other work meanwhile.
-- If it stops early, start it again, unless the user closed the file: then ask them first.
-- "No comments" agrees to the promises and to what you decide yourself. It decides nothing that is still open.
+- If it stops early, start it again, unless the user is not done: then ask them first.
+- If it says that the reader agrees, they agree to the promises and to what you decide yourself. Nothing else is a yes, and what is still open stays open.
 
 ## What it says
 
