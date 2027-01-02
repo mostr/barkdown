@@ -195,3 +195,54 @@ test "ticking a task box ticks that one" {
     e.toggle_task(0, 0)
     assert e.text.ends_with("- [x] b")
 }
+test "Enter behind the word or title of a callout goes on right below it" {
+    assert after("> [!TIP]‸", .Enter) == "> [!TIP]\n> ‸" && after("> [!TIP] a title‸", .Enter) == "> [!TIP] a title\n> ‸"
+    assert after("> [!TIP] a ‸b", .Enter) == "> [!TIP] a \n> ‸b" && after("a\n\n> [!NOTE]‸\n> b", .Enter) == "a\n\n> [!NOTE]\n> ‸\n> b"
+    // Its text is like that of any quote, and an empty line ends it.
+    assert after("> [!TIP]\n> a‸", .Enter) == "> [!TIP]\n> a\n>\n> ‸" && after("> [!TIP] a\n> ‸", .Enter) == "> [!TIP] a\n\n‸"
+    assert after("> [!OTHER]‸", .Enter) == "> [!OTHER]\n>\n> ‸" && after("> a\n> [!TIP]‸", .Enter) == "> a\n> [!TIP]\n>\n> ‸"
+}
+test "Backspace in a quote takes what can be seen: an empty line, or the line break" {
+    // The empty line below a title goes at once, from either side.
+    assert after("> [!TIP] a\n>\n> ‸b", .Backspace) == "> [!TIP] a\n> ‸b" && after("> [!TIP] a\n>‸\n> b", .Backspace) == "> [!TIP] a‸\n> b"
+    assert after("> a\n> ‸b", .Backspace) == "> a‸b" && after(">a\n>‸b", .Backspace) == ">a‸b" && after("> a\n>\n>\n> ‸b", .Backspace) == "> a\n>\n> ‸b"
+    assert after("> > a\n> > ‸b", .Backspace) == "> > a‸b" && after("- x\n\n  > a\n  > ‸b", .Backspace) == "- x\n\n  > a‸b"
+    // On its first line one level of the quote goes, with its space.
+    assert after("> ‸a", .Backspace) == "‸a" && after("> a\n>\n> > ‸b", .Backspace) == "> a\n>\n> ‸b" && after("a\n\n> ‸b", .Backspace) == "a\n\n‸b"
+    assert after_with("> a\n> ‸b", .Backspace, OPT) == "> a‸b"
+    // Inside the text it is as ever.
+    assert after("> ab‸", .Backspace) == "> a‸" && after("> «ab»\n> c", .Backspace) == "> ‸\n> c"
+}
+test "Cmd+Backspace leaves the > of a quote" {
+    assert after_with("> one two‸ x", .Backspace, CMD) == "> ‸ x"
+    assert after_with("one two‸x", .Backspace, CMD) == "‸x"
+}
+test "Delete at the end of a quoted line takes the break and the > behind it" {
+    assert after("> a‸\n> b", .Delete) == "> a‸b" && after("> a‸\n>\n> b", .Delete) == "> a‸\n> b" && after("> a\n>‸\n> b", .Delete) == "> a\n> ‸b"
+    assert after("> > a‸\n> > b", .Delete) == "> > a‸b" && after("a‸\nb", .Delete) == "a‸b"
+}
+test "a > that is seen is deleted like any letter" {
+    assert after("```\nx\n>‸y\n```", .Backspace) == "```\nx\n‸y\n```" && after("<div>\n> ‸y\n</div>", .Backspace) == "<div>\n>‸y\n</div>"
+}
+test "undo takes back a line removed from a quote" {
+    let d = doc("> a\n>\n> ‸b")
+    press(mut d, .Backspace)
+    undo(mut d)
+    assert d.text == "> a\n>\n> b"
+}
+test "a list in a quote goes on like any other" {
+    for (case, result) in [
+        ("> - a‸", "> - a\n> - ‸"), ("> - a ‸b\n> - c", "> - a \n> - ‸b\n> - c"), ("> - [x] a‸", "> - [x] a\n> - [ ] ‸"), ("> > * a‸", "> > * a\n> > * ‸"), (">- a‸", ">- a\n>- ‸")
+        ("> [!TIP] t\n> - a‸", "> [!TIP] t\n> - a\n> - ‸"), ("> - a\n>     - b‸", "> - a\n>     - b\n>     - ‸"), ("> - a\n> - ‸b", "> - a\n> - \n> - ‸b")
+        // The numbers behind it go up, to the end of the quote.
+        ("> 1. a‸\n> 2. b\n>\n> 3. c", "> 1. a\n> 2. ‸\n> 3. b\n>\n> 4. c"), ("> 1. a‸\n> 1. b", "> 1. a\n> 2. ‸\n> 1. b"), ("> 1. a‸\n>    more\n> 2. b\n> text", "> 1. a\n> 2. ‸\n>    more\n> 3. b\n> text")
+        // An empty item steps out, then ends the list, then the quote.
+        ("> - a\n>     - ‸", "> - a\n> - ‸"), ("> - a\n> - ‸", "> - a\n>\n> ‸"), ("> - a\n>\n> - ‸", "> - a\n>\n> ‸"), ("> - ‸", "> ‸"), ("> - a\n>\n> ‸", "> - a\n\n‸")
+    ] { assert after(case, .Enter) == result }
+}
+test "Tab and Shift+Tab nest a list in a quote behind its >" {
+    assert after("> - a\n> - b‸", .Tab) == "> - a\n>     - b‸" && after("> > - ‸", .Tab) == "> >     - ‸"
+    assert after_with("> - a\n>     - b‸", .Tab, SHIFT) == "> - a\n> - b‸" && after_with("> - a‸", .Tab, SHIFT) == "> - a‸"
+    assert after("> - «a\n> - b»", .Tab) == ">     - «a\n>     - b»" && after_with(">     - «a\n>\n>     - b»", .Tab, SHIFT) == "> - «a\n>\n> - b»"
+    assert after("> a‸", .Tab) == "> a    ‸"
+}

@@ -62,6 +62,9 @@ pub enum Node {
     Diagram { text: str, lines: Vec<u64>, language: str }
     Rule
     Quote { children: Vec<Node> }
+    /// `label` is its title: what follows the word that makes a quote a callout, or
+    /// the name of its kind. `apart` says that a blank line comes next.
+    Callout { kind: Callout, label: Vec<Run>, apart: bool, children: Vec<Node> }
     /// `start` is the first item's number (ordered lists).
     List { ordered: bool, start: u64, items: Vec<Item>, tight: bool }
     Table { rows: Vec<Vec<Cell>>, aligns: Vec<md.Align> }
@@ -79,6 +82,16 @@ pub fn Node.is_code(n: Node) -> bool { n is .Code { .. } | .Diagram { .. } }
 /// Their nodes differ only where a link definition changed.
 @derive(Copy, Eq, Show)
 pub struct Kept { pub head: u64, pub tail: u64 }
+
+/// Whether there is a diagram in the node, one that cannot be drawn included, also deep in a list or a quote.
+pub fn Node.has_diagram(n: Node) -> bool {
+    match n {
+        .Diagram { .. } => true
+        .Quote { children } => children.any({ c => c.has_diagram() })
+        .List { items, .. } => items.any({ i => i.children.any({ c => c.has_diagram() }) })
+        _ => false
+    }
+}
 
 /// One top-level block: its raw half-open byte span in the document and its render node.
 @derive(Eq)

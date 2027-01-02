@@ -12,6 +12,7 @@ fn kind(node: barkdown.blocks.Node) -> str {
         .Code { .. } => "code"
         .Diagram { .. } => "diagram"
         .Rule => "rule"
+        .Callout { kind: c, children, .. } => "${c.label()}(${std.text.join([kind(n) for n in children], " ")})"
         .Quote { children } => "quote(${std.text.join([kind(c) for c in children], " ")})"
         .List { ordered, items, tight, .. } => "${if tight { "" } else { "loose " }}${if ordered { "ol" } else { "ul" }}${items.len()}"
         .Table { rows, .. } => "table${rows.len()}"

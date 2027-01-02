@@ -18,7 +18,8 @@ This is an early version. It is tested, but young, so keep a backup of texts you
 
 - **Renders while you type:** headings, lists, tasks, quotes, tables, code, links, pictures and emoji (GitHub-flavoured Markdown).
 - **Colours code** in Blood, C, Diff, JavaScript, JSON, Python, Rust, Shell, SQL and TypeScript.
-- **Draws Mermaid diagrams:** flowcharts, sequence and state diagrams, and pies. Double-click one to edit its source, press Esc to see it again.
+- **Callouts:** a quote that starts with `[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]` or `[!CAUTION]` gets a label and a colour, as on GitHub. Text behind the word, like `[!WARNING] What can go wrong?`, takes the place of the label.
+- **Draws Mermaid diagrams:** flowcharts, sequence and state diagrams, and pies, in one of three quiet themes. Double-click one to edit its source, press Esc to see it again.
 - **Several files in one window,** with a sidebar. Each keeps its place, selection and undo.
 - **Search** in all open files, find and replace in one.
 - **Reading mode:** only the finished page. Links open with a click, tasks can still be ticked. Files you open start in it. Double-click to write there and press Esc to go back, or switch with Cmd+E. A new page starts in editing.
@@ -124,6 +125,7 @@ zoom_reset = none          # no shortcut
 | `sidebar_width` | a quarter of the window | 100 to 2000 points, never more than half of the window |
 | `theme` | `dark` | or `light` |
 | `font` | `mono` | `serif` sets the text in Literata; code stays mono |
+| `diagrams` | `paper` | the colours of Mermaid diagrams: `paper`, `ink` for greys with stronger outlines, or `tint` for boxes in light blue. Colours that a diagram brings itself stay. The bar at the bottom has a button for it on pages with a Mermaid block |
 | `width` | `auto` | of the text: `auto`, `narrow`, `wide` or `full` |
 | `zoom` | `100` | 70 to 200 percent |
 | `mode` | `read` | how a file you open starts: `read` or `edit`. A blank page always starts in edit. Switching an opened file, with Cmd+E or otherwise, is remembered |

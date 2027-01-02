@@ -247,13 +247,18 @@ priv fn draw_edited(app: barkdown.state.App, e: barkdown.document.Editor, width:
     if e.is_cell() { return draw_table_edited(app, e, width, top, mut v) }
     let look = app.look()
     let last = e.last_block()
-    let h = space_after(app, last)
+    // One block and not the lines below it. A new last line has none yet.
+    let is_block = !e.is_gap() && e.block == last && last < app.file().doc.blocks.len()
+    // The text of a callout stays where it is in its box.
+    let in_callout = is_block && app.file().doc.blocks[last].node is .Callout { .. }
+    let h = space_after(app, last) + if in_callout { barkdown.layout.CALLOUT_PAD_Y * look.scale } else { 0.0 }
     let area = ui.Box { w: .Fill, pad: bottom_pad(h) }
     // HTML, and code that is only indented, whose area is not a code editor.
-    let plain = e.is_code() || !e.is_gap() && e.block == last && last < app.file().doc.blocks.len() && (app.file().doc.blocks[last].node.is_code() || app.file().doc.blocks[last].node is .Raw { .. })
+    let plain = e.is_code() || is_block && (app.file().doc.blocks[last].node.is_code() || app.file().doc.blocks[last].node is .Raw { .. })
     let language = app.file().doc.language(e.block)
     let field = app.file().language_field()
-    let layout = lay_out(e, language, look, width, plain, mut v)
+    let layout = lay_out(e, language, look, if in_callout { width - barkdown.layout.QUOTE_INDENT } else { width }, plain, mut v)
+    if in_callout { for r in mut layout.rows { r.y += barkdown.layout.CALLOUT_PAD_Y * look.scale } }
     layout.goal_x = app.file().goal_x ?? layout.caret_x
     if layout.caret_row + 1 == layout.rows.len() { layout.below = offset_beside(app.file().doc, true, layout.goal_x, look, width, mut v) }
     if layout.caret_row == 0 { layout.above = offset_beside(app.file().doc, false, layout.goal_x, look, width, mut v) }

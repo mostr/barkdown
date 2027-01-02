@@ -26,6 +26,7 @@ priv fn parse_part(src: str, from: u64, to: u64, lead: str) -> Vec<Block> {
                 b.pictured = src[b.start..b.end].contains("![")
                 b.defines = holds && src[b.start..b.end].contains("]:")
             }
+            b.node = with_callout(std.mem.replace(mut b.node, .Rule), src[b.start..b.end])
             push_hidden(mut out, src, at, b.start)
             at = b.end
             out.push(move b)

@@ -1,0 +1,97 @@
+/// Callouts: quotes whose first line starts with a word like `[!WARNING]`. The rules are
+/// GitHub's, except that a title may follow the word.
+namespace barkdown.blocks
+
+@derive(Copy, Eq, Show)
+pub enum Callout { Note, Tip, Important, Warning, Caution }
+
+pub fn Callout.label(c: Callout) -> str {
+    match c { .Note => "Note", .Tip => "Tip", .Important => "Important", .Warning => "Warning", .Caution => "Caution" }
+}
+
+/// The kind that the first line of a quote names, and how long the word for it is.
+/// Behind a space may be a title, as in Obsidian and GitLab.
+priv fn callout_named(line: str) -> Option<(Callout, u64)> {
+    let len = (line.find("]") ?? line.len()) + 1
+    if len > line.len() || len < line.len() && !(line.byte(len) == ' ' || line.byte(len) == '\t' || line.byte(len) == '\r' || line[len..] == "\\") { return .None }
+    let word = if line.starts_with("\\") { line[1..len] } else { line[..len] }
+    let kind: Callout = match std.text.lower(word) {
+        "[!note]" => .Note
+        "[!tip]" => .Tip
+        "[!important]" => .Important
+        "[!warning]" => .Warning
+        "[!caution]" => .Caution
+        _ => return .None
+    }
+    .Some((kind, len))
+}
+
+/// Where the word that makes a quote a callout ends in `line`, its first one
+/// without the `>`.
+pub fn callout_word(line: str) -> Option<u64> { if callout_named(line) is .Some((_, len)) { .Some(len) } else { .None } }
+
+/// What makes a quote a callout, and what is left of its first paragraph.
+priv struct Found { kind: Callout, label: Vec<Run>, apart: bool, rest: Vec<Run> = [] }
+
+/// `node` as a callout if it is a quote that is one. `src` is the source of its
+/// block. Only for blocks on their own: GitHub has none in lists and quotes.
+priv fn with_callout(move node: Node, src: str) -> Node {
+    let .Some(found) = find_callout(node, src) else { return node }
+    let .Quote { children } = move node else { return .Rule }
+    // Without text of its own the paragraph is gone; a title may be all there is.
+    if found.rest.is_empty() { let _ = children.remove(0) ?? .Rule } else { children[0] = .Para { runs: found.rest } }
+    .Callout { kind: found.kind, label: found.label, apart: found.apart, children }
+}
+
+priv fn find_callout(node: Node, src: str) -> Option<Found> {
+    let .Quote { children } = node else { return .None }
+    if children.is_empty() { return .None }
+    let .Para { runs } = children[0] else { return .None }
+    // A link is one to a definition with that name.
+    if runs.is_empty() || runs[0].style != (RunStyle {}) || runs[0].dest is .Some(_) { return .None }
+    let at = runs[0].src.start
+    let end = barkdown.source.line_end(src, at)
+    let (kind, len) = callout_named(src[at..end])?
+    // What is spelled in another way cannot be cut: the word is a part of it.
+    if !runs[0].is_plain() && runs[0].src.end > at + len { return .None }
+    let label = title(runs, at + len, end)
+    // The line break belongs to neither.
+    let rest = runs_within(runs, end + 1, src.len())
+    // GitHub has none without text. With a title it is enough.
+    if label.is_empty() && rest.is_empty() && children.len() == 1 { return .None }
+    if label.is_empty() { label.push(Run { text: kind.label(), src: md.Span { start: at, end: at + len }, style: RunStyle { bold: true } }) }
+    let below = std.num.min(end + 1, src.len())
+    let next = barkdown.source.line_end(src, below)
+    let apart = src[barkdown.source.quote_end(src, below, next)..next].trim().is_empty()
+    .Some(Found { kind, label, apart, rest })
+}
+
+/// The runs of a title between `from` and `to`, in bold and without the blanks
+/// around it.
+priv fn title(runs: Vec<Run>, from: u64, to: u64) -> Vec<Run> {
+    let out = runs_within(runs, from, to)
+    if !out.is_empty() && out[out.len() - 1].hard { out.truncate(out.len() - 1) }
+    if !out.is_empty() && out[0].is_plain() {
+        let blanks = out[0].text.len() - out[0].text.trim_start().len()
+        out[0] = out[0].part(blanks, out[0].text.len())
+    }
+    if !out.is_empty() && out[out.len() - 1].is_plain() {
+        let last = out.len() - 1
+        out[last] = out[last].part(0, out[last].text.trim_end().len())
+    }
+    [Run { style: RunStyle { bold: true, ..r.style }, ..r.clone() } for r in out if !r.text.is_empty()]
+}
+
+/// What of `runs` is written between `from` and `to`. Only a plain one is cut.
+priv fn runs_within(runs: Vec<Run>, from: u64, to: u64) -> Vec<Run> {
+    let out: Vec<Run> = []
+    for r in runs {
+        let (a, b) = (std.num.max(r.src.start, from), std.num.min(r.src.end, to))
+        if a >= b { continue }
+        out.push(if r.is_plain() { r.part(a - r.src.start, b - r.src.start) } else { r.clone() })
+    }
+    out
+}
+
+/// The part `from..to` of a plain run.
+priv fn Run.part(r: Run, from: u64, to: u64) -> Run { Run { text: r.text[from..to].clone(), src: md.Span { start: r.src.start + from, end: r.src.start + to }, ..r.clone() } }

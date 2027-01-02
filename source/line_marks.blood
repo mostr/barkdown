@@ -57,6 +57,20 @@ pub fn quote_end(text: str, at: u64, end: u64) -> u64 {
     last
 }
 
+/// Where the text of a quoted line starts: past its last `>` and the space behind
+/// it. `at` when the line is not quoted.
+pub fn quote_body(text: str, at: u64, end: u64) -> u64 {
+    let q = quote_end(text, at, end)
+    if q > at && q < end && text.byte(q) == ' ' { q + 1 } else { q }
+}
+
+/// How many `>`s start the line.
+pub fn quote_depth(text: str, at: u64, end: u64) -> u64 {
+    let n: u64 = 0
+    for i in at..quote_end(text, at, end) { if text.byte(i) == '>' { n += 1 } }
+    n
+}
+
 /// The quote markers of the line, ending in one space ("" when none).
 pub fn quote_prefix(text: str, at: u64, end: u64) -> str {
     let q = quote_end(text, at, end)

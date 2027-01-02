@@ -14,7 +14,8 @@ priv const SERIF_SIZE: f32 = 17.0 / 15.0
 // Palette. `light` picks the mode; both are paper-and-ink neutral.
 priv fn shade(rgb: u32, alpha: f32 = 1.0) -> ui.Color { ui.Color.srgb((rgb / 65536).to_u8(), (rgb / 256 % 256).to_u8(), (rgb % 256).to_u8(), alpha) }
 
-priv fn bg(light: bool) -> ui.Color { if light { shade(0xFAFAF8) } else { shade(0x18181A) } }
+priv fn page_rgb(light: bool) -> u32 { if light { 0xFAFAF8 } else { 0x18181A } }
+priv fn bg(light: bool) -> ui.Color { shade(page_rgb(light)) }
 
 /// Text.
 priv fn paper(light: bool) -> ui.Color { if light { shade(0x3A3C40) } else { shade(0xC8C8C5) } }
@@ -45,6 +46,29 @@ priv fn quoted(light: bool) -> ui.Color { if light { shade(0x5C5C5C) } else { sh
 
 priv fn quote_bar(light: bool) -> ui.Color { if light { shade(0xCCCCC6) } else { shade(0x4A4A4E) } }
 
+/// The label of a callout and the bar beside it.
+priv fn callout_ink(kind: barkdown.blocks.Callout, light: bool) -> ui.Color { shade(callout_rgb(kind, light)) }
+
+/// Behind a callout: a tenth of its colour in that of the page. Mixed here, as
+/// something see-through comes out far stronger on a dark page than on a light one.
+priv fn callout_tint(kind: barkdown.blocks.Callout, light: bool) -> ui.Color {
+    let (page, ink) = (page_rgb(light), callout_rgb(kind, light))
+    let mixed: u32 = 0
+    for step in [65536u32, 256, 1] { mixed += (page / step % 256 * 9 + ink / step % 256) / 10 * step }
+    shade(mixed)
+}
+
+/// The colours of code, and a violet.
+priv fn callout_rgb(kind: barkdown.blocks.Callout, light: bool) -> u32 {
+    match kind {
+        .Note => if light { 0x3E639B } else { 0x7898C8 }
+        .Tip => if light { 0x3A704D } else { 0x8FB59A }
+        .Important => if light { 0x75509A } else { 0xB09ACB }
+        .Warning => if light { 0x86601A } else { 0xC9A86A }
+        .Caution => if light { 0xA8443F } else { 0xD08782 }
+    }
+}
+
 priv fn sel(light: bool) -> ui.Color { if light { shade(0xDEDED8) } else { shade(0x36363A) } }
 
 priv fn code_bg(light: bool) -> ui.Color { if light { shade(0xF1F1ED) } else { shade(0x212124) } }
@@ -74,6 +98,41 @@ priv fn thumb_ink(light: bool, near: bool, contrast: bool) -> ui.Color {
 }
 
 priv fn hairline(light: bool) -> ui.Color { if light { shade(0xE4E4DF) } else { shade(0x2C2C2F) } }
+
+/// What a theme for diagrams decides. Words, and the page behind, are the same
+/// in all of them.
+@derive(Copy)
+priv struct DiagramInks {
+    fill: ui.Color
+    outline: ui.Color
+    /// Of sequence diagrams, with the frames there: behind the messages.
+    lifeline: ui.Color
+    line: ui.Color
+    arrow: ui.Color
+    slices: [u32; 12]
+}
+
+priv fn diagram_inks(theme: barkdown.config.DiagramTheme, light: bool) -> DiagramInks {
+    let paper_inks = DiagramInks { fill: code_bg(light), outline: quote_bar(light), lifeline: quote_bar(light), line: faint(light), arrow: muted(light), slices: if light { PIE_LIGHT } else { PIE_DARK } }
+    match theme {
+        .Paper => paper_inks
+        .Ink => DiagramInks { fill: bg(light), outline: muted(light), lifeline: faint(light), line: muted(light), arrow: paper(light), slices: if light { GREYS_LIGHT } else { GREYS_DARK } }
+        .Tint => DiagramInks { fill: wash(light), outline: link_line(light), lifeline: link_line(light), line: wash_line(light), arrow: link(light), ..paper_inks }
+    }
+}
+
+/// The blue of links, thinned with the page.
+priv fn wash(light: bool) -> ui.Color { if light { shade(0xE8EEF7) } else { shade(0x1F2836) } }
+priv fn wash_line(light: bool) -> ui.Color { if light { shade(0x9AAFCC) } else { shade(0x52647F) } }
+
+/// The slices of a pie: soft, but told apart by every eye when side by side,
+/// also the last and the first, up to twelve. Checked for colour blindness; so
+/// was the order.
+priv const PIE_LIGHT: [u32; 12] = [0x7399D7, 0x83A560, 0xA877B3, 0xB97D48, 0xC190CC, 0x4D9F77, 0x687DBD, 0x9B8D3D, 0xB0A6EE, 0xCE995A, 0x3E97BE, 0xD08072]
+priv const PIE_DARK: [u32; 12] = [0x496DA8, 0x52712E, 0x784A83, 0x985D28, 0x875992, 0x15704B, 0x495B99, 0x74670C, 0x6D62A4, 0x835308, 0x007095, 0x90463B]
+/// Greys go up and down, so that neighbours differ.
+priv const GREYS_LIGHT: [u32; 12] = [0x848482, 0xC4C4C2, 0xA4A4A2, 0xDCDCDA, 0xACACAA, 0xCCCCCA, 0x949492, 0xBCBCBA, 0x8C8C8A, 0xD4D4D2, 0x9C9C9A, 0xE4E4E2]
+priv const GREYS_DARK: [u32; 12] = [0x6C6C6E, 0x3E3E40, 0x545456, 0x2C2C2E, 0x4E4E50, 0x38383A, 0x606062, 0x444446, 0x666668, 0x323234, 0x5A5A5C, 0x28282A]
 
 // Sizes of the window's own text, in points.
 priv const STATUS_PT: f32 = 13.0
