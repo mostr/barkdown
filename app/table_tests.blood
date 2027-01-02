@@ -119,11 +119,12 @@ test "End stays on its line of a cell, before the break" {
     assert drawn(d.app.file().doc).starts_with("| one<br>two‸")
 }
 test "a click into a selected table goes to a cell" {
-    let d = open("${TABLE}\n\nend")
-    let _ = click_word(mut d, "end")
-    hit(mut d, .Backspace, PLAIN)
+    let d = open("one\n\n${TABLE}")
+    let _ = click_word(mut d, "one")
+    hit(mut d, .End, PLAIN)
+    hit(mut d, .Delete, PLAIN)
     assert d.app.file().doc.editor is .Some(e) && e.selected() == TABLE
-    click_block(mut d, 0)
+    click_block(mut d, 1)
     assert d.app.file().doc.editor is .Some(e) && e.is_cell()
 }
 /// What the editor paints, in one.

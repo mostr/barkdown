@@ -126,14 +126,13 @@ priv fn format(mut d: Document, bold: bool) -> Outcome {
 // The three keys below answer `.None` when the editor should handle them.
 
 /// Backspace at a block's start joins it onto the block above, or steps into
-/// the end of a code block or rule there. A table is selected first, so that the
-/// next Backspace takes away what one can see it will.
+/// the end of a code block, a rule or a table there.
 priv fn backspace_at_start(mut d: Document) -> Option<Outcome> {
     let .Some(e) = d.editor else { return .None }
     // From the first line below it, with nothing typed there.
-    if !e.has_selection() && e.is_gap() && is_table(d, e.block) && e.sel.caret <= 2 && barkdown.source.is_only(e.text[0..e.sel.caret], "\n") { return select_table(mut d, e.block) }
+    if !e.has_selection() && e.is_gap() && is_table(d, e.block) && e.sel.caret <= 2 && barkdown.source.is_only(e.text[0..e.sel.caret], "\n") { return enter_last_cell(mut d, e.block, true) }
     if e.has_selection() || e.sel.caret > 0 || e.is_gap() { return .None }
-    if e.is_cell() { return remove_empty_table(mut d, e.block) }
+    if e.is_cell() { return backspace_cell(mut d) }
     if e.is_code() {
         // Fences are syntax: an empty code block goes away whole.
         if !e.text.is_empty() { return .Some(.None) }
@@ -144,7 +143,7 @@ priv fn backspace_at_start(mut d: Document) -> Option<Outcome> {
     }
     if !e.is_one_block() { return .None }
     if e.block == 0 || e.block >= d.blocks.len() { return .Some(.None) }
-    if is_table(d, e.block - 1) { return select_table(mut d, e.block - 1) }
+    if is_table(d, e.block - 1) { return enter_last_cell(mut d, e.block - 1, false) }
     if is_solid(d, e.block - 1) || is_solid(d, e.block) {
         enter_from_below(mut d, e.block - 1)
     } else {

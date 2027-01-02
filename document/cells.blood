@@ -171,8 +171,9 @@ priv fn cell_key(mut d: Document, key: ui.KeyIn, shift: bool) -> Option<Outcome>
         }
         .Enter if shift => return .None
         .Enter => if !go_to_row(mut d, ix, row + 1, column, .End) && !leave_empty_row(mut d, ix) {
+            // A new row is filled in from its start.
             add_row(mut d, ix)
-            let _ = go_to_row(mut d, ix, row + 1, column, .End)
+            let _ = go_to_cell(mut d, ix, row + 1, 0, .End)
         }
         _ => return .None
     }
@@ -208,14 +209,36 @@ priv fn select_table(mut d: Document, ix: u64) -> Option<Outcome> {
     .Some(.Changed)
 }
 
-/// Takes the table `ix` away when nothing is in it.
-priv fn remove_empty_table(mut d: Document, ix: u64) -> Option<Outcome> {
-    let .Some(rows) = rows_of(d, ix) else { return .Some(.None) }
-    if rows.any({ r => !is_empty_row(d, r) }) { return .Some(.None) }
-    let start = d.blocks[ix].start
-    splice(mut d, start, content_end(d, ix), "")
-    place(mut d, start)
+/// Goes into the last cell of table `ix`, for Backspace right below it. The empty
+/// line there goes, if the caret is on one.
+priv fn enter_last_cell(mut d: Document, ix: u64, from_gap: bool) -> Option<Outcome> {
+    if from_gap { splice(mut d, content_end(d, ix), zone_end(d, ix), if ix + 1 < d.blocks.len() { "\n\n" } else { "\n" }) }
+    place(mut d, content_end(d, ix))
     .Some(.Changed)
+}
+
+/// Backspace at the start of a cell, as if the table was text: from an empty cell
+/// to the one before, and an empty row goes away. So does a table with nothing in
+/// it. Nothing happens where that would touch other text.
+priv fn backspace_cell(mut d: Document) -> Option<Outcome> {
+    let .Some(e) = d.editor else { return .None }
+    let .Cell { row, column } = e.area else { return .None }
+    let (ix, has_text) = (e.block, !e.text.is_empty())
+    let .Some(rows) = rows_of(d, ix) else { return .Some(.None) }
+    if rows.all({ r => is_empty_row(d, r) }) {
+        let start = d.blocks[ix].start
+        splice(mut d, start, content_end(d, ix), "")
+        place(mut d, start)
+        return .Some(.Changed)
+    }
+    if has_text { return .Some(.None) }
+    if column == 0 {
+        if row == 0 || !is_empty_row(d, rows[row]) { return .Some(.None) }
+        // With the line end before it, as a table may end the text.
+        splice(mut d, barkdown.source.line_start(d.text, rows[row].end) - 1, barkdown.source.line_end(d.text, rows[row].end), "")
+        return if go_to_row(mut d, ix, row - 1, std.u64.MAX, .End) { .Some(.Changed) } else { .Some(.None) }
+    }
+    if go_to_cell(mut d, ix, row, column - 1, .End) { .Some(.Changed) } else { .Some(.None) }
 }
 
 /// `sync` for a cell: writes its text into the table so that it stays one cell.
