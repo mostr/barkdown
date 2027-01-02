@@ -37,8 +37,9 @@ priv fn run(move app: barkdown.state.App, name: [u8]) -> u8 needs { Mac, ui.Wind
             app.scrollbar.wish = wish
             redraw(mut r)
         }
-        // Wake up in time to hide the scrollbar.
-        r.set_idle_wait_ms(sleep_ms(app.scrollbar.rest(ui.WindowHost.now_ns())))
+        // Wake up in time to hide the scrollbar, or for the balloon of a change.
+        let now = ui.WindowHost.now_ns()
+        r.set_idle_wait_ms(std.num.min(sleep_ms(app.scrollbar.rest(now)), std.num.min(sleep_ms(balloon_rest(app, now)), sleep_ms(light_rest(app, now)))))
         show_window(mut r, app)
         if !t.has_window {
             t.has_window = load_fonts(mut r, mut app)
@@ -67,8 +68,8 @@ priv fn run(move app: barkdown.state.App, name: [u8]) -> u8 needs { Mac, ui.Wind
     0
 }
 
-/// How long the loop may sleep, in milliseconds: until the scrollbar has to hide,
-/// in `rest`, or it is time to look at the file.
+/// How long the loop may sleep, in milliseconds: until something has to change on the
+/// screen, in `rest`, or it is time to look at the file.
 fn sleep_ms(rest: Option<u64>) -> u64 { std.num.min(rest ?? LOOK_EVERY_NS, LOOK_EVERY_NS) / 1_000_000 + 1 }
 
 fn show_window(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, app: barkdown.state.App) needs { ui.WindowHost } {
@@ -158,18 +159,23 @@ fn finish_turn(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: ba
         // After a wheel step, before that is painted.
         if place_thumb(mut lease.session.scene, mut app) { run_out = true }
         show_thumb(mut lease.session.scene, mut app, ui.WindowHost.now_ns())
+        if follow_pointer(lease.session.scene, mut app, ui.WindowHost.now_ns()) { run_out = true }
+        if fade_light(mut app, ui.WindowHost.now_ns()) { run_out = true }
     }
     if is_waiting || run_out { redraw(mut r) }
     let now = ui.WindowHost.now_ns()
     let look = now - t.looked_at > LOOK_EVERY_NS
     if look { t.looked_at = now }
     let changed = look && check_files(mut app)
+    if look && follow_review(mut app, now) { changed = true }
     if look && save_settings(mut app) { changed = true }
     for job in move std.mem.take(mut app.work) {
         changed = true
         use_clipboard(r.window_handle(ui.app.MAIN), mut app, job)
         perform(mut app, job)
     }
+    // A paste may have made the text shorter than what is marked in it.
+    if changed { app.files[app.active].follow_changes() }
     if load_pictures(mut r, mut app, mut t, look) || changed {
         t.laid_out = false
         redraw(mut r)
@@ -180,7 +186,7 @@ fn finish_turn(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: ba
 pub fn pointer_over(w: ui.Scene<barkdown.view.Msg>, app: barkdown.state.App) -> ui.PointerCursor {
     let over = w.hovered()
     // The sidebar's edge shows that it can be dragged.
-    if over == barkdown.view.grip_id() { return .ResizeEW }
+    if over == barkdown.view.grip_id() || over == barkdown.view.review_grip_id() { return .ResizeEW }
     if app.is_reading() { return .Default }
     // Right after reading, nothing is hovered until the pointer moves.
     if over.is_none() {

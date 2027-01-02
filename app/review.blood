@@ -1,0 +1,263 @@
+/// Reading with an agent: what the reader does, and keeping up with the other side.
+namespace barkdown.app
+
+/// More of a selection than this says no better what a note is about.
+priv const ABOUT_ROOM: u64 = 300
+
+priv fn on_review(mut app: barkdown.state.App, move msg: barkdown.view.ReviewMsg, mut cmds: ui.Cmds<barkdown.view.Msg>) {
+    let .Some(r) = std.mem.replace(mut app.files[app.active].review, .None) else { return }
+    let was_warned = std.mem.replace(mut r.is_warned, false)
+    let work: Option<barkdown.state.Work> = .None
+    // The field is on the finished page only, and another note may be half written.
+    if msg is .Begin { .. } | .Edit { .. } | .Reply { .. } {
+        if r.draft is .Some(d) && d.asks && !d.text.trim().is_empty() {
+            app.files[app.active].review = .Some(move r)
+            app.status = "Send your question or cancel it first"
+            return app.files[app.active].scroll.wait_for_focus()
+        }
+        if r.add() { work = .Some(.KeepNotes) }
+        app.set_reading(true)
+    }
+    match move msg {
+        .Begin { asks } => r.draft = .Some(begin(app, asks))
+        .Draft { text } => if move std.mem.replace(mut r.draft, .None) is .Some(d) { r.draft = .Some(barkdown.review.Draft { text, ..d }) }
+        .Send => {
+            if r.add() { work = .Some(.KeepNotes) }
+            // Else the box would offer to begin another one.
+            app.files[app.active].doc.unselect()
+        }
+        .Cancel => {
+            r.cancel()
+            app.files[app.active].doc.unselect()
+            work = .Some(.KeepNotes)
+        }
+        // What is half written counts too.
+        .Done => {
+            let was_added = r.add()
+            let end = r.ending(app.file().doc.blocks)
+            r.is_warned = was_added && end.questions > 0 || !was_warned && end.has_news() && end.decisions + end.questions > 0
+            work = .Some(if r.is_warned { .KeepNotes } else { .FinishReview })
+        }
+        .Stay => ()
+        .Show { number, round } => {
+            r.lit = .Some((number, round))
+            let origins = if r.changed_round() == .Some(round) { r.origins.clone() } else { [] }
+            if r.note(number, round) is .Some(n) { show_place(mut app.files[app.active], n, origins) }
+        }
+        .Light { number, round } => {
+            r.lit = .Some((number, round))
+            r.is_hidden = false
+            for o in mut r.rounds { if o.number == round { o.is_open = true } }
+            app.files[app.active].scroll.to_card = true
+        }
+        .ToggleRound { number } => for o in mut r.rounds { if o.number == number { o.is_open = !o.is_open } }
+        .CopyCall => if app.file().doc.file.path.clone() is .Some(path) {
+            work = .Some(.WriteClipboard("I left comments on ${path}. Run this and do what it says: barkdown --review '${quoted(path)}'"))
+            app.status = "Copied, paste it into the chat with your agent"
+        }
+        .Edit { number } => r.edit(number)
+        .Reply { number, round } => if !r.notes.done {
+            r.reply(number, round)
+            work = .Some(.KeepNotes)
+        }
+        .Remove { number } => if r.remove(number) { work = .Some(.KeepNotes) }
+    }
+    // The box may hang below what is on the screen.
+    if r.draft is .Some(_) { app.files[app.active].scroll.to_caret = true }
+    app.files[app.active].review = .Some(move r)
+    if work is .Some(w) { app.queue(w.clone()) }
+    cmds.focus(barkdown.view.focus_target(app))
+    app.files[app.active].scroll.wait_for_focus()
+}
+
+/// Goes to where `note` stands, and there to what the agent changed, if it did.
+priv fn show_place(mut f: barkdown.state.OpenFile, note: barkdown.review.Note, origins: Vec<barkdown.review.Origin>) {
+    let block = note.place(f.doc.text, f.doc.blocks)
+    if block >= f.doc.blocks.len() { return }
+    let (start, end) = (f.doc.blocks[block].start, f.doc.blocks[block].end)
+    // Its words, or all of where they were.
+    let (from, to) = note.words(f.doc.text[start..end]) ?? (0, end - start)
+    let at = start + from
+    let light = barkdown.state.Light { from: at, to: start + to }
+    if move std.mem.replace(mut f.changes, .None) is .Some(c) {
+        // What the agent says it changed for it, or else the change around the place,
+        // or the first in its block.
+        let k: Option<u64> = .None
+        for run in 0..c.runs.len() { if k is .None && origins.any({ o => o.comment == note.number && o.fits(c.words_in(run, f.doc.text)) }) { k = .Some(run) } }
+        if k is .None { k = c.runs.find_index({ r => c.marks[r.from..r.to].any({ m => m.block == block && m.start <= at && at <= m.end }) }) }
+        if k is .None { k = c.runs.find_index({ r => c.marks[r.from..r.to].any({ m => m.block == block }) }) }
+        if k is .Some(run) && !c.is_rewritten {
+            c.at = .Some(run)
+            at = c.marks[c.runs[run].from].start
+            light = barkdown.state.Light { from: at, to: c.marks[c.runs[run].to - 1].end }
+        }
+        f.changes = .Some(move c)
+    }
+    f.doc.point_at(at)
+    f.light = .Some(light)
+    f.scroll.to_caret = true
+    f.scroll.to_light = 4
+}
+
+/// A note on the selection, or else on the part that was clicked last: in a list
+/// the line of its item, else the block.
+priv fn begin(app: barkdown.state.App, asks: bool) -> barkdown.review.Draft {
+    let doc = app.file().doc
+    let (anchor, caret) = doc.selection() ?? (0, 0)
+    let (lo, hi) = (std.num.min(anchor, caret), std.num.max(anchor, caret))
+    let none = barkdown.review.Draft { asks, block: 0, from: 0, to: 0, source: "", about: "", shown: "" }
+    if doc.focus() is .None { return none }
+    let .Some(block) = barkdown.view.selection_end(doc, lo, hi) else { return none }
+    let (start, end) = (doc.blocks[block].start, doc.blocks[block].end)
+    if lo == hi {
+        let at = lo - std.num.min(start, lo)
+        lo = start
+        hi = end
+        if doc.blocks[block].node is .List { items, .. } && item_at(items, at) is .Some(from) {
+            // With the signs for bold and the like before its text.
+            lo = start + from
+            while lo > start && is_sign(doc.text.byte(lo - 1)) { lo -= 1 }
+            hi = lo + (doc.text[lo..end].find("\n") ?? end - lo)
+        }
+    }
+    let about = doc.text[lo..hi].trim()
+    barkdown.review.Draft { asks, block, from: std.num.max(lo, start) - start, to: std.num.min(hi, end) - start, source: doc.text[start..end].clone(), about: if about.len() > ABOUT_ROOM { "${about[0..about.floor_char_boundary(ABOUT_ROOM)]}…" } else { about.clone() }, shown: barkdown.view.drawn_between(app, lo, hi) }
+}
+
+/// Begins bold text and the like.
+priv fn is_sign(b: u8) -> bool { b == '*' || b == '_' || b == '~' || b == '`' || b == '[' }
+
+/// Where the text of the innermost item around `at` starts.
+priv fn item_at(items: Vec<barkdown.blocks.Item>, at: u64) -> Option<u64> {
+    let found: Option<u64> = .None
+    for i in 0..items.len() { if barkdown.blocks.first_source(items[i].children) is .Some(start) && (start <= at || i == 0) { found = .Some(i) } }
+    let .Some(i) = found else { return .None }
+    for n in items[i].children {
+        if n is .List { items: inner, .. } && !inner.is_empty() && barkdown.blocks.first_source(inner[0].children) is .Some(start) && start <= at { return item_at(inner, at) }
+    }
+    barkdown.blocks.first_source(items[i].children)
+}
+
+/// Looks whether an agent wants the file being shown read, and what it answered.
+/// True when there is something new to show. `now_ns` is the clock of the window.
+pub fn follow_review(mut app: barkdown.state.App, now_ns: u64) -> bool needs { std.sys.Fs } {
+    let .Some(folder) = review_folder(app, app.active) else { return false }
+    // Asked through `app.file()`, each of these would copy the whole review.
+    let was_on = app.files[app.active].review is .Some(_)
+    let (was_at, waiting) = if app.files[app.active].review is .Some(r) { (r.place(), r.unanswered()) } else { ("", 0u64) }
+    let changed = barkdown.review.look(mut app.files[app.active].review, folder, now_ns)
+    if move std.mem.replace(mut app.files[app.active].review, .None) is .Some(r) {
+        // One that the reader began knows all that already, wherever it is now.
+        let is_another = if was_on { !was_at.is_empty() && r.place() != was_at } else { true }
+        // It is written again in a second, or when the note is done.
+        let _ = (try r.keep_draft()).is_ok()
+        // Without that, what the agent wrote meanwhile counts as the reader's.
+        if is_another && (try r.opened(app.file().doc.text)).is_err() { app.status = "The review could not be kept up to date" }
+        // It may be out of sight by now.
+        let is_answered = r.unanswered() < waiting
+        app.files[app.active].review = .Some(move r)
+        if !was_on { app.set_reading(true) }
+        if is_answered { app.status = "The agent answered" }
+    }
+    // Only once: from then on the window knows who changed what.
+    if !std.mem.replace(mut app.files[app.active].is_compared, true) && barkdown.review.known_of(folder) is .Some(known) {
+        app.files[app.active].changes = barkdown.changes.compare_parts(known, barkdown.changes.parts_in(app.file().doc.text, app.file().doc.blocks))
+        changed = true
+    }
+    changed
+}
+
+/// Opens the panel where no agent asked for it.
+priv fn open_review(mut app: barkdown.state.App, ix: u64) needs { std.sys.Fs } {
+    if app.files[ix].review is .Some(_) { return }
+    let .Some(path) = app.files[ix].doc.file.path else { return tell(mut app, ix, "Save the file first, then you can review it") }
+    if app.settings_file.path.is_empty() { return tell(mut app, ix, "There is no place for the notes") }
+    let r = barkdown.review.open_own(barkdown.review.folder_of(app.settings_file.path, path), app.files[ix].doc.text)
+    r.was_writing = !app.is_reading()
+    if (try r.opened(app.files[ix].doc.text)).is_err() { app.status = "The review could not be kept up to date" }
+    app.files[ix].review = .Some(move r)
+    app.set_reading(true)
+}
+
+/// A review that is open stays with its brief, whatever the file is called now.
+priv fn review_folder(app: barkdown.state.App, ix: u64) -> Option<str> needs { std.sys.Fs } {
+    if app.files[ix].review is .Some(r) { return .Some(r.home.clone()) }
+    let .Some(path) = app.files[ix].doc.file.path else { return .None }
+    if app.settings_file.path.is_empty() { .None } else { .Some(barkdown.review.folder_of(app.settings_file.path, path)) }
+}
+
+/// The file at `ix` closes with its review still open: the agent need not wait.
+priv fn leave_review(mut app: barkdown.state.App, ix: u64) needs { std.sys.Fs } {
+    let .Some(r) = std.mem.replace(mut app.files[ix].review, .None) else { return }
+    if !r.notes.done {
+        // What is half written is kept too.
+        let _ = r.rescue()
+        if (try r.keep()).is_err() || (try r.leave()).is_err() { tell(mut app, ix, "The notes could not be saved") }
+    }
+    app.files[ix].review = .Some(move r)
+}
+
+/// The file goes on as the one at `path`. False when its notes did not go along.
+priv fn move_review(mut app: barkdown.state.App, ix: u64, path: str) -> bool needs { std.sys.Fs } {
+    let .Some(r) = std.mem.replace(mut app.files[ix].review, .None) else { return true }
+    let is_moved = (try r.move_to(barkdown.review.folder_of(app.settings_file.path, path))).is_ok()
+    let goes_along = is_moved && r.is_own
+    app.files[ix].review = .Some(move r)
+    // What was written since the last save went into the new file as well.
+    if goes_along { remember_own(mut app, ix) }
+    is_moved
+}
+
+/// The user saved the file, or has seen what was new in it. What they wrote is
+/// nothing new to them, if they read the file with an agent.
+priv fn remember_own(mut app: barkdown.state.App, ix: u64) needs { std.sys.Fs } {
+    let .Some(folder) = review_folder(app, ix) else { return }
+    let text = app.files[ix].doc.text.clone()
+    let is_kept = if app.files[ix].review is .Some(r) { (try r.saw(text)).is_ok() } else { true }
+    if barkdown.review.was_read(folder) {
+        let known = if app.files[ix].changes is .Some(c) { c.known_in(text, app.files[ix].doc.blocks) } else { barkdown.changes.all_parts(text) }
+        is_kept = (try barkdown.review.remember(folder, known)).is_ok() && is_kept
+    }
+    if !is_kept { tell(mut app, ix, "The review could not be kept up to date") }
+}
+
+/// Keeps the notes of the file at `ix` before it goes. False when that fails, but
+/// only once: nobody is to be locked in by a full disk.
+priv fn can_leave_review(mut app: barkdown.state.App, ix: u64) -> bool needs { std.sys.Fs } {
+    let .Some(r) = std.mem.replace(mut app.files[ix].review, .None) else { return true }
+    // What is half written is kept too.
+    if !r.notes.done { let _ = r.rescue() }
+    let is_kept = r.notes.done || (try r.keep()).is_ok()
+    let can = is_kept || r.is_told
+    r.is_told = !is_kept
+    app.files[ix].review = .Some(move r)
+    if !can {
+        app.turn_to(ix)
+        app.status = "Your notes could not be saved. Close again to leave without them"
+    }
+    can
+}
+
+priv fn keep_notes(mut app: barkdown.state.App, ix: u64) needs { std.sys.Fs } {
+    let .Some(r) = std.mem.replace(mut app.files[ix].review, .None) else { return }
+    let is_kept = (try r.keep()).is_ok()
+    app.files[ix].review = .Some(move r)
+    if !is_kept { tell(mut app, ix, "The note could not be saved, so the agent does not see it") }
+}
+
+/// The file goes first: the agent reads the ticked boxes in it.
+priv fn finish_review(mut app: barkdown.state.App, ix: u64) needs { std.sys.Fs, ui.desktop.Host } {
+    keep_notes(mut app, ix)
+    if app.files[ix].doc.file.dirty { save(mut app, ix) }
+    if app.files[ix].doc.file.dirty { return }
+    let .Some(r) = std.mem.replace(mut app.files[ix].review, .None) else { return }
+    let end = r.ending(app.files[ix].doc.blocks)
+    r.is_yes = end.is_yes()
+    let is_heard = r.has_agent()
+    let is_sent = (try r.finish(app.files[ix].doc.text)).is_ok()
+    // What was new is read now.
+    if is_sent { app.files[ix].changes = .None }
+    // The panel goes on to say what becomes of it.
+    app.files[ix].review = .Some(move r)
+    tell(mut app, ix, if !is_sent { "Not sent: the notes could not be saved" } else if !is_heard { "Sent, and kept until an agent asks" } else if end.is_yes() { "Sent, the agent knows that you agree" } else if end.open().is_empty() { "Sent" } else { "Sent, with ${end.open()} open" })
+}

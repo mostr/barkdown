@@ -11,6 +11,7 @@ pub enum Command {
     NextFile
     PreviousFile
     ToggleSidebar
+    ToggleReview
     SearchFiles
     Find
     Replace
@@ -54,6 +55,7 @@ priv fn default_shortcuts() -> Vec<Shortcut> {
         (Command.NextFile, "next_file", "ctrl+tab")
         (Command.PreviousFile, "previous_file", "ctrl+shift+tab")
         (Command.ToggleSidebar, "toggle_sidebar", "cmd+1")
+        (Command.ToggleReview, "toggle_review", "cmd+2")
         (Command.SearchFiles, "search_files", "cmd+p")
         (Command.Find, "find", "cmd+f")
         (Command.Replace, "replace", "cmd+r")

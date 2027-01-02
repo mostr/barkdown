@@ -27,7 +27,7 @@ pub fn row_gap_id(ix: u64, k: u64, is_marked: bool) -> ui.Id { (if is_marked { b
 pub const MAX_ROW_GAPS: u64 = 3
 
 fn Pen.render_table(mut p: Pen, rows: Vec<Vec<barkdown.blocks.Cell>>, aligns: Vec<md.Align>, at: Spot, mut v: ui.View<Msg>) -> f32 {
-    let look = p.app.look()
+    let look = p.look()
     let widths = p.column_widths(rows, at.width, mut v)
     let y = at.y
     let (skipped, gaps) = (0.0f32, 0u64)
@@ -76,7 +76,7 @@ priv fn Pen.height_out_of_sight(mut p: Pen, rows: Vec<Vec<barkdown.blocks.Cell>>
 
 /// The cells of row `ri` side by side. Answers how tall it is.
 priv fn Pen.render_row(mut p: Pen, rows: Vec<Vec<barkdown.blocks.Cell>>, ri: u64, widths: Vec<f32>, aligns: Vec<md.Align>, at: Spot, mut v: ui.View<Msg>) -> f32 {
-    let tallest = barkdown.layout.line_height(barkdown.layout.BODY_PT * p.app.look().scale, p.app.look().scale)
+    let tallest = barkdown.layout.line_height(barkdown.layout.BODY_PT * p.look().scale, p.look().scale)
     let x = at.x
     for ci in 0..widths.len() {
         let from = p.rows.len()
@@ -98,7 +98,7 @@ priv fn Pen.render_row(mut p: Pen, rows: Vec<Vec<barkdown.blocks.Cell>>, ri: u64
 }
 
 priv fn Pen.render_cell(mut p: Pen, row: Vec<barkdown.blocks.Cell>, ri: u64, ci: u64, at: Spot, mut v: ui.View<Msg>) -> f32 {
-    let look = p.app.look()
+    let look = p.look()
     let size = barkdown.layout.BODY_PT * look.scale
     if p.editor_in(ri, ci) is .Some(e) {
         let layout = lay_out_cell(e, ri == 0, at, look, mut v)
@@ -131,7 +131,7 @@ priv fn Pen.editor_in(p: Pen, row: u64, column: u64) -> Option<barkdown.document
 /// One width per column for every row, so the columns line up. Measured in
 /// bold, the widest a cell can be.
 priv fn Pen.column_widths(p: Pen, rows: Vec<Vec<barkdown.blocks.Cell>>, avail: f32, mut v: ui.View<Msg>) -> Vec<f32> {
-    let look = p.app.look()
+    let look = p.look()
     let widths: Vec<f32> = []
     let n = rows.fold(0u64) { most, row => std.num.max(most, row.len()) }
     for ci in 0..n { widths.push(cell_left(ci) + CELL_PAD_X + LEAST_W * look.scale) }

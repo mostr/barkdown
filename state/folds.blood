@@ -1,0 +1,107 @@
+/// Sections that are put away while reading: a heading, and everything below it up
+/// to the next heading of its level or a higher one. Nothing of it is in the file.
+namespace barkdown.state
+
+pub struct Folds {
+    /// The headings of those, by their source and that of the headings above them, and
+    /// which of several alike it is.
+    /// So they stay folded when the text around them changes.
+    keys: Vec<(str, u64)> = []
+    /// For the document of `version`: whether each block is out of sight, and which
+    /// headings are folded.
+    version: Option<u64> = .None
+    pub hidden: Vec<bool> = []
+    pub heads: Vec<u64> = []
+}
+
+/// Where the section of the heading in block `ix` ends; right after it when there is
+/// none.
+pub fn section_end(doc: barkdown.document.Document, ix: u64) -> u64 {
+    let .Heading { level, .. } = doc.blocks[ix].node else { return ix + 1 }
+    let to = ix + 1
+    while to < doc.blocks.len() {
+        if doc.blocks[to].node is .Heading { level: other, .. } && other <= level { break }
+        to += 1
+    }
+    to
+}
+
+/// Whether the heading in block `ix` can be folded. The title of a text cannot, as
+/// nothing would be left.
+pub fn can_fold(doc: barkdown.document.Document, ix: u64) -> bool {
+    let end = section_end(doc, ix)
+    if end == ix + 1 { return false }
+    !(doc.blocks[ix].node is .Heading { level: 1, .. } && end == doc.blocks.len() && !doc.blocks[0..ix].any({ b => b.node is .Heading { .. } }))
+}
+
+/// The headings that can be folded, each with its key.
+priv fn sections(doc: barkdown.document.Document) -> Vec<(u64, str, u64)> {
+    let out: Vec<(u64, str, u64)> = []
+    let seen = std.Map.new<str, u64>()
+    // The headings that the next one is under.
+    let above: Vec<(u64, str)> = []
+    for ix in 0..doc.blocks.len() {
+        let .Heading { level, .. } = doc.blocks[ix].node else { continue }
+        while !above.is_empty() && above[above.len() - 1].0 >= level { above.truncate(above.len() - 1) }
+        above.push((level, doc.text[doc.blocks[ix].start..doc.blocks[ix].end].trim_end().clone()))
+        let text = std.text.join([a.1.clone() for a in above], "\n")
+        let n = seen.get(text) ?? 0
+        seen.insert(text.clone(), n + 1)
+        if can_fold(doc, ix) { out.push((ix, text, n)) }
+    }
+    out
+}
+
+/// Brings what is out of sight up to date with the document.
+fn Folds.follow(mut f: Folds, doc: barkdown.document.Document) {
+    if f.version == .Some(doc.version) { return }
+    f.version = .Some(doc.version)
+    f.hidden = []
+    f.heads = []
+    if f.keys.is_empty() { return }
+    f.hidden = [false for _ in 0..doc.blocks.len()]
+    for (ix, text, n) in sections(doc) {
+        if !f.keys.any({ k => k.0 == text && k.1 == n }) { continue }
+        f.heads.push(ix)
+        for i in ix + 1..section_end(doc, ix) { f.hidden[i] = true }
+    }
+}
+
+/// Folds the section of block `ix`, or opens it.
+pub fn Folds.toggle(mut f: Folds, doc: barkdown.document.Document, ix: u64) {
+    for (at, text, n) in sections(doc) {
+        if at != ix { continue }
+        let had = f.keys.len()
+        f.keys = [(k.0.clone(), k.1) for k in f.keys if !(k.0 == text && k.1 == n)]
+        if f.keys.len() == had { f.keys.push((text.clone(), n)) }
+    }
+    f.version = .None
+    f.follow(doc)
+}
+
+/// Folds all sections, or opens all when any is folded. False without any.
+priv fn Folds.toggle_all(mut f: Folds, doc: barkdown.document.Document) -> bool {
+    f.follow(doc)
+    let all = sections(doc)
+    f.keys = if f.heads.is_empty() { [(text.clone(), n) for (_, text, n) in all] } else { [] }
+    f.version = .None
+    f.follow(doc)
+    !all.is_empty()
+}
+
+/// Opens every section that block `ix` is out of sight in.
+priv fn Folds.reveal(mut f: Folds, doc: barkdown.document.Document, ix: u64) {
+    f.follow(doc)
+    if ix >= f.hidden.len() || !f.hidden[ix] { return }
+    for head in f.heads.clone() { if head < ix && section_end(doc, head) > ix { f.toggle(doc, head) } }
+}
+
+pub fn Folds.is_folded(f: Folds, ix: u64) -> bool { f.heads.contains(ix) }
+
+pub fn OpenFile.toggle_section(mut f: OpenFile, block: u64) { f.folds.toggle(f.doc, block) }
+
+/// Closes all sections or opens all; false when there are none.
+pub fn OpenFile.toggle_sections(mut f: OpenFile) -> bool { f.folds.toggle_all(f.doc) }
+
+/// Opens what hides block `ix`.
+pub fn OpenFile.reveal(mut f: OpenFile, ix: u64) { f.folds.reveal(f.doc, ix) }

@@ -1,7 +1,7 @@
 // A window without a window: the real page, input routing and scrolling.
 namespace barkdown.tests
 
-struct Desk { app: barkdown.state.App, w: ui.Scene<barkdown.view.Msg>, sh: ui.FakeShell }
+struct Desk { app: barkdown.state.App, w: ui.Scene<barkdown.view.Msg>, sh: ui.FakeShell, clock: u64 = 0 }
 
 /// An app showing an untitled document. The files it opens are written on, as
 /// most tests want; `configure` with a config brings back the default, reading.

@@ -104,11 +104,23 @@ pub fn Document.compose(mut d: Document, text: str, caret: u64) {
     }
 }
 
-/// Ticks or unticks the `task`-th task box of `block`.
-pub fn Document.toggle_task(mut d: Document, block: u64, task: u64) {
+/// Ticks or unticks the `task`-th task box of `block`, and with it `others`, each
+/// by its block and its number there. All of it is one step to undo.
+pub fn Document.toggle_task(mut d: Document, block: u64, task: u64, others: Vec<(u64, u64)>) {
     if block >= d.blocks.len() { return }
+    let boxes = others.clone()
+    boxes.push((block, task))
     let (start, end) = (d.blocks[block].start, d.blocks[block].end)
-    let new = barkdown.blocks.toggle_task(d.text[start..end].clone(), task)
+    for (ix, _) in boxes {
+        start = std.num.min(start, d.blocks[ix].start)
+        end = std.num.max(end, d.blocks[ix].end)
+    }
+    let new = d.text[start..end].clone()
+    for (ix, n) in boxes {
+        // A box keeps its length, so the next one is where it was.
+        let (from, to) = (d.blocks[ix].start - start, d.blocks[ix].end - start)
+        new = "${new[0..from]}${barkdown.blocks.toggle_task(new[from..to].clone(), n)}${new[to..]}"
+    }
     if new == d.text[start..end] { return }
     as_step(mut d, .None) { mut d => splice(mut d, start, end, new) }
     // A box keeps its length, so every offset still holds.

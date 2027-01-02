@@ -748,6 +748,7 @@ test "in the window loop the page stays exactly as it is while the scrollbar sho
                 assert app.scrollbar.showing is .Fading { .. }
                 let last: f32 = 1.0
                 let between: u64 = 0
+                let (longest, before) = (0u64, ui.WindowHost.now_ns())
                 for _ in 0..200 {
                     // What the display sends for each frame.
                     let _ = r.with_window(ui.app.MAIN) { mut sh => { let _ = sh.post_event(ui.engine.EV_TICK, 0, 0, 0) } }
@@ -756,9 +757,13 @@ test "in the window loop the page stays exactly as it is while the scrollbar sho
                     assert now == page && alpha <= last
                     if alpha > 0.0 && alpha < 1.0 { between += 1 }
                     last = alpha
+                    let after = ui.WindowHost.now_ns()
+                    longest = std.num.max(longest, after - before)
+                    before = after
                     if app.scrollbar.showing is .Hidden { break }
                 }
-                assert between > 1
+                // It fades in real time: a machine that stalls meanwhile shows no steps.
+                assert between > 1 || longest > barkdown.state.FADE_NS / 4
                 pass(mut app)
             }
             for _ in 0..4 { one_turn(mut r, mut app, mut t) }

@@ -19,6 +19,8 @@ pub struct File {
     epoch: u64 = 0
     disk_epoch: u64 = 0
     reloads: u64 = 0
+    /// The text that the last reload replaced.
+    pub replaced: str = ""
 }
 
 @derive(Copy, Eq, Show)
@@ -136,6 +138,7 @@ priv fn file_text(d: Document) -> str { if d.file.crlf { d.text.replace("\n", "\
 /// Replaces the text with the file's, as an edit that undo takes back.
 priv fn follow(mut d: Document, raw: str) {
     let caret = place_of(d).caret
+    d.file.replaced = d.text.clone()
     as_step(mut d, .None) { mut d =>
         // Undo keeps what is replaced, so only what differs is.
         let new = barkdown.source.unix_lines_if_all(raw)

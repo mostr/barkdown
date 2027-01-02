@@ -1,0 +1,51 @@
+// What `barkdown` makes of the words behind it.
+namespace barkdown.tests
+
+/// The files in the command line `typed`, each followed by a bar.
+fn files_in(typed: str) -> str {
+    let out = ""
+    for f in barkdown.app.read_arguments(typed.split(" ")).files { out = "${out}${f}|" }
+    out
+}
+fn refused_in(typed: str) -> str { (barkdown.app.read_arguments(typed.split(" ")).problem ?? "").replace("unknown flag ", "") }
+
+test "a flag that Barkdown does not know is named, wherever it stands" {
+    for (typed, flag) in [
+        ("--raedonly notes.md", "--raedonly"), ("notes.md -x --other", "-x"), ("--help", "--help"), ("-", "-"), ("-dash.md", "-dash.md")
+        // Close to those of macOS.
+        ("--NSQuit", "--NSQuit"), ("-Applesauce", "-Applesauce"), ("-NSfw", "-NSfw"), ("-psn", "-psn")
+    ] { assert refused_in(typed) == flag }
+}
+test "files are opened in the order given, also one whose name starts with a dash" {
+    for (typed, files) in [("notes.md ideas.md", "notes.md|ideas.md|"), ("./-dash.md", "./-dash.md|"), (" notes.md", "notes.md|"), ("", "")] {
+        assert refused_in(typed) == "" && files_in(typed) == files
+    }
+}
+test "settings that macOS and its users pass are let through, and their values are not files" {
+    for typed in ["-psn_0_12345 notes.md", "-AppleLanguages (pl) notes.md", "notes.md -NSQuitAlwaysKeepsWindows NO", "notes.md -ApplePersistenceIgnoreState"] {
+        assert refused_in(typed) == "" && files_in(typed) == "notes.md|"
+    }
+}
+test "the commands for agents take their file, and say what is missing" {
+    let review = barkdown.app.read_arguments(["--review", "a.md"])
+    assert review.task == .Review && review.files == ["a.md"]
+    let reply = barkdown.app.read_arguments(["--reply", "a.md", "2", "- one\n- --two"])
+    assert reply.task == .Reply { number: 2, answer: .Some("- one\n- --two") } && reply.files == ["a.md"]
+    // The answer comes from standard input then.
+    assert barkdown.app.read_arguments(["--reply", "a.md", "2"]).task == .Reply { number: 2, answer: .None }
+    assert barkdown.app.read_arguments(["--done", "a.md", "3", "Cut it"]).task == .Settle { number: 3, is_done: true, said: .Some("Cut it"), words: [] }
+    assert barkdown.app.read_arguments(["--not-done", "a.md", "3"]).task == .Settle { number: 3, is_done: false, said: .None, words: [] }
+    assert barkdown.app.read_arguments(["--done", "a.md", "3", "--at", "new words", "--at", "--x"]).task == .Settle { number: 3, is_done: true, said: .None, words: ["new words", "--x"] }
+    assert barkdown.app.read_arguments(["--why", "a.md", "It was wrong", "--at", "words"]).task == .Explain { why: "It was wrong", words: ["words"] }
+    for typed in ["--why a.md", "--why a.md reason", "--why a.md --at x"] { assert refused_in(typed).starts_with("--why needs the file") }
+    for typed in ["--done a.md", "--not-done a.md x"] { assert refused_in(typed).contains("needs the file and the number of the comment") }
+    // With no words behind it, `--at` would be lost without a sound.
+    for typed in ["--done a.md 3 --at", "--done a.md 3 Cut --at", "--done a.md 3 --at one --at"] { assert refused_in(typed).starts_with("--done needs the file") }
+    assert refused_in("--why a.md reason --at one --at").starts_with("--why needs the file")
+    assert barkdown.app.read_arguments(["--why", "a.md", "reason", "--at", " "]).problem is .Some(_)
+    let status = barkdown.app.read_arguments(["--status", "a.md", "- at it"])
+    assert status.task == .Status("- at it") && status.files == ["a.md"]
+    for typed in ["--status", "--status a.md", "--status a.md two words"] { assert refused_in(typed).starts_with("--status needs the file") }
+    for typed in ["--review", "--review a.md b.md"] { assert refused_in(typed) == "--review needs one file" }
+    for typed in ["--reply", "--reply a.md", "--reply a.md one x", "--reply a.md 1 two words"] { assert refused_in(typed).starts_with("--reply needs the file") }
+}

@@ -1,0 +1,141 @@
+// What counts as changed, and that it stays in its place.
+namespace barkdown.changes
+
+/// What changed from `old` to `new`; `.None` when that is nothing.
+priv fn compare(old: str, new: str) -> Option<Changes> { if old == new { .None } else { compare_to(all_parts(old), new) } }
+
+/// Each change as it is found in `doc`: "+" new, "~" changed from, "-" taken out.
+priv fn seen_in(old: str, new: str, doc: str) -> str {
+    let .Some(c) = compare(old, new) else { return "nothing" }
+    c.follow(barkdown.document.Document.new(doc), [])
+    let out: Vec<str> = []
+    for m in c.marks { out.push(if m.is_gone { "-${m.was}" } else if m.was.is_empty() { "+${doc[m.start..m.end]}" } else { "~${m.was}>${doc[m.start..m.end]}" }) }
+    std.text.join(out, "|")
+}
+priv fn seen(old: str, new: str) -> str { seen_in(old, new, new) }
+
+test "each part that is new, different or gone is found, and nothing else" {
+    let old = "# Plan\n\nKeep it in one place.\n\nThe end is near."
+    assert seen(old, old) == "nothing"
+    assert seen(old, old.replace("one place", "two places")) == "~Keep it in one place.>Keep it in two places."
+    assert seen(old, "# Plan\n\nKeep it in one place.\n\nQuite another thought here.\n\nThe end is near.") == "+Quite another thought here."
+    assert seen(old, "# Plan\n\nThe end is near.") == "-Keep it in one place."
+    assert seen(old, "# Plan\n\nKeep it in one place.") == "-The end is near."
+    // Blank lines are no text.
+    assert seen(old, old.replace("\n\n", "\n\n\n")) == "nothing"
+    // One goes and an unlike one comes.
+    assert seen("a\n\nold words\n\nb", "a\n\nnew thing entirely\n\nb") == "+new thing entirely|-old words"
+}
+test "in a list and a table, just the item or row counts" {
+    let old = "- one is here\n- **two** is here\n    - inner is here\n- [ ] three is here\n\n| a | b |\n|---|---|\n| c | d |\n| e | f |"
+    assert seen(old, old.replace("inner is", "inner was")) == "~inner is here>inner was here"
+    assert seen(old, old.replace("**two** is", "**two** was")) == "~**two** is here>**two** was here"
+    assert seen(old, old.replace("- one is here\n", "")) == "-one is here"
+    assert seen(old, old.replace("three is here\n", "three is here\n- quite new\n")) == "+quite new"
+    assert seen(old, old.replace("| c | d |", "| c | x |")) == "~| c | d |>| c | x |"
+    assert seen(old, old.replace("[ ]", "[x]")) == "nothing"
+}
+test "what the user does meanwhile is no change, and moves the marks along" {
+    let (old, new) = ("one is here\n\ntwo is here\n\n- [ ] yes\n- [ ] no", "one is here\n\ntwo was here\n\n- [ ] yes\n- [ ] no")
+    assert seen_in(old, new, "my own\n\none is here\n\ntwo was here\n\n- [x] yes\n- [ ] no") == "~two is here>two was here"
+    // Written over, it is the user's.
+    assert seen_in(old, new, "one is here\n\nmine now\n\n- [ ] yes\n- [ ] no") == ""
+}
+test "a text that is mostly new says so instead of marking everything" {
+    let old = "a b c\n\nd e f\n\ng h i\n\nj k l\n\nm n o\n\np q r"
+    assert compare(old, "1 2 3\n\n4 5 6\n\n7 8 9\n\n10 11 12\n\n13 14 15\n\np q r") is .Some(c) && c.is_rewritten && c.label() == "Mostly new"
+    assert compare(old, old.replace("d e f", "d e x")) is .Some(few) && !few.is_rewritten
+}
+test "the same old text counts when the file changes again" {
+    let .Some(c) = compare("one is here\n\nend", "one was here\n\nend") else { assert false }
+    assert c.again("one was here\n\nend", all_parts("one is here\n\nend")) is .None
+    assert c.again("one was here\n\nend", all_parts("one was here\n\nthe end")) is .Some(both) && both.found.len() == 2
+}
+test "changes with nothing unchanged between them are one stretch" {
+    let old = "a is here\n\nb is here\n\nc is here\n\n- d is here\n- e is here\n\nf is here\n\ng is here"
+    for (new, want) in [
+        (old.replace("a is", "a was").replace("b is", "b was"), "0-2"), (old.replace("a is", "a was").replace("c is", "c was"), "0-1 1-2")
+        // Over the end of a list, and a part that is new or gone beside a changed one.
+        (old.replace("e is", "e was").replace("f is", "f was here\n\nquite new one"), "0-3"), (old.replace("b is here\n\n", "").replace("c is", "c was"), "0-2")
+        (old.replace("b is here\n\n", ""), "0-1"), (old.replace("a is", "a was").replace("b is here\n\n", ""), "0-2"), (old.replace("b is here\n\n", "").replace("- d is", "- d was"), "0-1 1-2")
+        (old.replace("f is here\n\ng is here", "f was here"), "0-2")
+    ] {
+        let .Some(c) = compare(old, new) else { assert false }
+        c.follow(barkdown.document.Document.new(new), [])
+        assert std.text.join(["${r.from}-${r.to}" for r in c.runs], " ") == want
+    }
+}
+test "where a new section or another reason begins, another stretch does" {
+    let old = "a is here\n\nb is here\n\nc is here\n\nthe end"
+    let changed = old.replace("a is", "a was").replace("b is", "b was").replace("c is", "c was")
+    let section = old.replace("a is here", "a was here\n\n## New one\n\nSaid in it")
+    // Whether a section is new or three parts changed, the reasons, the stretches.
+    let cases: Vec<(bool, Vec<Vec<str>>, str)> = [
+        (true, [], "0-1 1-3"), (true, [["a was"], ["Said in"]], "0-1 1-3"), (true, [["a was", "New one"]], "0-3")
+        (false, [["a was"], ["b was", "c was"]], "0-1 1-3")
+        // What has no reason of its own goes with what stands beside it.
+        (false, [["c was"]], "0-3"), (false, [["a was"]], "0-3"), (false, [["a was"], ["c was"]], "0-2 2-3")
+        // One reason in common is enough.
+        (false, [["a was", "b was"], ["b was", "c was"]], "0-3")
+    ]
+    for (has_section, reasons, want) in cases {
+        let new = if has_section { section } else { changed }
+        let .Some(c) = compare(old, new) else { assert false }
+        c.follow(barkdown.document.Document.new(new), reasons)
+        assert std.text.join(["${r.from}-${r.to}" for r in c.runs], " ") == want
+    }
+}
+test "a reason without words is about nothing" {
+    assert !has_any("one two", ["", " "]) && has_any("one two", ["", "two"])
+    let .Some(c) = compare("a is here\n\nb is here", "a was here\n\nb was here") else { assert false }
+    c.follow(barkdown.document.Document.new("a was here\n\nb was here"), [[" "], ["b was"]])
+    assert c.runs.len() == 1
+}
+test "a new section is one change with all that is below it" {
+    let old = "a is here\n\n# Old name\n\nthe end\n\none more\n\nand more"
+    for (new, want) in [
+        (old.replace("a is here", "a is here\n\n## New\n\nSaid\n\n### Part\n\nMore\n\n### Other\n\nYet more"), "0-6")
+        (old.replace("a is here", "a is here\n\n### Part\n\nMore\n\n## New\n\nSaid"), "0-2 2-4")
+        // One with other words is not new.
+        (old.replace("a is here", "a was here").replace("Old name", "Old names"), "0-2")
+    ] {
+        let .Some(c) = compare(old, new) else { assert false }
+        c.follow(barkdown.document.Document.new(new), [])
+        assert std.text.join(["${r.from}-${r.to}" for r in c.runs], " ") == want
+    }
+}
+test "what the user wrote before another program changed the text once more stays theirs" {
+    let .Some(c) = compare("one is here\n\ntwo is here\n\nthree is here\n\nfour is here", "one was here\n\ntwo is here\n\nthree is here\n\nfour is here") else { assert false }
+    // Their own sentence, and one of theirs taken out.
+    let theirs = "one was here\n\ntwo of my own\n\nfour is here"
+    let .Some(again) = c.again(theirs, all_parts(theirs.replace("four is", "four was"))) else { assert false }
+    let marks = again.found
+    assert marks.len() == 2 && marks[0].was == "one is here" && marks[1].was == "four is here"
+    // And all taken back is nothing.
+    assert c.again("one was here\n\ntwo is here", all_parts("one is here\n\ntwo is here")) is .None
+}
+test "a part that was taken out and is back again has no mark" {
+    assert seen_in("a\n\nd e f\n\nb", "a\n\nb", "a\n\nd e f\n\nb") == ""
+}
+test "a long text with few changes has just those, and one with nothing in common is done at once" {
+    let old = std.text.join(["- item number ${i} of the list" for i in 0..3000u64], "\n")
+    let new = old.replace("number 0 of", "nr 0 of").replace("number 2999 of", "nr 2999 of")
+    assert compare(old, new) is .Some(c) && !c.is_rewritten && c.found.len() == 2
+    let (a, b) = (std.text.join(["a${i} b${i} c${i} d${i} e${i} f${i} g${i} h${i}\n" for i in 0..2000u64], "\n"), std.text.join(["p${i} q${i} r${i} s${i} t${i} u${i} v${i} w${i}\n" for i in 0..2000u64], "\n"))
+    assert compare(a, b) is .Some(all) && all.is_rewritten
+}
+test "the last item of a list counts to its very end, over several lines and with text after it" {
+    for (old, new) in [
+        ("- Use Redis and\n  keep it for 30 days", "- Use Redis and\n  keep it for 900 days"), ("- one\n\n  more of 30\n", "- one\n\n  more of 900\n")
+        ("- one\n  - two and\n    its 30", "- one\n  - two and\n    its 900"), ("- one\n- two\nlazy 30", "- one\n- two\nlazy 900"), ("- one\n  - two\n\n  after 30", "- one\n  - two\n\n  after 900")
+    ] { assert compare(old, new) is .Some(c) && c.found.len() == 1 && !c.found[0].was.is_empty() }
+}
+test "what somebody wrote is taken out of a text that others went on with" {
+    let (given, before) = ("- one is here\n\n  with more to it\n- two\n\nend", "- one is here\n\n  with more to it\n- two of mine\n\nend")
+    let after = before.replace("end", "the end")
+    let (was, now) = (barkdown.blocks.parse_blocks(before), barkdown.blocks.parse_blocks(after))
+    let parts = without(all_parts(given), before, was, after, now)
+    assert compare_to(parts, given.replace("end", "the end")) is .None
+    // And nothing was written at all.
+    assert compare_to(without(all_parts(given), given, barkdown.blocks.parse_blocks(given), before, was), before) is .None
+}

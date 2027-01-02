@@ -25,6 +25,12 @@ fn foot(mut d: Desk, key: str) {
 fn footer_says(d: Desk) -> str { std.text.join([text_of(d, ui.key("root").child("footer").child(k)) for k in ["mode", "theme", "font", "measure", "zoom"]], " ") }
 fn diagram_button(d: Desk) -> str { text_of(d, ui.key("root").child("footer").child("diagrams")) }
 
+test "the theme for diagrams can be changed wherever one is drawn" {
+    for lead in ["", "> ", "> [!NOTE]\n> ", "> [!NOTE] title\n> "] {
+        let d = open("${lead}${FLOW.replace("\n", if lead.is_empty() { "\n" } else { "\n> " })}")
+        assert paints(d, "Start") && diagram_button(d) == "paper"
+    }
+}
 test "the footer goes through the themes for diagrams and around" {
     provide { std.sys.MemFs } {
         for page in [FLOW, "> - ${FLOW.replace("\n", "\n>   ")}"] {

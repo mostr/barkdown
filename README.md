@@ -20,6 +20,7 @@ This is an early version. It is tested, but young, so keep a backup of texts you
 - **Colours code** in Blood, C, Diff, JavaScript, JSON, Python, Rust, Shell, SQL and TypeScript.
 - **Callouts:** a quote that starts with `[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]` or `[!CAUTION]` gets a label and a colour, as on GitHub. Text behind the word, like `[!WARNING] What can go wrong?`, takes the place of the label.
 - **Draws Mermaid diagrams:** flowcharts, sequence and state diagrams, and pies, in one of three quiet themes. Double-click one to edit its source, press Esc to see it again.
+- **Folding:** while reading, the arrow beside a heading closes its section, and F closes or opens all.
 - **Several files in one window,** with a sidebar. Each keeps its place, selection and undo.
 - **Search** in all open files, find and replace in one.
 - **Reading mode:** only the finished page. Links open with a click, tasks can still be ticked. Files you open start in it. Double-click to write there and press Esc to go back, or switch with Cmd+E. A new page starts in editing.
@@ -71,7 +72,21 @@ ln -s /Applications/Barkdown.app/Contents/MacOS/Barkdown ~/.local/bin/barkdown
 barkdown notes.md ideas.md      # when ~/.local/bin is in your PATH
 ```
 
-The prompt comes back at once. When Barkdown is running already, its window takes the files.
+The prompt comes back at once, also in a script. A flag it does not know is named, and nothing opens. When Barkdown is running already, its window takes the files.
+
+### With an agent
+
+An agent can ask you to read a file, answer your questions while you read, and get all your comments at the end:
+
+```sh
+barkdown --review plan.md               # opens it, prints your questions, and your comments when you send them
+barkdown --reply plan.md 1 "Because…"   # puts an answer beside question 1
+barkdown --done plan.md 2 "Cut it"      # says what became of comment 2; also --not-done
+barkdown --why plan.md "Typo" --at "teh" # why else it changed something
+barkdown --status plan.md "Updating…"   # tells you what it does with your comments
+```
+
+In the window, select some text and press A to ask or C to comment. A panel beside the page shows the answers and all your comments, which you can edit or delete until you send them. Drag its edge to resize it, and hide it with Cmd+2. The same key opens it on any file, to review without an agent or to see the last round again: once you have sent your comments, paste the message it offers into the chat with your agent. Notes are kept beside Barkdown's settings, never in your file. When the agent shows you the file again, a line in the margin marks each part that changed since you last read it: N goes to the next one, and pointing at a line shows why it changed, and what it said before. Any open file that another program changes gets these lines too, until you press Esc. The [brief skill](skills/brief/SKILL.md) tells an agent how to use this.
 
 ## Using it
 
@@ -123,6 +138,7 @@ zoom_reset = none          # no shortcut
 | `tabs` | `off` | `on` shows tabs from the second file on |
 | `sidebar` | `auto` | `on`, `off`, or `auto`: from the second file on |
 | `sidebar_width` | a quarter of the window | 100 to 2000 points, never more than half of the window |
+| `review_width` | a third of the window | of the panel of a review: 200 to 2000 points, never more than half of the window |
 | `theme` | `dark` | or `light` |
 | `font` | `mono` | `serif` sets the text in Literata; code stays mono |
 | `diagrams` | `paper` | the colours of Mermaid diagrams: `paper`, `ink` for greys with stronger outlines, or `tint` for boxes in light blue. Colours that a diagram brings itself stay. The bar at the bottom has a button for it on pages with a Mermaid block |
@@ -136,6 +152,7 @@ zoom_reset = none          # no shortcut
 | `new_file`, `open_file`, `close_file` | `cmd+n`, `cmd+o`, `cmd+w` | |
 | `save`, `save_as` | `cmd+s`, `cmd+shift+s` | |
 | `toggle_sidebar` | `cmd+1` | |
+| `toggle_review` | `cmd+2` | the panel of a review, or begins one |
 | `search_files` | `cmd+p` | |
 | `find`, `replace` | `cmd+f`, `cmd+r` | |
 | `insert_table`, `toggle_table_source` | `cmd+opt+t`, `cmd+/` | |

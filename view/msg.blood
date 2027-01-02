@@ -15,6 +15,10 @@ pub enum Msg {
     Write { block: u64, at: u64 }
     Find(FindMsg)
     Language(LanguageMsg)
+    Review(ReviewMsg)
+    /// The arrow beside the heading in `block`: its section closes or opens.
+    Fold { block: u64 }
+    Changes(ChangesMsg)
     /// Moves the page, not the caret.
     Travel(barkdown.state.Travel)
     Scrollbar(ScrollbarMsg)
@@ -27,6 +31,8 @@ pub enum Msg {
     CloseFile { file: u64 }
     /// The sidebar's edge was dragged.
     ResizeSidebar { width: f32 }
+    /// And that of the panel of a review.
+    ResizeReview { width: f32 }
     /// The search box over all files. Go to the chosen result, or to number `at`.
     SwitcherQuery { text: str }
     SwitcherStep { down: bool }
@@ -98,6 +104,44 @@ pub enum LanguageMsg {
     /// Click on a language in it.
     Pick { at: u64 }
     Close
+}
+
+/// What another program changed.
+@derive(Copy, Eq, Show)
+pub enum ChangesMsg {
+    Next
+    /// In the text of the balloon: from `at` on, or up to it.
+    Select { at: u64, extend: bool }
+    Selected
+    /// The user has seen them.
+    Clear
+}
+
+/// Reading with an agent.
+@derive(Eq, Show)
+pub enum ReviewMsg {
+    /// A note on what is selected, or on the part that was clicked last.
+    Begin { asks: bool }
+    Draft { text: str }
+    Send
+    Cancel
+    Done
+    /// Not done after all.
+    Stay
+    /// A note in the panel, by its number, and the round when it is an earlier one
+    /// than this, 0: shows its place, opens it to change it,
+    /// or takes it away.
+    Show { number: u64, round: u64 }
+    /// Has the card of a note stand out in the panel.
+    Light { number: u64, round: u64 }
+    /// Unfolds the notes of an earlier round, or folds them.
+    ToggleRound { number: u64 }
+    Edit { number: u64 }
+    /// To what the agent said about it.
+    Reply { number: u64, round: u64 }
+    Remove { number: u64 }
+    /// Copies what to tell an agent, so that it asks for the notes.
+    CopyCall
 }
 
 /// The open find box.

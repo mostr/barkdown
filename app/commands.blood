@@ -14,6 +14,14 @@ priv fn run_command(mut app: barkdown.state.App, command: barkdown.config.Comman
         .NextFile => app.step(true)
         .PreviousFile => app.step(false)
         .ToggleSidebar => app.toggle_sidebar()
+        .ToggleReview => if move std.mem.replace(mut app.files[app.active].review, .None) is .Some(r) {
+            r.is_hidden = !r.is_hidden
+            // The lines beside the changes have their reasons from it.
+            if r.is_hidden && !r.is_waiting() && app.file().changes is .None {
+                if r.was_writing { app.set_reading(false) }
+            } else { app.files[app.active].review = .Some(move r) }
+            app.files[app.active].scroll.wait_for_focus()
+        } else { app.queue(.OpenReview) }
         .SearchFiles => if app.switcher is .Some(_) { app.close_switcher() } else {
             app.open_switcher()
             cmds.focus(barkdown.view.switcher_field())

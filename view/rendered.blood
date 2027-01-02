@@ -18,6 +18,11 @@ struct Pen {
     block: u64
     tasks: u64 = 0
     rows: Vec<barkdown.layout.RenderedRow> = []
+    /// Text in the panel of a review, which is no part of the document: smaller,
+    /// and nothing to tick.
+    is_note: bool = false
+    /// Where its source starts, in what it is a part of.
+    base: u64 = 0
     /// The cell being edited, in the table that is drawn.
     editor: Option<barkdown.document.Editor> = .None
     /// Where that ended up.
@@ -26,6 +31,12 @@ struct Pen {
     near: Option<(f32, f32)> = .None
     /// What is rendered is only measured: it is out of sight.
     only_measures: bool = false
+}
+
+fn Pen.look(p: Pen) -> barkdown.state.Look {
+    let look = p.app.look()
+    if p.is_note { look.scale *= NOTE_SCALE }
+    look
 }
 
 /// Where a node draws inside its block, and how its text sits.
@@ -43,7 +54,7 @@ struct Spot {
 
 /// Draws `node` and returns its height.
 fn Pen.render(mut p: Pen, node: barkdown.blocks.Node, at: Spot, mut v: ui.View<Msg>) -> f32 {
-    let look = p.app.look()
+    let look = p.look()
     let scale = look.scale
     match node {
         .Heading { level, runs } => p.render_runs(in_bold(runs), barkdown.layout.text_size(level, scale), at, mut v)
@@ -98,14 +109,14 @@ fn Pen.render(mut p: Pen, node: barkdown.blocks.Node, at: Spot, mut v: ui.View<M
 
 /// Draws `nodes` below each other and returns their height. Between them is
 /// `gap`, or what each two ask for.
-priv fn Pen.render_all(mut p: Pen, nodes: Vec<barkdown.blocks.Node>, gap: Option<f32>, at: Spot, mut v: ui.View<Msg>) -> f32 {
+fn Pen.render_all(mut p: Pen, nodes: Vec<barkdown.blocks.Node>, gap: Option<f32>, at: Spot, mut v: ui.View<Msg>) -> f32 {
     let y = at.y
     for i in 0..nodes.len() {
         // Its own group: two paragraphs side by side must not share ids.
         v.col_ix(i, ui.Box { w: .Fill }) { mut v =>
             y += p.render(nodes[i], Spot { y, ..at }, mut v)
             if i + 1 < nodes.len() {
-                let space = gap ?? barkdown.layout.space_between(nodes[i], nodes[i + 1], p.app.look().scale)
+                let space = gap ?? barkdown.layout.space_between(nodes[i], nodes[i + 1], p.look().scale)
                 v.spacer("after", .Fill, .Fixed(space))
                 y += space
             }
@@ -129,7 +140,7 @@ priv fn draw_dot(x: f32, y: f32, look: barkdown.state.Look, mut v: ui.View<Msg>)
 
 /// `marks` are the items' numbers or bullets, `gap` the space between items.
 priv fn Pen.render_list(mut p: Pen, items: Vec<barkdown.blocks.Item>, marks: Vec<str>, gap: f32, at: Spot, mut v: ui.View<Msg>) -> f32 {
-    let look = p.app.look()
+    let look = p.look()
     let line_h = barkdown.layout.LINE_H * look.scale
     let font = bar_font(look, barkdown.layout.BODY_PT * look.scale)
     // The widest marker sets the indent, so item texts line up, and a space
@@ -162,16 +173,16 @@ priv fn Pen.render_list(mut p: Pen, items: Vec<barkdown.blocks.Item>, marks: Vec
 }
 
 priv fn Pen.render_task_box(mut p: Pen, checked: bool, mut v: ui.View<Msg>) {
-    let look = p.app.look()
+    let look = p.look()
     let color = if checked { paper(look.light) } else { faint(look.light) }
     v.system_symbol("t${p.tasks}", if checked { "checkmark.circle.fill" } else { "circle" }, TASK_W, 15.0, 2, .Color { color })
-    v.on_click(Msg.ToggleTask { block: p.block, task: p.tasks })
+    if !p.is_note { v.on_click(Msg.ToggleTask { block: p.block, task: p.tasks }) }
     p.tasks += 1
 }
 
 /// Wrapped text, `size` points tall.
 fn Pen.render_runs(mut p: Pen, runs: Vec<barkdown.blocks.Run>, size: f32, at: Spot, mut v: ui.View<Msg>) -> f32 {
-    let look = p.app.look()
+    let look = p.look()
     let text_h = barkdown.layout.line_height(size, look.scale, tight(look))
     let pieces = barkdown.layout.run_pieces(p.without_missing_pictures(runs), p.block_start())
     for piece in mut pieces {
@@ -253,7 +264,7 @@ priv fn code_rows(code: str, language: str, width: f32, look: barkdown.state.Loo
 /// A code block: the same rows the code editor lays out, so entering and
 /// leaving it moves nothing. A `note` goes under them.
 fn Pen.render_code(mut p: Pen, text: str, lines: Vec<u64>, language: str, note: str, at: Spot, mut v: ui.View<Msg>) -> f32 {
-    let look = p.app.look()
+    let look = p.look()
     let width = at.width - 2.0 * CODE_PAD_X
     let body = if text.ends_with("\n") { text[0..text.len() - 1] } else { text }
     let rows = code_rows(body, language, width, look, mut v)
@@ -280,7 +291,7 @@ fn Pen.render_code(mut p: Pen, text: str, lines: Vec<u64>, language: str, note: 
 /// HTML, which is not carried out: its source, as the editor lays it out too,
 /// and out of the way.
 priv fn Pen.render_raw(mut p: Pen, text: str, lines: Vec<u64>, at: Spot, mut v: ui.View<Msg>) -> f32 {
-    let look = p.app.look()
+    let look = p.look()
     let rows = barkdown.layout.source_rows(text.trim_end(), at.width, look.scale, barkdown.layout.TIGHT, true) { t, style, size => v.measure_text(t, font_for(style, look, size)) }
     let h: f32 = 0.0
     v.col("raw", ui.Box { w: .Fixed(at.width) }) { mut v => h = p.render_rows(rows, lines, muted(look.light), at, mut v) }
@@ -302,15 +313,15 @@ priv fn Pen.render_rows(mut p: Pen, move rows: Vec<barkdown.layout.SourceRow>, l
         }
         let r = rows[i].placed_at(from)
         from += r.end - r.start
-        let style = v.style(ui.Style { color: .Some(ink), font: bar_font(p.app.look(), r.size) })
+        let style = v.style(ui.Style { color: .Some(ink), font: bar_font(p.look(), r.size) })
         v.row_ix(i, ui.Box { h: .Fixed(r.h), align: .Center }) { mut v =>
             if r.pieces.any({ piece => piece.ink is .Emoji }) {
                 for k in 0..r.pieces.len() {
-                    let inked = if r.pieces[k].tone is .Plain { style } else { tone_style(r.pieces[k].tone, r.size, p.app.look(), mut v) }
+                    let inked = if r.pieces[k].tone is .Plain { style } else { tone_style(r.pieces[k].tone, r.size, p.look(), mut v) }
                     v.row_ix(k, ui.Box { w: .Fixed(r.pieces[k].w), h: .Hug }) { mut v => render_piece(r.pieces[k], r.h, inked, mut v) }
                 }
             } else if r.pieces.any({ piece => piece.tone != .Plain }) {
-                render_tones(r.pieces, r.size, p.app.look(), mut v)
+                render_tones(r.pieces, r.size, p.look(), mut v)
             } else {
                 v.text("t", if r.pieces.is_empty() { " " } else { barkdown.layout.text_of(r.pieces) }, style)
             }
@@ -322,7 +333,7 @@ priv fn Pen.render_rows(mut p: Pen, move rows: Vec<barkdown.layout.SourceRow>, l
 }
 
 /// Where the block starts in the document: positions in its node count from there.
-fn Pen.block_start(p: Pen) -> u64 { p.app.file().doc.blocks[p.block].start }
+fn Pen.block_start(p: Pen) -> u64 { if p.is_note { p.base } else { p.app.file().doc.blocks[p.block].start } }
 
 /// Where source line `k` of a code block starts in the document.
 fn Pen.line_at(p: Pen, lines: Vec<u64>, k: u64) -> u64 { if k < lines.len() { p.block_start() + lines[k] } else { p.app.file().doc.source_start(p.block) } }

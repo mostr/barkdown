@@ -1,0 +1,224 @@
+/// Lines in the margin beside what another program changed, what it said before,
+/// and how many there are.
+namespace barkdown.view
+
+/// The line, left of the text. All of the gutter opens the balloon.
+priv const LINE_W: f32 = 3.0
+/// So many parts of a long stretch are shown in the balloon.
+priv const MOST_SHOWN: u64 = 8
+/// A stretch as tall as this is a long one.
+priv const LONG: f32 = 160.0
+priv const LINE_GAP: f32 = 6.0
+/// Where something was taken out there is no text to stand beside.
+priv const GONE_W: f32 = 12.0
+priv const GONE_HIT: f32 = 18.0
+
+/// Beside the text for the lines, also while it is edited.
+priv const GUTTER: f32 = 24.0
+
+priv fn lines_id() -> ui.Id { scroll_id().child("sheet").child("lines") }
+
+/// Stretch `k` from `top` to `bottom`, below the upper end of the column.
+@derive(Copy)
+priv struct ChangeLine { k: u64, top: f32, bottom: f32, is_gone: bool }
+
+/// Notes where the changes of block `ix` are, which is `h` tall and was drawn from
+/// `top` on. There are none in a text that is mostly new.
+priv fn note_lines(app: barkdown.state.App, ix: u64, rows: Vec<barkdown.layout.RenderedRow>, top: f32, h: f32, mut lines: Vec<ChangeLine>) {
+    let .Some(c) = app.file().changes else { return }
+    if c.is_rewritten { return }
+    let b = app.file().doc.blocks[ix]
+    for k in 0..c.runs.len() {
+        for m in c.marks[c.runs[k].from..c.runs[k].to] {
+            if m.block != ix { continue }
+            let (from, to) = if !m.is_gone && m.start == b.start && m.end + 1 >= b.end { (0.0f32, h) } else { reach_of(rows, m.start, m.end, h) }
+            let here = ChangeLine { k, top: top + from, bottom: top + to, is_gone: m.is_gone }
+            let n = lines.len()
+            if n == 0 || lines[n - 1].k != k { lines.push(here) } else if lines[n - 1].is_gone {
+                // What was taken out beside other changes needs no sign of its own.
+                lines[n - 1] = ChangeLine { bottom: std.num.max(here.bottom, lines[n - 1].bottom), ..here }
+            } else if !m.is_gone { lines[n - 1].bottom = std.num.max(here.bottom, lines[n - 1].bottom) }
+        }
+    }
+}
+
+/// From where to where the source `lo..hi` is drawn in a block `h` tall. What
+/// shows no source, like a diagram, is there as a whole.
+priv fn reach_of(rows: Vec<barkdown.layout.RenderedRow>, lo: u64, hi: u64, h: f32) -> (f32, f32) {
+    let (top, bottom) = (h, 0.0f32)
+    for r in rows {
+        let at = if r.pieces.is_empty() { r.at } else { r.pieces[0].src.start }
+        if at < lo || at >= hi && hi > lo { continue }
+        top = std.num.min(top, r.y)
+        bottom = std.num.max(bottom, r.y + r.h)
+        // Just where it begins.
+        if hi == lo { return (top, top) }
+    }
+    if bottom > top { (top, bottom) } else if hi == lo { (h, h) } else { (0.0, h) }
+}
+
+/// Draws the lines over the column, whose text starts `left` from its edge.
+priv fn draw_changes(app: barkdown.state.App, lines: Vec<ChangeLine>, left: f32, width: f32, mut v: ui.View<Msg>) {
+    let .Some(c) = app.file().changes else { return }
+    let light = app.look().light
+    v.stack("lines", ui.Box { w: .Fill, h: .Hug, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
+        for l in lines {
+            let tall = if l.is_gone { GONE_HIT } else { std.num.max(l.bottom - l.top, 1.0) }
+            let y = if l.is_gone { l.top - GONE_HIT / 2.0 } else { l.top }
+            v.col_ix(l.k, ui.Box { w: .Hug, h: .Hug, pad: top_left(left - GUTTER, y) }) { mut v =>
+                let is_near = match c.balloon { .Near { k, .. } => k == l.k, .Open(b) => b.k == l.k, .Nowhere => false }
+                let ground = v.style(ui.Style { bg: .Some(if is_near { code_bg(light) } else { ui.Color.clear() }), radius: 4.0 })
+                v.stack("hit", ui.Box { w: .Fixed(GUTTER), h: .Fixed(tall), style: ground }) { mut v =>
+                    v.row("mark", ui.Box { w: .Fill, h: .Fixed(tall), align: .Center, justify: .End, pad: ui.Insets { left: 0.0, top: 0.0, right: LINE_GAP, bottom: 0.0, specified: true } }) { mut v =>
+                        let style = v.style(ui.Style { bg: .Some(change_ink(light)), radius: LINE_W / 2.0 })
+                        let line_w = if l.is_gone { GONE_W } else if is_near || c.at == .Some(l.k) { LINE_W + 2.0 } else { LINE_W }
+                        v.rect("line", ui.Box { w: .Fixed(line_w), h: .Fixed(if l.is_gone { LINE_W } else { tall }), style })
+                    }
+                }
+            }
+        }
+        if c.balloon is .Open(b) { for l in lines { if b.k == l.k { draw_why(app, b, l, left, width, mut v) } } }
+    }
+}
+
+/// The balloon that is open.
+pub fn why_id() -> ui.Id { lines_id().child("was").child("panel") }
+
+/// Where the line of stretch `k` is pointed at.
+pub fn change_id(k: u64) -> ui.Id { lines_id().index(k).child("hit") }
+
+/// Which of the reasons are for stretch `k`.
+priv fn origins_of(app: barkdown.state.App, k: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    if app.file().changes is .Some(c) && app.file().review is .Some(r) {
+        let words = c.words_in(k, app.file().doc.text)
+        for i in 0..r.origins.len() { if r.origins[i].fits(words) { out.push(i) } }
+    }
+    out
+}
+
+/// What the balloon of stretch `k` says, in Markdown: why it is there, and what was
+/// there before.
+pub fn why_text(app: barkdown.state.App, k: u64) -> str {
+    let .Some(c) = app.file().changes else { return "" }
+    let parts: Vec<str> = []
+    if app.file().review is .Some(r) {
+        for i in origins_of(app, k) {
+            let o = r.origins[i]
+            if o.comment > 0 && r.changed_round() is .Some(round) && r.note(o.comment, round) is .Some(n) { parts.push("**For your comment** “${n.text}”") }
+            parts.push("**${if o.comment > 0 { "Agent" } else { "Why it changed" }}:** ${o.why}")
+        }
+        if parts.is_empty() { parts.push("**Why it changed:** the agent has not said.") }
+    } else { parts.push("**Why it changed:** not known. Another program changed this file.") }
+    let run = c.runs[k]
+    let (fresh, shown) = (0u64, 0u64)
+    for m in c.marks[run.from..run.to] {
+        if !m.is_gone && m.was.is_empty() { fresh += 1 } else {
+            shown += 1
+            if shown <= MOST_SHOWN { parts.push("**${if m.is_gone { "Taken out" } else { "Before" }}:** ${as_text(m.was)}") }
+        }
+    }
+    if shown > MOST_SHOWN { parts.push("And ${shown - MOST_SHOWN} more.") }
+    if fresh > 0 { parts.push(if fresh == run.to - run.from { "All of it is new." } else { "${fresh} part${if fresh == 1 { " is" } else { "s are" }} new." }) }
+    std.text.join(parts, "\n\n")
+}
+
+/// The source of a part so that it goes on in a line: a row of a table without its
+/// bars, a heading without its signs. A block of code begins below.
+priv fn as_text(was: str) -> str {
+    if was.starts_with("|") { return std.text.join([cell.trim().clone() for cell in was.split("|") if !cell.trim().is_empty()], " · ") }
+    if was.starts_with("#") { return was[std.text.skip_bytes(was, 0) { b => b == '#' }..].trim().clone() }
+    if was.starts_with("```") || was.starts_with("~~~") || was.starts_with(">") { "\n\n${was}" } else { was.clone() }
+}
+
+/// Why something changed, and what it said before, hanging below it. The text can
+/// be selected.
+priv fn draw_why(app: barkdown.state.App, balloon: barkdown.changes.Balloon, l: ChangeLine, x: f32, width: f32, mut v: ui.View<Msg>) {
+    let look = app.look()
+    let w = std.num.min(WRITE_W, width)
+    let y = if l.bottom - l.top > LONG { std.num.min(l.top + balloon.at + 10.0, l.bottom + 6.0) } else { l.bottom + 6.0 }
+    // Not seen before it is known where it fits.
+    v.col("was", ui.Box { w: .Hug, h: .Hug, pad: top_left(x, std.num.max(y - balloon.lift, 0.0)), style: v.style(ui.Style { overlay: true, blocks_input: false, opacity: if balloon.unplaced > 0 { 0.0 } else { 1.0 } }) }) { mut v =>
+        v.col("panel", box_panel(w, look, mut v)) { mut v =>
+            v.on_input(|move _ev| .Take)
+            v.col("in", ui.Box { w: .Fill, h: .Hug, gap: 8.0, pad: ui.Insets.xy(8.0, 6.0) }) { mut v =>
+                let rows: Vec<barkdown.layout.RenderedRow> = []
+                v.stack("text", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                    rows = draw_why_text(app, why_text(app, l.k), w - 2.0 * BOX_PAD - 16.0, mut v)
+                    if balloon.selection is .Some((a, b)) && a != b {
+                        let style = v.style(ui.Style { bg: .Some(select_tint(look.light)) })
+                        let boxes = barkdown.layout.marked(rows, std.num.min(a, b), std.num.max(a, b))
+                        v.stack("selected", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                            for i in 0..boxes.len() { v.col_ix(i, ui.Box { w: .Hug, h: .Hug, pad: top_left(boxes[i].x, boxes[i].y) }) { mut v => v.rect("m", ui.Box { w: .Fixed(boxes[i].w), h: .Fixed(boxes[i].h), style }) } }
+                        }
+                    }
+                }
+                let is_selecting = balloon.is_selecting
+                v.on_input(|move ev| match ev.kind {
+                    .Down { .. } => .Send(Msg.Changes(.Select { at: barkdown.layout.source_at_point(rows, ev.x, ev.y) ?? 0, extend: false }))
+                    .Move if is_selecting => .Send(Msg.Changes(.Select { at: barkdown.layout.source_at_point(rows, ev.x, ev.y) ?? 0, extend: true }))
+                    .Up { .. } | .Cancel => .Send(Msg.Changes(.Selected))
+                    _ => .Pass
+                })
+                if app.file().review is .Some(r) {
+                    for i in origins_of(app, l.k) {
+                        let o = r.origins[i]
+                        let .Some(round) = r.changed_round() else { continue }
+                        if r.note(o.comment, round) is .None { continue }
+                        v.row_ix(o.comment, ui.Box { w: .Fill, h: .Hug }) { mut v => solid_button("card", "Show the comment", Msg.Review(.Light { number: o.comment, round }), false, (link(look.light), code_bg(look.light), sel(look.light)), look, mut v) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_why_text(app: barkdown.state.App, text: str, width: f32, mut v: ui.View<Msg>) -> Vec<barkdown.layout.RenderedRow> {
+    let blocks = barkdown.blocks.parse_blocks(text)
+    let rows: Vec<barkdown.layout.RenderedRow> = []
+    v.col("body", ui.Box { w: .Fixed(width), h: .Hug }) { mut v =>
+        let y: f32 = 0.0
+        for i in 0..blocks.len() {
+            let ink = Pen { app, block: 0, is_note: true, base: blocks[i].start }
+            let gap = if i + 1 < blocks.len() { barkdown.layout.SPACE * app.look().scale * 0.6 } else { 0.0 }
+            v.col_ix(i, ui.Box { w: .Fill, pad: bottom_pad(gap) }) { mut v => y += gap + ink.render(blocks[i].node, Spot { y, width }, mut v) }
+            for r in move std.mem.take(mut ink.rows) { rows.push(r) }
+        }
+    }
+    rows
+}
+
+/// What is selected in the open balloon, as it reads there.
+priv fn why_selection(app: barkdown.state.App) -> str {
+    let .Some(c) = app.file().changes else { return "" }
+    let .Open(balloon) = c.balloon else { return "" }
+    let .Some((a, b)) = balloon.selection else { return "" }
+    if a == b { return "" }
+    let aside = ui.View.new<Msg>(256, ENDLESS, ENDLESS)
+    aside.begin()
+    let rows: Vec<barkdown.layout.RenderedRow> = []
+    aside.col("aside", ui.Box { w: .Fill }) { mut v => rows = draw_why_text(app, why_text(app, balloon.k), ENDLESS, mut v) }
+    barkdown.layout.drawn_text(rows, std.num.min(a, b), std.num.max(a, b))
+}
+
+/// In the corner of a page without a review.
+priv fn draw_change_bar(c: barkdown.changes.Changes, look: barkdown.state.Look, mut v: ui.View<Msg>) {
+    v.row("news", ui.Box { w: .Fill, h: .Hug, justify: .End, pad: ui.Insets.xy(BAR_W + 4.0, 10.0), style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
+        let style = v.style(ui.Style { bg: .Some(bg(look.light)), border: .Some(hairline(look.light)), border_w: 1.0, radius: 6.0 })
+        v.row("bar", ui.Box { w: .Hug, h: .Hug, gap: 4.0, align: .Center, pad: ui.Insets.xy(10.0, 5.0), style }) { mut v =>
+            v.text("what", c.label(), v.style(ui.Style { color: .Some(paper(look.light)), font: bar_font(look, STATUS_PT) }))
+            let action = action_style(look, mut v)
+            if !c.is_rewritten { button("next", "Next (N)", Msg.Changes(.Next), action, mut v) }
+            button("clear", "Clear (Esc)", Msg.Changes(.Clear), action, mut v)
+        }
+    }
+}
+
+/// In the panel of a review, `width` wide.
+priv fn draw_change_row(c: barkdown.changes.Changes, width: f32, look: barkdown.state.Look, mut v: ui.View<Msg>) {
+    v.row("changes", ui.Box { w: .Fixed(width), h: .Hug, align: .Center, pad: ui.Insets { left: PANEL_PAD, top: 0.0, right: PANEL_PAD, bottom: 10.0, specified: true } }) { mut v =>
+        v.text("what", "${c.label()} since you last read it", v.style(ui.Style { color: .Some(change_ink(look.light)), font: bar_font(look, STATUS_PT) }))
+        v.space()
+        if !c.is_rewritten { button("next", "Next (N)", Msg.Changes(.Next), action_style(look, mut v), mut v) }
+    }
+}

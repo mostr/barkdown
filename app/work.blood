@@ -12,7 +12,7 @@ pub fn perform(mut app: barkdown.state.App, job: barkdown.state.Job) needs { std
         .Quit => return leave(mut app, .None)
         .SaveFirst => return save_asked(mut app)
         .DropText => return drop_asked(mut app)
-        .Save | .SaveAs | .KeepMine | .LoadTheirs | .FollowLink(_) => ()
+        .Save | .SaveAs | .KeepMine | .LoadTheirs | .FollowLink(_) | .KeepNotes | .FinishReview | .OpenReview | .SeenChanges => ()
     }
     // The file may have been closed since.
     let .Some(ix) = app.find_file(job.file) else { return }
@@ -22,10 +22,14 @@ pub fn perform(mut app: barkdown.state.App, job: barkdown.state.Job) needs { std
         .KeepMine => save(mut app, ix, true)
         .LoadTheirs => {
             let taken = app.files[ix].doc.take_file()
-            if taken { followed_file(mut app.files[ix]) }
+            if taken { took_over(mut app, ix) }
             tell(mut app, ix, if taken { "Loaded the file - Cmd+Z brings yours back" } else { "The file cannot be read as text" })
         }
         .FollowLink(target) => follow_link(mut app, ix, target)
+        .KeepNotes => keep_notes(mut app, ix)
+        .FinishReview => finish_review(mut app, ix)
+        .OpenReview => open_review(mut app, ix)
+        .SeenChanges => remember_own(mut app, ix)
         _ => ()
     }
     // Any of these may have settled the file a close is waiting for.
@@ -95,7 +99,7 @@ pub fn check_files(mut app: barkdown.state.App) -> bool needs { std.sys.Fs } {
         if i != app.active && !has_moved(mut app.files[i]) { continue }
         let news = app.files[i].doc.check_file()
         if news is .Reloaded {
-            followed_file(mut app.files[i])
+            took_over(mut app, i)
             tell(mut app, i, "Reloaded: changed by another program")
         } else if news is .Conflict && i != app.active && app.files[i].doc.file.conflict {
             tell(mut app, i, "Changed by another program, you have edits too")
@@ -136,7 +140,10 @@ priv fn save(mut app: barkdown.state.App, ix: u64, over: bool = false) needs { s
     let saved = try { if over { app.files[ix].doc.save_over()? } else { app.files[ix].doc.save()? } } catch { std.sys.IoError { .. } => return tell(mut app, ix, NOT_SAVED) }
     match saved {
         // An auto-save in the background is nobody's concern.
-        .Done => if ix == app.active { app.status = "Saved" }
+        .Done => {
+            if ix == app.active { app.status = "Saved" }
+            remember_own(mut app, ix)
+        }
         .Conflict => tell(mut app, ix, "Not saved")
         .Untitled => save_as(mut app, ix)
     }
@@ -157,10 +164,15 @@ priv fn save_as(mut app: barkdown.state.App, ix: u64) needs { std.sys.Fs, ui.des
     }
     let done = try {
         // The dialog already asked about an existing file.
-        app.files[ix].doc.save_as(path)?
-        "Saved"
+        if save_under(mut app, ix, path)? { "Saved" } else { "Saved, but the notes of the review could not go along" }
     } catch { std.sys.IoError { .. } => NOT_SAVED }
     tell(mut app, ix, done)
+}
+
+/// Goes on as the file at `path`. False when the notes of a review did not go along.
+pub fn save_under(mut app: barkdown.state.App, ix: u64, path: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    app.files[ix].doc.save_as(path)?
+    move_review(mut app, ix, path)
 }
 
 priv fn ask_open(mut app: barkdown.state.App) -> Vec<str> needs { ui.desktop.Host } {
@@ -202,6 +214,17 @@ priv fn go_to_heading(mut app: barkdown.state.App, ix: u64, slug: str) {
     } else {
         app.status = "No heading called ${slug}"
     }
+}
+
+/// What another program wrote is in the document now, and is not the user's own.
+priv fn took_over(mut app: barkdown.state.App, ix: u64) needs { std.sys.Fs } {
+    followed_file(mut app.files[ix])
+    let old = std.mem.take(mut app.files[ix].doc.file.replaced)
+    app.files[ix].mark_changes(old)
+    let .Some(r) = std.mem.replace(mut app.files[ix].review, .None) else { return }
+    r.file_changed()
+    if (try r.reloaded(old, app.files[ix].doc.text)).is_err() { app.status = "The review could not be kept up to date" }
+    app.files[ix].review = .Some(move r)
 }
 
 /// The document took over the file's text: the block that had the keyboard may

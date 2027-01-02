@@ -5,84 +5,118 @@ description: Write or update a brief, one short document that keeps people and a
 
 # Brief
 
-A brief lets somebody understand a piece of work and judge the idea without reading any code. It is about the problem, the concepts, the decisions and the proof. It is not a plan: no lists of files, functions or implementation steps.
+A brief lets somebody understand a piece of work and say yes or no to it without reading any code. It is not a plan: no lists of files, functions or implementation steps.
 
-The test: **could a different agent, without this chat, build the right thing from it?**
+Two tests:
+
+- **Could the user say yes or no from it alone**, without asking you what it means?
+- **Could a different agent, without this chat, build the right thing from it?**
 
 Small, obvious changes get no brief. A sentence in the chat is enough. Too many briefs and nobody reads any.
 
-## One brief per topic
+## Who decides what
 
-Write to `docs/briefs/<topic>.md`, unless the project keeps such documents elsewhere. If the topic has a brief already, update that one.
+Sort every choice before you write:
 
-**Before the work**
-1. Look at how things are now. Reproduce the bug, run the check, read the source.
-2. Ask the user about what you cannot find out and cannot leave as a decision in the brief.
-3. Write the brief, give the user its path and name the open decisions.
+| The choice | Who decides | Where it goes |
+|---|---|---|
+| **One-way door**: hard or costly to undo | The user. Wait for the answer | Decisions |
+| **Two-way door** that changes the scope or what users see, where they could reasonably choose otherwise | The user. Wait for the answer | Decisions |
+| Any other two-way door | You. Carry on | What I'll decide without you |
+
+One-way doors are, for example, deleting or converting saved data, a file format or interface that others will rely on, and anything sent, published or paid for. If you are not sure, it is one-way. A detail of an option, such as a number you can change later, is not a decision of its own: choose it and list it.
+
+**Before you ask about a one-way door, get a second opinion** if you can start another agent that the user already works with, best on another model. Give it the problem and the facts, not your recommendation. Ask what options are missing and what could go wrong. One round is enough. Check what it says, and put what holds into the brief. If you had no second opinion, say so at the decision.
+
+## Before the work
+
+Write to `docs/briefs/<topic>.md`, unless the project keeps such documents elsewhere. One brief per topic: if there is one already, update it. A follow-up with a new decision, to a brief that is done, gets its own and links to the old one.
+
+1. Look at how things are now. Reproduce the bug, run the check, read the source. Try it on your own copy with its own settings, not on what the user has open. Limit the time of a command that may hang, and stop only what you started.
+2. Ask the user about what you cannot find out and cannot leave as a decision in the brief. One question at a time, first the one whose answer would change the most.
+3. Write the brief and have the user read it. Name the open decisions.
 4. While a decision is open, build nothing that depends on it. Silence is not a yes. A brief with no open decision informs, and does not hold up the work.
 
-**During the work**
-- Find the steps yourself. They do not go into the brief.
-- Stop, update the brief and ask only if a decision, the scope, the architecture, a risk or what users see would change. Anything else is yours to handle.
+## During the work
 
-**After the work**
-- Check the result against the brief, not against your own notes. For anything visible, look at the real thing: tests can pass while it is missing.
-- Add the outcome. Set the status and the date.
+Find the steps yourself. They do not go into the brief.
+
+Stop, update the brief and ask if a promise, a decision, the scope or a risk would change, or if you come to a one-way door that is not in it. **Never change a promise to fit what you built.** Anything else is yours: add it to "What I'll decide without you" if the user would want to know.
+
+## After the work
+
+- Check each promise against the real thing, not against your own notes. Tests can pass while the thing is missing.
+- Add the outcome right below the status, above the problem. Set the status and the date.
+- Have the user read it again.
+
+## Having it read
+
+Where the command `barkdown` knows `--review`, run `barkdown --review <file>` in the background, so that you see each line as it comes, and do what it prints. Otherwise give the user the path.
+
+- Reading can take long. Set no short time limit, and start no other work meanwhile.
+- If it stops early, start it again, unless the user is not done: then ask them first.
+- If it says that the reader agrees, they agree to the promises and to what you decide yourself. Nothing else is a yes, and what is still open stays open.
 
 ## What it says
+
+In this order. Problem, recommendation and decisions come first and fit on one screen.
 
 | Part | Answers | When |
 |---|---|---|
 | Problem | What is wrong or missing, for whom, why now? | Always |
 | Recommendation | What do you suggest, and why? | Always |
 | Decisions | What does the user have to choose? | When there are any |
-| Reproduction | How to see the bug | Bugs, always |
-| What changes | Which concepts, parts or boundaries are new or different? | When they change |
-| Risks | What could go wrong, how bad, how noticed, can it be undone? | Always |
-| Evidence | What was checked, what is only assumed? | Always |
-| Out of scope | What is left alone on purpose? | Always |
-| How we will know | What shows that it works? | Always |
-| Outcome | What is different now, what was proven, what is open? | After the work |
+| One-way or two-way door | Can this be undone once it is done, and how? What could go wrong? | Always |
+| Today and after | What will somebody notice? | Always |
+| What I'll decide without you | What do you choose or assume yourself? | When there is any |
+| Promises | What will be true when it is done? | Always |
+| Evidence | What was checked, and how? | Always |
+| Out of scope | What is left alone on purpose? | When somebody might expect it |
+| Outcome | Which promises are proven? What turned out differently? | After the work, at the top |
 
-"Always" can be one line. Leave out the other parts when they have nothing to say. Problem, recommendation and decisions come first and fit on one screen.
+"Always" can be one line.
 
-**Problem.** Plain English for somebody outside the project, without the solution in it.
-Not: "Session persistence lacks distributed cache invalidation."
-But: "People who sign out on their phone stay signed in on their laptop for up to a day."
+**Problem.** Plain English for somebody outside the project, without the solution in it: what people run into, not what the system lacks.
 
-**Decisions.** Real options, what each one costs, and the one you recommend with its reason. Include "do nothing" when it is a real option. Do not make up a decision to have one: what has an obvious answer goes into the recommendation. Only the user ticks a box. Once decided, keep the options that lost, and say why.
+**Decisions.** Say first which door it is and why it is the user's to choose; if the options differ in that, say it at each. Then real options, what each one costs, and the one you recommend with its reason. Below them, say in one line what would change your recommendation. Include "do nothing" when it is a real option, and something that exists already when it would do. Do not make up a decision to have one. Only the user ticks a box. `### Decision:` takes one answer. If each option makes sense together with the others, as in "do A and also B", write `### Decision, pick any:` instead, and say what ticking none would mean. When in doubt, take one answer and add "both" as an option. Once decided, keep the options that lost, and say why.
 
-**What changes.** Only what is new or different, as a picture where parts relate. Where the order of steps is itself the risk, as in a data migration, give the few that matter: the order, the point of no return, the way back.
+**One-way or two-way door.** A section of its own, about the whole change once it is done and in use, not only while it is being built. Three parts:
 
-**Evidence.** For everything checked, show how: a command and its output, a measurement, a picture, a link. "I looked into it" is not evidence. Reading the code is not the same as trying it, so say which one it was. An assumption the idea depends on is a risk.
+- **Which door, and why.** Name what makes it so: what is lost, who relies on it, what it costs to go back. If one part cannot be undone, the whole is a one-way door: name that part, and say whether it can be made smaller, tried first, or done last.
+- **Risks.** What is the worst that can happen, how likely is it, and how would somebody notice?
+- **Way back.** The steps to undo it, how long they take, and what is not restored, such as data written since. Say until when it works, and whether you tried it. For a one-way door, say what can be done instead: a backup, a repair, a stop before the point of no return. "Revert the commit" is enough only if nothing else stays behind.
 
-**How we will know.** What a person can see or do, and what must still work as before. "Sign-out works everywhere" is too loose. "Sign out in one browser, reload the other, and it is signed out" is not. Say what needs a person to check. For a risky change, say how it is taken back.
+One line for each is enough for a two-way door. Where the order of steps is itself the risk, as in a data migration, give the few that matter, with the point of no return.
 
-**Outcome.** Go through "How we will know" and put the result next to each promise. Name what was not checked, what was done differently than agreed and why, and what is still open.
+**Today and after.** One real example, followed from start to end: what happens today, and what will happen. For anything visible, a picture of each, or the exact words if only words change. If you cannot make a picture, describe it. If concepts or parts of the system change, add one small picture of how they relate. For a bug, "today" is the smallest steps that show it, with what was expected and what happened. Then name the cause in a sentence or two about how the thing behaves. If you could not reproduce it, say so in a callout right below the status, and say what the cause rests on instead.
 
-**Bugs.** Give the smallest steps, what was expected and what happened instead. If you could not reproduce it, say so at the top: everything after that is a guess. Keep the cause apart from the symptom. The same steps fail before the fix and pass after it.
+**What I'll decide without you.** At most five, one line each: what you chose or assume, and why. Only what the user might object to. An assumption the idea depends on is a risk, so check it first if that takes minutes.
+
+**Promises.** Three to five, numbered. This is what the user signs off at the end, so each is something a person can see or do. "Sign-out works everywhere" is too loose; see the example below. One says what must still work as before. If the work touches saved data, access or money, one is about that. End a promise with "(you check)" if it needs a person.
+
+**Evidence.** Show how: a command and its output, a measurement, a picture, a link. "I looked into it" is not evidence. Reading the code is not the same as trying it, so say which one it was. Here you may name files, in one line, so that the next agent finds the place.
+
+**Outcome.** Begin with the count: "3 of 4 promises proven." Then each promise with its number, as **proven**, **failed** or **not checked**, and the proof next to it. Not checked is never proven. Say whether the way back still holds and was tried. Then what is different from what was agreed, and up to three steps to try it.
 
 ## How to show it
 
-Use the smallest view that makes the point, next to the short text it supports. Use only what the brief needs.
+Use the smallest view that makes the point. Pictures are linked, with alt text.
 
 | For | Write |
 |---|---|
-| A choice | `### Decision: <question>` and a task list, one box per option |
+| A choice | `### Decision: <question>`, or `### Decision, pick any: <question>`, and a task list, one box per option, its name in bold |
 | How parts relate, flows, states | `mermaid`: flowchart, sequence, state or pie |
-| Options with several trade-offs, before and after | A table |
-| A serious risk, an unchecked assumption, "not reproduced" | A callout: `> [!WARNING]`, `> [!IMPORTANT]`, with the text on the next line. A title that says more may follow the word: `> [!WARNING] What is the risk here?`. GitHub shows a callout with a title as an ordinary quote |
+| A serious risk, an unchecked assumption, "not reproduced" | A callout: `> [!WARNING]` or `> [!IMPORTANT]`, with the text on the next line |
 | Proof | A short code block with the command and its output |
-| A choice about looks | A picture of each option, linked with alt text |
 
-Everything must read well as plain text, since briefs are also read on GitHub, in diffs and by other agents. No HTML and no layout syntax. An interactive mockup is a separate file that the brief links to.
+Everything must read well as plain text, since briefs are also read on GitHub, in diffs and by other agents. No HTML and no layout syntax.
 
 ## How to write it
 
 - It stands alone. No "as discussed", nothing that needs the chat.
 - Short sentences, plain words. Explain a technical term or leave it out.
-- Say what you do not know, and what would change your recommendation.
-- Then cut what does not help the reader understand or decide.
+- Say each thing once. Say what you do not know.
+- Then cut what does not help the reader understand or decide. Around 600 words is plenty for most; much more means that it holds too much detail or more than one topic. Cut evidence and risks nobody would act on first, never decisions or promises.
 
 ## Shape
 
@@ -97,45 +131,52 @@ Status: waiting for a decision · Updated: 2026-01-15
 
 ### Decision: where do sessions live?
 
+Two-way door: moving later signs everyone out once more. It is yours because Redis is one more service to pay for.
+
 - [ ] **Redis** (recommended): expires by itself, but is one more service to run
 - [ ] **Postgres**: nothing new to run, but needs a cleanup job
 
-## Reproduction
+If we expect to stay below a few thousand users, I would take Postgres.
 
-1. Sign in on two browsers.
-2. Sign out in the first and reload the second.
+## One-way or two-way door
 
-**Expected:** signed out. **Actual:** still signed in, 3 out of 3 times.
-
-## What changes
-
-```mermaid
-flowchart LR
-  A[Server A] --> S[(Shared sessions)]
-  B[Server B] --> S
-```
-
-## Risks
+**One-way door, because of one part:** everyone is signed out when it ships. The rest can be undone, as the old way of keeping sessions stays in place for a month.
 
 > [!WARNING]
-> Everyone is signed out once when this ships. This cannot be undone.
+> Signing everyone out cannot be undone. We do it at night, when few people notice.
+
+- **Risks:** if the shared place is down, nobody can sign in. An alarm tells us within a minute.
+- **Way back:** switch the setting back, about five minutes. Everyone is signed out once more, and nothing else is lost. Tried on the test system. After a month the old way is removed, and going back means building it again.
+
+## Today and after
+
+Anna signs in on her phone and her laptop, then signs out on the phone.
+
+- **Today:** she reloads the laptop and is still signed in, 3 out of 3 times.
+- **After:** she reloads the laptop and sees the sign-in page.
+
+## What I'll decide without you
+
+- Sessions still end after a week, as now.
+- I assume that one more lookup per request is fast enough. I measure it before it ships.
+
+## Promises
+
+1. Sign out in one browser, reload the other, and it is signed out.
+2. Somebody who does not sign out stays signed in for a week, as before.
+3. If the shared place is down, nobody gets in without signing in.
 
 ## Evidence
 
-- **Checked:** each server keeps its own copy for 24 hours, seen in the running configuration.
-- **Assumed:** one more lookup per request is fast enough.
+- **Tried:** the steps above, in two browsers.
+- **Read, not tried:** each server keeps its own copy for 24 hours, as its configuration says.
 
 ## Out of scope
 
 A list of signed-in devices.
-
-## How we will know
-
-- The steps above end with the second browser signed out.
-- Staying signed in for a week works as before.
 ````
 
-Status is one of: waiting for a decision, agreed, in progress, built and waiting for a look, done.
+Status is one of: waiting for a decision, agreed, in progress, built and waiting for a look, done. Only the user makes it done. If only a part has to wait, say which part can start.
 
 ---
 

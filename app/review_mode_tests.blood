@@ -1,0 +1,479 @@
+// A review that the user begins, leaves and comes back to, with or without an agent.
+namespace barkdown.tests
+
+/// The brief in a window of its own, with what is on the disk.
+fn window_on(text: str) -> Desk needs { std.sys.Fs } fails { std.sys.IoError } {
+    let app = opened("/brief.md", text)?
+    app.settings_file = barkdown.config.SettingsFile.new(CONFIG, app.config)
+    let _ = barkdown.app.follow_review(mut app, 0)
+    open_in(move app, 900.0, 700.0)
+}
+/// Presses the shortcut of the panel.
+fn press_review(mut d: Desk) needs { std.sys.Fs, ui.desktop.Host } {
+    hit(mut d, .Char { ch: '2' }, CMD)
+    go_on(mut d)
+    redraw(mut d)
+}
+fn has_panel(d: Desk) -> bool { is_drawn(d, barkdown.view.panel_id()) }
+fn ending(key: str) -> ui.Id { barkdown.view.panel_id().child("in").child("finish").child(key) }
+fn press_end(mut d: Desk, key: str) needs { std.sys.Fs, ui.desktop.Host } {
+    click(mut d, ending(key))
+    let _ = go_on(mut d)
+}
+/// The agent does all that it was asked for in `l`.
+fn answer_all(mut l: barkdown.review.Listener, n: u64) needs { std.sys.Fs } fails { std.sys.IoError } {
+    l.take()?
+    for k in 1..n + 1 { let _ = barkdown.review.settle(folder(), k, true, "Did ${k}")? }
+}
+
+test "Cmd+2 begins a review of any file, and leaves no trace when nothing was said" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let d = window_on("one\n\nlast")?
+        d.app.set_reading(false)
+        redraw(mut d)
+        assert !has_panel(d) && !is_drawn(d, show_review_id()) && !d.app.is_reading()
+        press_review(mut d)
+        assert has_panel(d) && d.app.is_reading() && panel_says(d) == "Your notes wait here for an agent"
+        // With nothing to send, and nobody who waits for it.
+        assert !is_drawn(d, finish_id()) && !is_drawn(d, ending("copy"))
+        press_review(mut d)
+        assert !has_panel(d) && !is_drawn(d, show_review_id()) && !d.app.is_reading()
+        assert barkdown.review.reply(folder(), 1, "x")?.contains("nobody is reading")
+        // A page that is no file yet has no place for notes.
+        let blank = open("text")
+        press_review(mut blank)
+        assert !has_panel(blank) && blank.app.status.contains("Save")
+    }
+}
+test "comments made without an agent wait for one, also over a restart" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let d = window_on("one\n\nlast")?
+        press_review(mut d)
+        note_on(mut d, "last", false, "Shorter")
+        press_review(mut d)
+        assert !has_panel(d) && text_of(d, show_review_id().child("count")) == "1"
+        let again = window_on("one\n\nlast")?
+        assert shows(again, "Shorter") && finish_label(again) == "Send 1 comment"
+        assert !is_drawn(again, ending("copy"))
+        press_end(mut again, "done")
+        assert panel_says(again) == "Sent, waits for an agent"
+        click(mut again, ending("copy"))
+        assert again.app.work.any({ job => job.work is .WriteClipboard(text) && text.contains("barkdown --review '/brief.md'") })
+        let l = barkdown.review.listen(folder(), "one\n\nlast")?
+        assert (l.outcome() ?? "").contains("- comment 1, on \"last\": Shorter\n")
+    }
+}
+test "an agent that comes while the user reviews on their own joins in" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let d = window_on("one\n\nlast")?
+        press_review(mut d)
+        click_word(mut d, "last")
+        say(mut d, "c")
+        say(mut d, "Shor")
+        let l = next_round(mut d)?
+        assert is_writing(d) && panel_says(d) == "● The agent is listening"
+        say(mut d, "ter")
+        hit(mut d, .Enter, PLAIN)
+        go_on(mut d)
+        press_end(mut d, "done")
+        assert (l.outcome() ?? "").contains("comment 1, on \"last\": Shorter\n")
+    }
+}
+test "Cmd+2 brings back the last round with its answers, and what is added begins another" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let (d, l) = reviewed("one\n\nlast")?
+        note_on(mut d, "last", false, "Shorter")
+        press_end(mut d, "done")
+        answer_all(mut l, 1)?
+        for _ in 0..8 { go_on(mut d) }
+        press_review(mut d)
+        assert !has_panel(d) && !is_drawn(d, show_review_id())
+        press_review(mut d)
+        assert shows(d, "Shorter") && shows(d, "Did")
+        let again = window_on("one\n\nlast")?
+        assert !has_panel(again)
+        press_review(mut again)
+        assert shows(again, "Shorter") && shows(again, "Did")
+        note_on(mut again, "one", false, "Longer")
+        // The agent may still add to what it said about the last round.
+        assert barkdown.review.settle(folder(), 1, true, "Did it better")? == "" && barkdown.review.explain(folder(), "It fits", ["one"])? == ""
+        press_end(mut again, "done")
+        let next = barkdown.review.listen(folder(), "one\n\nlast")?
+        let said = next.outcome() ?? ""
+        assert said.contains("comment 1, on \"one\": Longer\n") && !said.contains("Shorter")
+    }
+}
+test "what was sent and not answered yet comes back as it was, to wait for" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let (d, l) = reviewed("one\n\nlast")?
+        note_on(mut d, "last", false, "Shorter")
+        press_end(mut d, "done")
+        let again = window_on("one\n\nlast")?
+        press_review(mut again)
+        assert shows(again, "Shorter") && !is_drawn(again, finish_id()) && panel_says(again).starts_with("Sent")
+        l.take()?
+        let later = window_on("one\n\nlast")?
+        press_review(mut later)
+        // Nobody knows since when.
+        assert panel_says(later) == "Delivered to the agent"
+        answer_all(mut l, 1)?
+        go_on(mut later)
+        assert shows(later, "Did") && panel_says(later) == "● 1 of 1 comment answered"
+    }
+}
+test "a review that was sent before a restart does not call the agent silent, whatever the clock says" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let (d, l) = reviewed("one\n\nlast")?
+        note_on(mut d, "last", false, "Shorter")
+        press_end(mut d, "done")
+        l.take()?
+        let later = window_on("one\n\nlast")?
+        // The clock of the window counts from when the computer was started.
+        later.clock = 600 * 60_000_000_000
+        press_review(mut later)
+        assert !at_minute(mut later, 601) && panel_says(later) == "Delivered to the agent"
+        // From the first sign on, the time counts.
+        assert barkdown.review.progress(folder(), "At it")? == ""
+        at_minute(mut later, 602)
+        assert panel_says(later) == "Delivered to the agent just now"
+        at_minute(mut later, 608)
+        assert panel_says(later).starts_with("○ No sign of the agent for 6 min")
+    }
+}
+test "the button says what it means: looks good, or what is left open" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let (d, l) = reviewed("one")?
+        assert finish_label(d) == "Looks good"
+        press_end(mut d, "done")
+        assert (l.outcome() ?? "").contains("they agree")
+        assert d.app.status == "Sent, the agent knows that you agree"
+        l.take()?
+        go_on(mut d)
+        // Nothing can be added now, so nothing says how.
+        assert panel_says(d) == "● The agent knows that you agree" && !shows(d, "Select")
+        // Also with another text than the agent showed: the panel says the same.
+        let (own, k) = reviewed_at("/own.md", "one")?
+        own.app.files[0].doc.select(3, 3)
+        let _ = own.app.files[0].doc.paste(" of mine")
+        own.app.set_reading(true)
+        redraw(mut own)
+        assert finish_label(own) == "Looks good"
+        press_end(mut own, "done")
+        let heard = k.outcome() ?? ""
+        assert heard.contains("they agree") && heard.contains("one of mine")
+        // With a decision open that would be no yes, and it takes one click.
+        let (open, m) = reviewed_at("/two.md", BRIEF)?
+        assert finish_label(open) == "Send with 1 decision open"
+        press_end(mut open, "done")
+        assert open.app.status == "Sent, with 1 decision open"
+        let said = m.outcome() ?? ""
+        assert said.contains("no comments") && !said.contains("agree") && said.contains("still open")
+    }
+}
+test "a panel that was put away comes back when an agent asks after it had gone" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let (d, l) = reviewed(BRIEF)?
+        note_on(mut d, "last", false, "Shorter")
+        press_review(mut d)
+        // It goes on waiting, and the panel stays away.
+        l.beat()?
+        go_on(mut d)
+        assert !l.is_left() && !has_panel(d)
+        for _ in 0..8 { go_on(mut d) }
+        let _ = next_round(mut d)?
+        redraw(mut d)
+        assert has_panel(d) && shows(d, "Shorter")
+    }
+}
+test "a half-written comment is there again after a crash, once" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let (d, _) = reviewed("one\n\nlast")?
+        click_word(mut d, "last")
+        say(mut d, "c")
+        say(mut d, "Half a th")
+        go_on(mut d)
+        let again = window_on("one\n\nlast")?
+        assert again.app.file().review is .Some(r) && [n.text.clone() for n in r.notes.list] == ["Half a th"]
+        go_on(mut again)
+        let third = window_on("one\n\nlast")?
+        assert third.app.file().review is .Some(now) && now.notes.list.len() == 1
+        // What was sent is no draft any more.
+        say(mut d, "ought")
+        hit(mut d, .Enter, PLAIN)
+        go_on(mut d)
+        let fourth = window_on("one\n\nlast")?
+        assert fourth.app.file().review is .Some(last) && [n.text.clone() for n in last.notes.list] == ["Half a thought"]
+    }
+}
+/// The brief in a window that has not looked for a review yet.
+fn fresh_window(text: str, path: str = "/brief.md") -> Desk needs { std.sys.Fs } fails { std.sys.IoError } {
+    let app = opened(path, text)?
+    app.settings_file = barkdown.config.SettingsFile.new(CONFIG, app.config)
+    open_in(move app, 900.0, 700.0)
+}
+fn texts_of(d: Desk) -> Vec<str> { if d.app.file().review is .Some(r) { [n.text.clone() for n in r.notes.list] } else { [] } }
+
+test "Cmd+2 right after a restart keeps what was half written" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let (d, _) = reviewed("one\n\nlast")?
+        click_word(mut d, "last")
+        say(mut d, "c")
+        say(mut d, "Half")
+        go_on(mut d)
+        let again = fresh_window("one\n\nlast")?
+        press_review(mut again)
+        go_on(mut again)
+        assert texts_of(again) == ["Half"]
+        let third = window_on("one\n\nlast")?
+        assert texts_of(third) == ["Half"]
+    }
+}
+test "notes that no agent asked for go along when the file is saved under another name" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        for is_sent in [false, true] {
+            let (path, name) = if is_sent { ("/a.md", "/sent.md") } else { ("/b.md", "/kept.md") }
+            let d = fresh_window("one\n\nlast", path)?
+            press_review(mut d)
+            note_on(mut d, "last", false, "Shorter")
+            if is_sent { press_end(mut d, "done") }
+            assert barkdown.app.save_under(mut d.app, 0, name)?
+            go_on(mut d)
+            assert shows(d, "Shorter")
+            if !is_sent { press_end(mut d, "done") }
+            let l = barkdown.review.listen(barkdown.review.folder_of(CONFIG, name), "one\n\nlast")?
+            assert (l.outcome() ?? "").contains("comment 1, on \"last\": Shorter\n")
+            // They are not there twice.
+            let old = fresh_window("one\n\nlast", path)?
+            go_on(mut old)
+            assert !has_panel(old)
+            press_review(mut old)
+            assert texts_of(old).is_empty() && !shows(old, "Shorter")
+        }
+    }
+}
+test "what the agent changed in between is not called the reader's own" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let d = window_on("one\n\nlast")?
+        press_review(mut d)
+        note_on(mut d, "last", false, "Shorter")
+        write("/brief.md", "one more\n\nlast")?
+        let _ = barkdown.app.check_files(mut d.app)
+        press_end(mut d, "done")
+        let l = barkdown.review.listen(folder(), "one more\n\nlast")?
+        let said = l.outcome() ?? ""
+        // The agent knows what it wrote, and hears only what is not from it.
+        assert said.contains("Shorter") && !said.contains("one more") && !said.contains("the reader wrote")
+    }
+}
+test "what the reader writes after sending asks no reason of the agent, also without one" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let (d, l) = reviewed("one\n\nlast")?
+        note_on(mut d, "last", false, "Shorter")
+        press_end(mut d, "done")
+        answer_all(mut l, 1)?
+        for _ in 0..8 { go_on(mut d) }
+        press_review(mut d)
+        press_review(mut d)
+        note_on(mut d, "one", false, "Longer")
+        press_end(mut d, "done")
+        d.app.files[0].doc.select(3, 3)
+        let _ = d.app.files[0].doc.paste(" of mine")
+        now(mut d.app, .Save)
+        assert barkdown.review.unexplained(folder(), d.app.file().doc.text).is_empty()
+    }
+}
+test "a note made just as an agent begins belongs to the agent's round" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let (d, l) = reviewed("one\n\nlast")?
+        note_on(mut d, "last", false, "Shorter")
+        press_end(mut d, "done")
+        l.take()?
+        let _ = barkdown.review.settle(folder(), 1, false, "Why?")?
+        for _ in 0..8 { go_on(mut d) }
+        press_review(mut d)
+        press_review(mut d)
+        // The comment that was not done goes along; it is taken away in the same moment.
+        let next = barkdown.review.listen(folder(), "one\n\nlast")?
+        click(mut d, card_button(1, "remove"))
+        for job in move std.mem.take(mut d.app.work) { barkdown.app.perform(mut d.app, job) }
+        note_on(mut d, "one", false, "Longer")
+        press_end(mut d, "done")
+        next.take()?
+        assert barkdown.review.settle(folder(), 2, true, "Did it")? == ""
+        go_on(mut d)
+        assert shows(d, "Did")
+    }
+}
+/// What the next agent hears of the brief at `path`.
+fn heard(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let l = barkdown.review.listen(barkdown.review.folder_of(CONFIG, path), read(path))?
+    l.outcome() ?? ""
+}
+
+test "what the user wrote stays theirs when the file is saved under another name" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let d = fresh_window("one\n\nlast", "/b.md")?
+        press_review(mut d)
+        note_on(mut d, "last", false, "Shorter")
+        d.app.files[0].doc.select(3, 3)
+        let _ = d.app.files[0].doc.paste(" of mine")
+        assert barkdown.app.save_under(mut d.app, 0, "/kept.md")?
+        now(mut d.app, .Quit)
+        let again = fresh_window(read("/kept.md"), "/kept.md")?
+        go_on(mut again)
+        press_end(mut again, "done")
+        assert heard("/kept.md")?.contains("one of mine")
+    }
+}
+test "the file's version that the user loads is not called their own, and has its lines" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let d = window_on("one\n\ntwo\n\nlast")?
+        press_review(mut d)
+        note_on(mut d, "last", false, "Shorter")
+        edit(mut d.app, "mine ")
+        write("/brief.md", "one\n\ntwo of theirs\n\nlast")?
+        let _ = barkdown.app.check_files(mut d.app)
+        assert d.app.file().doc.file.conflict
+        now(mut d.app, .LoadTheirs)
+        go_on(mut d)
+        let has_lines = d.app.file().changes is .Some(_)
+        press_end(mut d, "done")
+        let said = heard("/brief.md")?
+        assert said.contains("Shorter") && !said.contains("of theirs")
+        assert has_lines
+    }
+}
+test "a note that waits to be written while an agent begins is kept" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let d = window_on("one\n\nlast")?
+        press_review(mut d)
+        click_word(mut d, "last")
+        say(mut d, "c")
+        say(mut d, "Shorter")
+        hit(mut d, .Enter, PLAIN)
+        let _ = barkdown.review.listen(folder(), "one\n\nlast")?
+        // The loop looks at the agent first, and then does the work.
+        let _ = barkdown.app.follow_review(mut d.app, 0)
+        go_on(mut d)
+        assert texts_of(d) == ["Shorter"]
+    }
+}
+test "a file whose notes cannot be saved stays open once, and says so" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        for work in [barkdown.state.Work.Close, .Quit] {
+            let d = window_on("one\n\nlast")?
+            let reviews = std.path.parent(folder()) ?? ""
+            // A file where the folder for reviews should be.
+            let _ = (try std.sys.Fs.remove_tree(reviews)).is_ok()
+            write(reviews, "x")?
+            press_review(mut d)
+            note_on(mut d, "last", false, "Shorter")
+            now(mut d.app, work)
+            assert !d.app.quit && texts_of(d) == ["Shorter"] && d.app.status.contains("again to leave without them")
+            // Nobody is locked in.
+            now(mut d.app, work)
+            assert d.app.quit || d.app.file().doc.file.path is .None
+            std.sys.Fs.remove_tree(reviews)?
+        }
+    }
+}
+test "what is half written is kept when the reader moves on to another file" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let (d, _) = reviewed("one\n\nlast")?
+        click_word(mut d, "last")
+        say(mut d, "c")
+        say(mut d, "Half")
+        d.app.add(barkdown.document.Document.new("another"))
+        for job in move std.mem.take(mut d.app.work) { barkdown.app.perform(mut d.app, job) }
+        assert texts_of(window_on("one\n\nlast")?) == ["Half"]
+    }
+}
+test "answers that came back go along when the file is saved under another name" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let d = window_on("one\n\nlast")?
+        press_review(mut d)
+        note_on(mut d, "last", true, "Why?")
+        assert barkdown.review.reply(folder(), 1, "Because")? == ""
+        assert barkdown.app.save_under(mut d.app, 0, "/new.md")?
+        go_on(mut d)
+        assert shows(d, "Because") && shows(fresh_reviewed("/new.md")?, "Because")
+    }
+}
+/// The file at `path` as it is, with its review.
+fn fresh_reviewed(path: str) -> Desk needs { std.sys.Fs } fails { std.sys.IoError } {
+    let app = opened(path, read(path))?
+    app.settings_file = barkdown.config.SettingsFile.new(CONFIG, app.config)
+    let _ = barkdown.app.follow_review(mut app, 0)
+    open_in(move app, 900.0, 700.0)
+}
+test "the first comment stays when the agent joins just as Enter is pressed" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let d = window_on("one\n\nlast")?
+        press_review(mut d)
+        click_word(mut d, "last")
+        say(mut d, "c")
+        say(mut d, "Shorter")
+        let _ = barkdown.review.listen(folder(), "one\n\nlast")?
+        hit(mut d, .Enter, PLAIN)
+        assert texts_of(d) == ["Shorter"]
+        let _ = barkdown.app.follow_review(mut d.app, d.clock)
+        go_on(mut d)
+        assert texts_of(d) == ["Shorter"]
+    }
+}
+
+test "a sent decision comes back when the reader opens the panel again" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let (d, _) = reviewed("### Decision: where?\n\n- [ ] here\n- [ ] there")?
+        tick(mut d, "here")
+        press_end(mut d, "done")
+        assert shows(d, "decided:")
+        let again = window_on(d.app.file().doc.text)?
+        press_review(mut again)
+        assert shows(again, "decided:")
+    }
+}
+test "what is ticked stays the reader's own decision, whenever the notes are written and the agent comes" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let text = "### Decision: where?\n\n- [ ] here\n- [ ] there\n\nlast"
+        for way in ["typing", "saved", "saved and a note"] {
+            let path = "/${way.replace(" ", "")}.md"
+            let d = fresh_window(text, path)?
+            press_review(mut d)
+            tick(mut d, "here")
+            let home = barkdown.review.folder_of(CONFIG, path)
+            if way == "typing" {
+                // The first look after this puts the review on the disk.
+                click_word(mut d, "last")
+                say(mut d, "c")
+                say(mut d, "Half")
+                go_on(mut d)
+                hit(mut d, .Escape, PLAIN)
+                go_on(mut d)
+            } else { now(mut d.app, .Save) }
+            let l = barkdown.review.listen(home, if way == "typing" { text } else { d.app.file().doc.text })?
+            l.beat()?
+            if way == "saved and a note" { note_on(mut d, "last", false, "Shorter") }
+            go_on(mut d)
+            press_end(mut d, "done")
+            assert (l.outcome() ?? "").contains("Decisions the reader made:\n- where? here\n")
+        }
+    }
+}
+test "with several files whose notes cannot be saved, each is asked about once" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let d = fresh_window("one\n\nlast", "/a.md")?
+        write("/b.md", "two\n\nlast")?
+        write(std.path.parent(folder()) ?? "", "x")?
+        for path in ["/a.md", "/b.md"] {
+            barkdown.app.open_all(mut d.app, [path.clone()])
+            settle(mut d)
+            press_review(mut d)
+            note_on(mut d, "last", false, "Shorter")
+        }
+        for is_over in [false, false, true] {
+            now(mut d.app, .Quit)
+            assert d.app.quit == is_over
+        }
+    }
+}

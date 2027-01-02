@@ -1,0 +1,107 @@
+/// The balloon beside a change: it opens where the pointer rests on the line, stays
+/// while the pointer is on either, and goes when it is on neither. And the light on
+/// words that the user asked for.
+namespace barkdown.app
+
+/// A pointer on its way across the margin opens nothing, and one on its way from
+/// the line into the balloon has this long for it.
+priv const OPEN_AFTER_NS: u64 = 120_000_000
+priv const CLOSE_AFTER_NS: u64 = 300_000_000
+/// Kept free between the balloon and the end of the page's visible part.
+priv const BALLOON_ROOM: f32 = 8.0
+
+/// Does what the place of the pointer asks for. True when it shows.
+pub fn follow_pointer(w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.App, now: u64) -> bool {
+    let is_dragging = app.file().dragging
+    let .Some(c) = std.mem.replace(mut app.files[app.active].changes, .None) else { return false }
+    let changed = follow_in(w, mut c, is_dragging, now)
+    app.files[app.active].changes = .Some(move c)
+    changed
+}
+
+priv fn follow_in(w: ui.Scene<barkdown.view.Msg>, mut c: barkdown.changes.Changes, is_dragging: bool, now: u64) -> bool {
+    let (x, y) = (w.eph.pointer_x, w.eph.pointer_y)
+    let page = w.rect_of(barkdown.view.scroll_id()) ?? ui.Rect.new(0.0, 0.0, 0.0, 0.0)
+    let over: Option<(u64, ui.Rect)> = .None
+    if page.contains(x, y) { for k in 0..c.runs.len() { if over is .None && w.rect_of(barkdown.view.change_id(k)) is .Some(r) && r.contains(x, y) { over = .Some((k, r)) } } }
+    if c.balloon is .Open(b) {
+        let box = w.rect_of(barkdown.view.why_id())
+        let line: Option<u64> = if over is .Some((k, _)) { .Some(k) } else { .None }
+        let is_in = if box is .Some(r) { page.contains(x, y) && r.contains(x, y) } else { false }
+        let left: Option<u64> = if is_in || b.is_selecting || line == .Some(b.k) { .None } else { .Some(b.left ?? now) }
+        if left is .Some(since) && now - since >= if line is .Some(_) { OPEN_AFTER_NS } else { CLOSE_AFTER_NS } {
+            c.balloon = .Nowhere
+            return true
+        }
+        // How tall it is shows once its text is measured, which takes a draw or two.
+        let unplaced = b.unplaced - std.num.min(b.unplaced, 1)
+        let lift = if b.unplaced == 1 && box is .Some(r) { lift_of(r, w.rect_of(barkdown.view.change_id(b.k)) ?? r, page) } else { b.lift }
+        c.balloon = .Open(barkdown.changes.Balloon { left, unplaced, lift, ..b })
+        return b.unplaced > 0
+    }
+    let (near, since) = if c.balloon is .Near { k, since } { (Option.Some(k), since) } else { (Option<u64>.None, now) }
+    if is_dragging { over = .None }
+    let .Some((k, r)) = over else {
+        c.balloon = .Nowhere
+        return near is .Some(_)
+    }
+    if near != .Some(k) { c.balloon = .Near { k, since: now } } else if now - since < OPEN_AFTER_NS { return false } else { c.balloon = .Open(barkdown.changes.Balloon { k, at: y - r.y }) }
+    true
+}
+
+/// How much higher than below its line the balloon goes to be seen as a whole:
+/// above the line if it fits there, else as far as needed.
+priv fn lift_of(box: ui.Rect, line: ui.Rect, page: ui.Rect) -> f32 {
+    let over = box.y + box.h + BALLOON_ROOM - page.y - page.h
+    if over <= 0.0 { return 0.0 }
+    let above = line.y - BALLOON_ROOM - box.h
+    if box.y >= line.y + line.h && above >= page.y { box.y - above } else { std.num.min(over, std.num.max(box.y - page.y, 0.0)) }
+}
+
+/// Words light up, stay so for a while, and go out slowly.
+priv const LIGHT_IN_NS: u64 = 250_000_000
+priv const LIGHT_STAYS_NS: u64 = 900_000_000
+priv const LIGHT_OUT_NS: u64 = 900_000_000
+priv const FRAME_NS: u64 = 15_000_000
+
+/// Brings the light to where it is at `now`. True when that shows.
+pub fn fade_light(mut app: barkdown.state.App, now: u64) -> bool {
+    let .Some(l) = app.file().light else { return false }
+    let since = if l.since == 0 { now } else { l.since }
+    let at = now - since
+    if at >= LIGHT_IN_NS + LIGHT_STAYS_NS + LIGHT_OUT_NS {
+        app.files[app.active].light = .None
+        return true
+    }
+    // Without a fade for who wants less motion.
+    let strength = if app.scrollbar.wish.still { 1.0 } else { light_at(at) }
+    app.files[app.active].light = .Some(barkdown.state.Light { since, strength, ..l })
+    strength != l.strength
+}
+
+/// How bright it is `at` after it began.
+priv fn light_at(at: u64) -> f32 {
+    let end = LIGHT_IN_NS + LIGHT_STAYS_NS
+    let x = if at < LIGHT_IN_NS { at.to_f32() / LIGHT_IN_NS.to_f32() } else if at < end { 1.0 } else { 1.0 - (at - end).to_f32() / LIGHT_OUT_NS.to_f32() }
+    // Slow at both ends.
+    x * x * (3.0 - 2.0 * x)
+}
+
+/// How long until the light looks different.
+priv fn light_rest(app: barkdown.state.App, now: u64) -> Option<u64> {
+    let .Some(l) = app.file().light else { return .None }
+    let at = now - std.num.min(l.since, now)
+    let end = LIGHT_IN_NS + LIGHT_STAYS_NS
+    .Some(if at >= LIGHT_IN_NS && at < end { end - at } else { FRAME_NS })
+}
+
+/// How long until the balloon may have to open or close, when nothing else happens.
+priv fn balloon_rest(app: barkdown.state.App, now: u64) -> Option<u64> {
+    let .Some(c) = app.file().changes else { return .None }
+    let due = match c.balloon {
+        .Open(b) => if b.left is .Some(since) { since + CLOSE_AFTER_NS } else { return .None }
+        .Near { since, .. } => since + OPEN_AFTER_NS
+        .Nowhere => return .None
+    }
+    .Some(due - std.num.min(now, due))
+}

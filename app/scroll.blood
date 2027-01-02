@@ -45,6 +45,8 @@ priv fn plan_page(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.Ap
     let size = w.draft.vp()
     let at = visible(w, app, size)
     let held: Option<u64> = if w.focused().is_none() { .None } else { app.file().page.drawn_one { ix => barkdown.view.block_id(ix) == w.focused() } }
+    // The field for a note has the keyboard, and would lose it out of sight.
+    if is_noting(app) { held = barkdown.view.box_block(app) }
     let offset = app.files[app.active].plan_page(barkdown.view.page_setting(app, size.w), barkdown.view.edited_blocks(app.file()), held, at)
     if offset != at.offset { correct_offset(mut w, mut app, at.offset, offset) }
     app.scrollbar.resize(app.file().page.range(barkdown.state.Visible { offset, ..at }).thumb())
@@ -90,6 +92,12 @@ priv fn is_close(gap: ui.Rect, top: f32, view_h: f32) -> bool { gap.y - top < vi
 /// the page before it was. Comes before every draw, so a switch never shows one
 /// file at the other's place.
 pub fn turn_page(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.App) {
+    app.files[app.active].follow_changes()
+    // Where the user is sent to has to be there.
+    if app.is_reading() {
+        if app.file().scroll.to_caret && app.file().doc.focus() is .Some(block) { app.files[app.active].reveal(block) }
+        if is_noting(app) && barkdown.view.box_block(app) is .Some(block) { app.files[app.active].reveal(block) }
+    }
     let page = barkdown.view.scroll_id()
     let shown = app.file().id
     if app.on_page != shown {
@@ -139,6 +147,16 @@ pub fn after_input(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.A
         let clear = if w.rect_of(barkdown.view.find_box()) is .Some(box) { box.y + box.h - view.y } else { 0.0 }
         show_caret(mut w, mut app, ui.Rect.new(view.x, view.y + clear, view.w, view.h - clear))
     }
+    if asked.to_change > 0 && app.file().changes is .Some(c) && c.at is .Some(k) {
+        app.files[app.active].scroll.to_change = asked.to_change - 1
+        // Its beginning, with what there is room for.
+        if w.rect_of(barkdown.view.change_id(k)) is .Some(line) { bring_into_view(mut w, mut app, view, ui.Rect.new(line.x, line.y, line.w, std.num.min(line.h, view.h * 0.7))) }
+    }
+    if asked.to_light > 0 && w.rect_of(barkdown.view.flash_id(app)) is .Some(words) {
+        app.files[app.active].scroll.to_light = asked.to_light - 1
+        bring_into_view(mut w, mut app, view, words)
+    }
+    if asked.to_card { show_card(mut w, mut app) }
     if asked.drag is .Some((x, y)) && app.file().dragging { follow_drag(mut w, mut app, x, y, view, column) }
     if asked.travel is .Some(way) {
         let line = barkdown.layout.LINE_H * app.look().scale
@@ -227,6 +245,8 @@ priv fn show_caret(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.A
         target = strip
         if w.rect_of(barkdown.view.languages_id(block)) is .Some(list) { target.h = std.num.max(list.y + list.h - strip.y, strip.h) }
     }
+    // What is written there hangs below its words.
+    if barkdown.view.box_block(app) is .Some(ix) && w.rect_of(barkdown.view.note_box_id(ix)) is .Some(box) { return bring_into_view(mut w, mut app, view, box) }
     // While reading, what was found is marked instead.
     if w.rect_of(barkdown.view.mark_id(app.file().doc.focus() ?? 0, 0)) is .Some(mark) { target = mark }
     // Of a block too tall to show whole, its start.
@@ -238,6 +258,19 @@ priv fn show_caret(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.A
     if dy.abs() > view.h { scroll_to(mut w, barkdown.view.scroll_id(), w.scroll_of(barkdown.view.scroll_id())) }
     // What is around it may turn out taller or shorter once it is drawn.
     if app.file().doc.focus() is .Some(block) { app.files[app.active].page.to_caret = .Some((w.scroll_of(barkdown.view.scroll_id()), block)) }
+}
+
+priv fn bring_into_view(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.App, view: ui.Rect, target: ui.Rect) { scroll_by(mut w, mut app, view, distance_into(view, target, MARGIN)) }
+
+/// Scrolls the panel of a review to the card that stands out.
+priv fn show_card(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.App) {
+    let .Some(r) = app.file().review else { return }
+    let .Some((number, round)) = r.lit else { return }
+    let list = barkdown.view.panel_id().child("in").child("list")
+    let .Some(view) = w.rect_of(list) else { return }
+    let .Some(card) = w.rect_of(barkdown.view.card_in(number, round)) else { return }
+    scroll_by(mut w, mut app, view, distance_into(view, card, 8.0))
+    scroll_to(mut w, list, w.scroll_of(list))
 }
 
 /// Scrolls the sidebar to the file being shown.

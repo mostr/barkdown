@@ -41,6 +41,8 @@ Each folder is one namespace (`barkdown.<folder>`). A module only uses the ones 
 | `paths` | File paths, files on disk, and what link targets mean |
 | `config` | The settings, the commands and their shortcuts, and the config file |
 | `document` | The document: its text, the editor on one block, typing, moving, undo, find, its file |
+| `changes` | What another program changed in a text since the user last read it |
+| `review` | Reading a file with an agent: the notes, the answers and the decisions, and the folder where both sides find them |
 | `layout` | Styled words, wrapping, and mapping points back to source |
 | `pictures` | Which picture files are needed, and reading them |
 | `state` | The open files, everything else the window shows, and the work queued for the loop |

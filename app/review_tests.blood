@@ -1,0 +1,710 @@
+// Reading a brief that an agent asked about: a box at the selection, and a panel
+// with all notes. The window sends plain letters as text, not as keys.
+namespace barkdown.tests
+
+const BRIEF: str = "# Plan\n\nKeep it in one place.\n\n### Decision: where?\n\n- [ ] here\n- [ ] there\n\nlast words"
+
+/// The card of note `number`.
+fn card_id(number: u64) -> ui.Id { barkdown.view.panel_id().child("in").child("list").child("cards").index(number) }
+/// Brings the panel back.
+fn show_review_id() -> ui.Id { ui.key("root").child("body").child("page").child("away").child("show") }
+/// Tinted stretch `i` of note `k`, which stands in block `ix`.
+fn tint_id(ix: u64, k: u64, i: u64) -> ui.Id { barkdown.view.block_id(ix).child("marked").child("noted").index(k).index(i).child("m") }
+fn finish_id() -> ui.Id { barkdown.view.panel_id().child("in").child("finish").child("done") }
+fn finish_label(d: Desk) -> str { text_of(d, finish_id().child("label")) }
+fn card_button(n: u64, key: str) -> ui.Id { card_id(n).child(if key == "reply" { "change" } else { "top" }).child(key) }
+fn is_writing(d: Desk) -> bool { d.app.file().review is .Some(r) && r.draft is .Some(_) }
+/// The note box, wherever it is open.
+fn note_box(d: Desk) -> ui.Id { if barkdown.view.box_block(d.app) is .Some(ix) { barkdown.view.note_box_id(ix) } else { ui.Id.none() } }
+/// Drags over the page from the start of `a` to the end of `b`.
+fn select_words(mut d: Desk, a: str, b: str) {
+    let (from, to) = (word_rect(d, a), word_rect(d, b))
+    send(mut d, ui.Input.Down { x: from.x + 1.0, y: from.y + 8.0 })
+    for k in 1..6u64 { send(mut d, ui.Input.Move { x: from.x + (to.x + to.w + 6.0 - from.x) * k.to_f32() / 5.0, y: from.y + (to.y - from.y) * k.to_f32() / 5.0 + 8.0 }) }
+    send(mut d, ui.Input.Up { x: to.x + to.w + 6.0, y: to.y + 8.0 })
+}
+
+fn folder() -> str needs { std.sys.Fs } { barkdown.review.folder_of(CONFIG, "/brief.md") }
+
+/// The brief in the window and the agent that asked for it.
+fn reviewed(text: str) -> (Desk, barkdown.review.Listener) needs { std.sys.Fs } fails { std.sys.IoError } { reviewed_at("/brief.md", text)? }
+fn reviewed_at(path: str, text: str) -> (Desk, barkdown.review.Listener) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let app = opened(path, text)?
+    app.settings_file = barkdown.config.SettingsFile.new(CONFIG, app.config)
+    let l = barkdown.review.listen(barkdown.review.folder_of(CONFIG, path), text)?
+    l.beat()?
+    let _ = barkdown.app.follow_review(mut app, 0)
+    (open_in(move app, 900.0, 700.0), l)
+}
+/// What the loop does between inputs: queued work, then a look at the agent.
+/// True when there was something new from the agent.
+fn go_on(mut d: Desk) -> bool needs { std.sys.Fs, ui.desktop.Host } {
+    for job in move std.mem.take(mut d.app.work) { barkdown.app.perform(mut d.app, job) }
+    let is_new = barkdown.app.follow_review(mut d.app, d.clock)
+    settle(mut d)
+    is_new
+}
+/// The agent begins another round, and the window sees it.
+fn next_round(mut d: Desk) -> barkdown.review.Listener needs { std.sys.Fs, ui.desktop.Host } fails { std.sys.IoError } {
+    let l = barkdown.review.listen(folder(), read("/brief.md"))?
+    l.beat()?
+    go_on(mut d)
+    l
+}
+/// Another program leaves the brief as `text`, and the window sees it.
+fn agent_writes(mut d: Desk, text: str) needs { std.sys.Fs, ui.desktop.Host } fails { std.sys.IoError } {
+    write("/brief.md", text)?
+    let _ = barkdown.app.check_files(mut d.app)
+    let _ = go_on(mut d)
+}
+/// The brief as it is on the disk, in a Barkdown that was started again.
+fn reopened() -> Desk needs { std.sys.Fs } {
+    let app = barkdown.state.App {}
+    app.settings_file = barkdown.config.SettingsFile.new(CONFIG, app.config)
+    barkdown.app.open_all(mut app, ["/brief.md"])
+    let _ = barkdown.app.follow_review(mut app, 0)
+    open_in(move app, 900.0, 700.0)
+}
+/// Writes a note on the block with `word`.
+fn note_on(mut d: Desk, word: str, asks: bool, text: str) needs { std.sys.Fs, ui.desktop.Host } {
+    click_word(mut d, word)
+    say(mut d, if asks { "a" } else { "c" })
+    say(mut d, text)
+    hit(mut d, .Enter, PLAIN)
+    let _ = go_on(mut d)
+}
+fn shows(d: Desk, word: str) -> bool { word_rect(d, word).x >= 0.0 }
+
+test "the panel and the keys for a review are there only in one" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let d = open_in(opened("/brief.md", BRIEF)?, 900.0, 700.0)
+        select_words(mut d, "last", "words")
+        say(mut d, "a")
+        say(mut d, "x")
+        assert !is_drawn(d, barkdown.view.panel_id()) && barkdown.view.box_block(d.app) is .None && d.app.file().doc.text == BRIEF
+        let (in_one, _) = reviewed(BRIEF)?
+        assert is_drawn(in_one, finish_id()) && in_one.app.is_reading()
+        // The page gives up room for it.
+        assert rect(in_one, barkdown.view.scroll_id()).w < rect(d, barkdown.view.scroll_id()).w - 200.0
+    }
+}
+test "selecting text offers to ask or comment right there, by click or key" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let (d, l) = reviewed(BRIEF)?
+        assert note_box(d).is_none()
+        select_words(mut d, "one", "place.")
+        let (box, words) = (rect(d, note_box(d)), word_rect(d, "place."))
+        assert box.y >= words.y + words.h && box.y < words.y + words.h + 20.0 && box.x >= rect(d, barkdown.view.block_id(1)).x
+        // It lies over the page and moves nothing.
+        let next = word_rect(d, "where?")
+        click(mut d, note_box(d).child("row").child("comment"))
+        assert is_writing(d) && word_rect(d, "where?") == next
+        say(mut d, "Which one?")
+        hit(mut d, .Enter, PLAIN)
+        go_on(mut d)
+        // The box does not come back for words that have their note, nor after Escape.
+        assert !is_writing(d) && shows(d, "Which") && l.questions().is_empty() && note_box(d).is_none()
+        select_words(mut d, "Keep", "it")
+        say(mut d, "c")
+        hit(mut d, .Escape, PLAIN)
+        assert note_box(d).is_none()
+        select_words(mut d, "one", "place.")
+        say(mut d, "a")
+        say(mut d, "Why?")
+        click(mut d, note_box(d).child("foot").child("send"))
+        go_on(mut d)
+        assert note_box(d).is_none()
+        assert l.questions() == ["question 2, on \"one place.\": Why?"]
+    }
+}
+test "an answer appears in the card of its question" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let (d, _) = reviewed("- [ ] here\n- [ ] there\n\nlast")?
+        note_on(mut d, "here", true, "Why?")
+        let card = card_id(1)
+        assert is_drawn(d, card.child("waiting"))
+        assert barkdown.review.reply(folder(), 1, "Simpler.\n\n- [X] inans\n- plain `[ ] code`")? == ""
+        go_on(mut d)
+        let (answer, c) = (word_rect(d, "Simpler."), rect(d, card))
+        assert answer.y > c.y && answer.y + answer.h < c.y + c.h && !is_drawn(d, card.child("waiting"))
+        // A box in it is nothing to tick.
+        let r = word_rect(d, "inans")
+        for dx in 1..5u64 {
+            send(mut d, ui.Input.Down { x: r.x - 5.0 * dx.to_f32(), y: r.y + r.h / 2.0 })
+            send(mut d, ui.Input.Up { x: r.x - 5.0 * dx.to_f32(), y: r.y + r.h / 2.0 })
+        }
+        assert r.x >= 0.0 && !d.app.file().doc.text.contains("[x]") && click_word(mut d, "last") == "last"
+    }
+}
+test "comments can be changed and removed in the panel until they are sent, questions cannot" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let (d, l) = reviewed("plain\n\nother\n\nlast")?
+        note_on(mut d, "plain", false, "one")
+        note_on(mut d, "other", false, "two")
+        note_on(mut d, "last", true, "Why?")
+        assert finish_label(d) == "Send 2 comments" && !is_drawn(d, card_button(3, "remove"))
+        click(mut d, card_button(1, "edit"))
+        assert is_writing(d)
+        say(mut d, "more ")
+        hit(mut d, .Enter, PLAIN)
+        go_on(mut d)
+        click(mut d, card_button(2, "remove"))
+        go_on(mut d)
+        assert finish_label(d) == "Send 1 comment" && l.outcome() is .None
+        assert barkdown.review.reply(folder(), 3, "So.")? == ""
+        go_on(mut d)
+        press_end(mut d, "done")
+        assert l.outcome() is .Some(said) && said.contains("more") && said.contains("one") && !said.contains("two")
+        assert !is_drawn(d, finish_id()) && !is_drawn(d, card_button(1, "edit"))
+    }
+}
+test "what is still open stands in the panel, and finishing with it takes a second click" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let (d, l) = reviewed(BRIEF)?
+        note_on(mut d, "last", true, "Why?")
+        assert d.app.file().review is .Some(r) && r.ending(d.app.file().doc.blocks).open() == "1 decision, 1 question without an answer"
+        // With comments the button says just those at first.
+        note_on(mut d, "one", false, "Shorter")
+        assert finish_label(d) == "Send 1 comment"
+        press_end(mut d, "done")
+        assert l.outcome() is .None && finish_label(d) == "Send with 2 points open"
+        tick(mut d, "there")
+        press_end(mut d, "done")
+        assert read("/brief.md").contains("- [x] there") && l.outcome() is .Some(said) && said.contains("made:\n- where? there\n") && !said.contains("Decisions still open") && said.contains("no answer:\n- question 1, on \"last words\": Why?")
+    }
+}
+test "what is half written is not lost by finishing" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let (d, l) = reviewed("plain")?
+        click_word(mut d, "plain")
+        say(mut d, "c")
+        say(mut d, "Shorter")
+        press_end(mut d, "done")
+        assert l.outcome() is .Some(said) && said.contains("Shorter")
+    }
+}
+test "nothing is sent while the file cannot be saved" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let (d, l) = reviewed("- [ ] a\n\nlast")?
+        d.app.files[0].doc.toggle_task(0, 0, [])
+        write("/brief.md", "theirs")?
+        press_end(mut d, "done")
+        assert l.outcome() is .None && is_drawn(d, finish_id()) && read("/brief.md") == "theirs"
+    }
+}
+test "the letters A and C and spaces go into a note, Escape puts it away, and the page has its keys again" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let (d, l) = reviewed("${BRIEF}${"\n\nline".repeat(60)}")?
+        click_word(mut d, "Keep")
+        say(mut d, "a")
+        for is_a in [true, false] {
+            say(mut d, if is_a { "a" } else { "c" })
+            hit(mut d, .Space, PLAIN)
+        }
+        say(mut d, "words")
+        assert d.app.file().review is .Some(r) && r.draft is .Some(draft) && draft.asks && draft.text == "a c words"
+        // A look at the page on the way does not take the keyboard.
+        click_word(mut d, "last")
+        say(mut d, "!")
+        assert d.app.file().review is .Some(r) && r.draft is .Some(draft) && draft.text == "a c words!"
+        hit(mut d, .Escape, PLAIN)
+        go_on(mut d)
+        assert l.questions().is_empty() && d.app.is_reading() && !is_writing(d)
+        let before = scrolled(d)
+        hit(mut d, .Space, PLAIN)
+        assert scrolled(d) > before + 100.0
+    }
+}
+test "a card leads to its words, and the keyboard stays with the page" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let (d, _) = reviewed("first\n\n${"line\n\n".repeat(80)}far")?
+        note_on(mut d, "first", false, "mine")
+        hit(mut d, .End, PLAIN)
+        assert !is_visible(d, 0)
+        click(mut d, card_id(1).child("text"))
+        assert is_visible(d, 0)
+        hit(mut d, .Space, PLAIN)
+        assert scrolled(d) > 100.0
+    }
+}
+test "the box is in sight though its words are at the very bottom" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let (d, _) = reviewed("line\n\n".repeat(80))?
+        let ix: u64 = 0
+        while is_visible(d, ix + 1) { ix += 1 }
+        click_block(mut d, ix)
+        say(mut d, "c")
+        let (box, page) = (rect(d, barkdown.view.note_box_id(ix)), rect(d, barkdown.view.scroll_id()))
+        assert box.h > 0.0 && box.y + box.h <= page.y + page.h
+        say(mut d, "x")
+        assert d.app.file().review is .Some(r) && r.draft is .Some(draft) && draft.text == "x"
+    }
+}
+test "the panel says when the agent is gone, and notes survive a restart of Barkdown" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let (d, _) = reviewed(BRIEF)?
+        note_on(mut d, "last", false, "Shorter")
+        for _ in 0..10 { go_on(mut d) }
+        assert text_of(d, barkdown.view.panel_id().child("in").child("head").child("agent")) == "○ No agent is listening"
+        let again = reopened()
+        assert shows(again, "Shorter") && is_drawn(again, finish_id())
+    }
+}
+test "a question about an item of a list names that item" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let (d, l) = reviewed("- ${"long ".repeat(80)}\n- second\n    - [ ] **one** inner\n\nlast")?
+        note_on(mut d, "second", true, "Why?")
+        note_on(mut d, "inner", true, "How?")
+        assert l.questions() == ["question 1, on \"second\": Why?", "question 2, on \"**one** inner\": How?"]
+    }
+}
+test "the agent hears that the file was closed, and the review goes on when it asks again" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        for work in [barkdown.state.Work.Close, .Quit] {
+            let (d, l) = reviewed(BRIEF)?
+            note_on(mut d, "last", false, "Shorter")
+            assert !l.is_left()
+            now(mut d.app, work)
+            assert l.is_left() && l.outcome() is .None
+            let again = barkdown.review.listen(folder(), BRIEF)?
+            assert !again.is_left()
+            let app = opened("/brief.md", BRIEF)?
+            app.settings_file = barkdown.config.SettingsFile.new(CONFIG, app.config)
+            let _ = barkdown.app.follow_review(mut app, 0)
+            assert app.file().review is .Some(r) && r.notes.list.len() == 1
+            barkdown.app.perform(mut app, barkdown.state.Job { file: app.file().id, work: .FinishReview })
+            again.take()?
+        }
+    }
+}
+test "a review stays with its brief when that is saved under another name" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let (d, l) = reviewed(BRIEF)?
+        d.app.files[0].doc.save_as("/other.md")?
+        go_on(mut d)
+        note_on(mut d, "last", true, "Why?")
+        assert is_drawn(d, finish_id()) && l.questions().len() == 1
+    }
+}
+test "the panel is hidden and shown by key and by button, and notes can be written without it" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let (d, l) = reviewed(BRIEF)?
+        let narrow = rect(d, barkdown.view.scroll_id()).w
+        let (icon, hide) = (show_review_id(), barkdown.view.panel_id().child("in").child("head").child("top").child("hide"))
+        let was = rect(d, hide)
+        assert !is_drawn(d, icon)
+        hit(mut d, .Char { ch: '2' }, CMD)
+        assert !is_drawn(d, finish_id()) && rect(d, barkdown.view.scroll_id()).w > narrow + 200.0 && !is_drawn(d, icon.child("count"))
+        // The same small sign in about the same place.
+        let now = rect(d, icon)
+        assert now.w < 40.0 && (now.w - was.w).abs() < 1.0 && (now.x + now.w - was.x - was.w).abs() < 24.0 && (now.y - was.y).abs() < 12.0
+        note_on(mut d, "last", true, "Why?")
+        assert l.questions().len() == 1 && text_of(d, icon.child("count")) == "1"
+        click(mut d, icon)
+        assert is_drawn(d, finish_id()) && shows(d, "Why?")
+        click(mut d, hide)
+        assert !is_drawn(d, finish_id()) && is_drawn(d, icon)
+    }
+}
+test "the panel is as wide as its edge is dragged, and stays so" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let (d, _) = reviewed(BRIEF)?
+        let (before, grip) = (rect(d, barkdown.view.panel_id()), rect(d, barkdown.view.review_grip_id()))
+        send(mut d, ui.Input.Down { x: grip.x + 3.0, y: 200.0 })
+        for dx in [20.0f32, 60.0, 80.0] { send(mut d, ui.Input.Move { x: grip.x + 3.0 - dx, y: 200.0 }) }
+        send(mut d, ui.Input.Up { x: grip.x - 77.0, y: 200.0 })
+        let after = rect(d, barkdown.view.panel_id())
+        assert (after.w - before.w - 80.0).abs() < 2.0 && (after.x + after.w - before.x - before.w).abs() < 1.0
+        assert d.app.config.review_width is .Some(w) && (w.to_f32() - after.w).abs() < 2.0
+        let c = barkdown.config.parse("review_width = 400")
+        assert c.review_width == .Some(400) && c.problems.is_empty() && barkdown.config.parse("review_width = 5").problems.len() == 1
+        // However wide it was made, the page keeps its room.
+        d.app.config.review_width = .Some(2000)
+        redraw(mut d)
+        assert rect(d, barkdown.view.scroll_id()).w > 200.0
+    }
+}
+fn panel_says(d: Desk) -> str { text_of(d, barkdown.view.panel_id().child("in").child("head").child("agent")) }
+
+test "after sending, the panel says how far the agent is, until it is closed or the next review begins" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let (d, l) = reviewed("one\n\nlast")?
+        note_on(mut d, "last", false, "Shorter")
+        press_end(mut d, "done")
+        assert panel_says(d) == "Sent, waiting for the agent" && shows(d, "Shorter") && !is_drawn(d, finish_id())
+        // Nothing more goes into this one.
+        say(mut d, "c")
+        assert !is_writing(d)
+        l.take()?
+        go_on(mut d)
+        assert panel_says(d) == "Delivered to the agent just now"
+        assert barkdown.review.progress(folder(), "Cutting it down")? == ""
+        go_on(mut d)
+        assert shows(d, "Cutting")
+        agent_writes(mut d, "one\n\nend")?
+        assert panel_says(d) == "The agent changed the file just now" && shows(d, "end")
+        let _ = next_round(mut d)?
+        assert panel_says(d) == "● The agent is listening" && !shows(d, "Shorter") && is_drawn(d, finish_id())
+        press_end(mut d, "done")
+        hit(mut d, .Char { ch: '2' }, CMD)
+        go_on(mut d)
+        assert !is_drawn(d, barkdown.view.panel_id())
+    }
+}
+/// What the loop does when the clock stands at `minute`.
+fn at_minute(mut d: Desk, minute: u64) -> bool needs { std.sys.Fs, ui.desktop.Host } {
+    d.clock = minute * 60_000_000_000
+    go_on(mut d)
+}
+test "while comments wait, the panel says how long the agent has been silent, and warns" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let (d, l) = reviewed("one\n\nlast")?
+        note_on(mut d, "one", false, "Longer")
+        note_on(mut d, "last", false, "Shorter")
+        press_end(mut d, "done")
+        l.take()?
+        at_minute(mut d, 1)
+        assert panel_says(d) == "Delivered to the agent just now"
+        // The window draws again for the new time, and only for that.
+        assert at_minute(mut d, 4) && panel_says(d) == "Delivered to the agent 3 min ago" && !at_minute(mut d, 4)
+        assert at_minute(mut d, 6) && panel_says(d) == "○ No sign of the agent for 5 min. Ask it in the chat"
+        assert barkdown.review.settle(folder(), 1, true, "Said more")? == ""
+        at_minute(mut d, 20)
+        assert panel_says(d) == "1 of 2 comments answered just now"
+        at_minute(mut d, 140)
+        assert panel_says(d) == "○ No sign of the agent for 2 h. Ask it in the chat"
+        // Each of these is a sign, more than once too.
+        assert barkdown.review.progress(folder(), "At the second")? == ""
+        at_minute(mut d, 141)
+        assert panel_says(d) == "1 of 2 comments answered just now"
+        for (minute, text) in [(150u64, "two\n\nlast"), (160u64, "three\n\nlast")] {
+            at_minute(mut d, minute - 1)
+            assert panel_says(d).starts_with("○ No sign")
+            write("/brief.md", text)?
+            let _ = barkdown.app.check_files(mut d.app)
+            at_minute(mut d, minute)
+            assert panel_says(d) == "1 of 2 comments answered just now"
+        }
+        // Nothing waits any more.
+        assert barkdown.review.settle(folder(), 2, false, "It is short")? == ""
+        at_minute(mut d, 161)
+        assert !at_minute(mut d, 300) && panel_says(d) == "● 2 of 2 comments answered"
+    }
+}
+test "an agent that owes nothing may be silent" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let (d, l) = reviewed("last")?
+        press_end(mut d, "done")
+        l.take()?
+        at_minute(mut d, 1)
+        assert !at_minute(mut d, 60) && panel_says(d) == "● The agent knows that you agree"
+    }
+}
+test "without an agent, the panel says that the notes wait for it" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let (d, _) = reviewed("last")?
+        for _ in 0..10 { go_on(mut d) }
+        press_end(mut d, "done")
+        assert panel_says(d) == "○ Kept until the agent asks again"
+    }
+}
+test "the tint stays on its words when the text around them changes, and goes with them" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let (d, _) = reviewed("one two three")?
+        select_words(mut d, "two", "two")
+        say(mut d, "c")
+        say(mut d, "note")
+        hit(mut d, .Enter, PLAIN)
+        go_on(mut d)
+        let tint = tint_id(0, 0, 0)
+        for (text, is_there) in [("one two three", true), ("zero one and two three", true), ("one three", false)] {
+            agent_writes(mut d, text)?
+            assert is_drawn(d, tint) == is_there
+            if is_there { assert (rect(d, tint).x - word_rect(d, "two").x).abs() < 2.0 }
+        }
+    }
+}
+test "a card quotes the words as they read on the page, and the agent gets the source" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let (d, l) = reviewed("plain **bold words** and `code`\n\n- [ ] **Yes**, now\n\nend")?
+        select_words(mut d, "words", "code")
+        say(mut d, "a")
+        say(mut d, "Why?")
+        hit(mut d, .Enter, PLAIN)
+        go_on(mut d)
+        note_on(mut d, "now", true, "When?")
+        assert text_of(d, card_id(1).child("about")) == "“words and code”" && text_of(d, card_id(2).child("about")) == "“Yes, now”"
+        assert l.questions()[0].contains("words** and `code") && l.questions().is_empty()
+    }
+}
+test "each comment says what became of it, and leads to what was changed for it" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let long = "first words\n\n${"line\n\n".repeat(60)}second words"
+        let (d, l) = reviewed(long)?
+        note_on(mut d, "first", false, "one")
+        note_on(mut d, "line", false, "two")
+        press_end(mut d, "done")
+        l.take()?
+        go_on(mut d)
+        assert text_of(d, card_id(1).child("top").child("kind")) == "Comment, waiting for the agent"
+        assert barkdown.review.progress(folder(), "Cutting")? == ""
+        go_on(mut d)
+        assert shows(d, "Cutting")
+        assert barkdown.review.settle(folder(), 1, true, "Shorter")? == "" && barkdown.review.settle(folder(), 2, false, "Needed")? == ""
+        agent_writes(mut d, long.replace("first words", "first word"))?
+        assert text_of(d, card_id(1).child("top").child("kind")) == "✓ Done" && text_of(d, card_id(2).child("top").child("kind")) == "✗ Not done" && shows(d, "Shorter")
+        assert panel_says(d) == "● 2 of 2 comments answered" && !shows(d, "Cutting")
+        hit(mut d, .End, PLAIN)
+        click(mut d, card_id(1).child("text"))
+        assert is_visible(d, 0) && d.app.file().changes is .Some(c) && c.at == .Some(0)
+    }
+}
+test "earlier rounds stay in the panel, folded, and what was not done is there to send again" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let (d, l) = reviewed("one\n\nlast")?
+        note_on(mut d, "one", false, "cut")
+        note_on(mut d, "last", false, "keep")
+        press_end(mut d, "done")
+        l.take()?
+        assert barkdown.review.settle(folder(), 1, true, "Gone")? == "" && barkdown.review.settle(folder(), 2, false, "Hard")? == ""
+        let _ = next_round(mut d)?
+        let fold = barkdown.view.panel_id().child("in").child("list").child("cards").child("round1").child("fold")
+        assert text_of(d, fold.child("label")) == "▸ Round 1: 1 done, 1 not done" && !shows(d, "cut")
+        assert text_of(d, card_id(1).child("top").child("kind")) == "Not done in round 1, goes along again" && shows(d, "keep") && finish_label(d) == "Send 1 comment"
+        click(mut d, fold)
+        assert shows(d, "cut") && shows(d, "Gone")
+        click(mut d, fold)
+        assert !shows(d, "cut")
+        // Or the reader lets it be.
+        click(mut d, card_button(1, "remove"))
+        go_on(mut d)
+        assert finish_label(d) == "Looks good"
+    }
+}
+test "a reply goes under what the agent said, also to something done, and the agent gets the whole talk" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let (d, l) = reviewed("one\n\nlast")?
+        note_on(mut d, "one", false, "cut")
+        note_on(mut d, "last", false, "drop")
+        // Nobody has said anything yet.
+        assert !is_drawn(d, card_button(1, "reply"))
+        press_end(mut d, "done")
+        l.take()?
+        assert barkdown.review.settle(folder(), 1, true, "Gone")? == "" && barkdown.review.settle(folder(), 2, false, "Shall I move it?")? == ""
+        let next = next_round(mut d)?
+        click(mut d, card_button(1, "reply"))
+        assert is_writing(d)
+        say(mut d, "Yes")
+        hit(mut d, .Enter, PLAIN)
+        go_on(mut d)
+        assert !is_writing(d) && shows(d, "Yes") && shows(d, "drop")
+        // Said once more, it takes the place of the first.
+        click(mut d, card_button(1, "reply"))
+        say(mut d, "Oh ")
+        hit(mut d, .Enter, PLAIN)
+        go_on(mut d)
+        let cards = barkdown.view.panel_id().child("in").child("list").child("cards")
+        click(mut d, cards.child("round1").child("fold"))
+        let reply_to_done = cards.child("round1").index(1).child("change").child("reply")
+        click(mut d, reply_to_done)
+        hit(mut d, .Escape, PLAIN)
+        go_on(mut d)
+        assert finish_label(d) == "Send 1 comment"
+        click(mut d, reply_to_done)
+        say(mut d, "Not all of it")
+        hit(mut d, .Enter, PLAIN)
+        go_on(mut d)
+        assert finish_label(d) == "Send 2 comments"
+        press_end(mut d, "done")
+        let said = next.outcome() ?? ""
+        assert said.contains(": drop\n    you said: Shall I move it?\n    the reader replied: ") && said.contains("Yes") && said.contains("Oh") && !said.contains("replied: Yes\n    the reader")
+        assert said.contains(": cut\n    you said: Gone\n    the reader replied: Not all of it\n")
+    }
+}
+test "a note never goes into the text, whatever mode the page is in" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let (d, _) = reviewed("plain\n\nother")?
+        note_on(mut d, "plain", false, "one")
+        hit(mut d, .Char { ch: 'e' }, CMD)
+        click_word(mut d, "plain")
+        click(mut d, card_button(1, "edit"))
+        say(mut d, "more ")
+        assert is_writing(d) && d.app.is_reading() && d.app.file().doc.text == "plain\n\nother"
+        // Nor does changing the mode in the middle of it.
+        hit(mut d, .Char { ch: 'e' }, CMD)
+        say(mut d, "XYZ")
+        assert d.app.is_reading() && d.app.file().doc.text == "plain\n\nother" && d.app.file().review is .Some(r) && r.draft is .Some(draft) && draft.text.contains("XYZ")
+    }
+}
+test "what is half written is kept when another note is opened, the file closes, or it cannot be sent" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let (d, _) = reviewed("plain\n\nother")?
+        note_on(mut d, "plain", false, "one")
+        click_word(mut d, "other")
+        say(mut d, "c")
+        say(mut d, "a long thought")
+        click(mut d, card_button(1, "edit"))
+        go_on(mut d)
+        assert d.app.file().review is .Some(r) && r.notes.list.len() == 2 && r.notes.list[1].text == "a long thought"
+        hit(mut d, .Escape, PLAIN)
+        // A half question would go out at once, so that one has to be finished.
+        click_word(mut d, "plain")
+        say(mut d, "a")
+        say(mut d, "Why")
+        click(mut d, card_button(1, "edit"))
+        assert d.app.file().review is .Some(q) && q.draft is .Some(half) && half.asks && half.text == "Why"
+        // The file cannot be saved, so nothing is sent, but the notes are on the disk.
+        d.app.files[0].doc.select(0, 1)
+        let _ = d.app.files[0].doc.paste("P")
+        write("/brief.md", "theirs")?
+        now(mut d.app, .FinishReview)
+        now(mut d.app, .Close)
+        now(mut d.app, .DropText)
+        let again = reopened()
+        assert again.app.file().review is .Some(kept) && kept.notes.list.len() == 3 && kept.notes.list[2].text == "Why" && !kept.notes.list[2].asks
+    }
+}
+test "a question that was open at the end still gets its answer" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let (d, l) = reviewed("last")?
+        note_on(mut d, "last", true, "Why?")
+        click(mut d, finish_id())
+        press_end(mut d, "done")
+        assert l.outcome() is .Some(said) && said.contains("question 1, on")
+        l.take()?
+        assert barkdown.review.unsettled(folder()).len() == 1 && barkdown.review.reply(folder(), 1, "Therefore")? == "" && barkdown.review.unsettled(folder()).is_empty()
+        go_on(mut d)
+        assert shows(d, "Therefore")
+    }
+}
+test "a card scrolls to its very words, also deep in a long list, and lights them up for a moment" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let (d, l) = reviewed("${"- some item\n".repeat(50)}- needle here\n${"- some item\n".repeat(50)}\nend")?
+        // From the search, as it is far down.
+        hit(mut d, .Char { ch: 'f' }, CMD)
+        say(mut d, "needle")
+        hit(mut d, .Escape, PLAIN)
+        say(mut d, "a")
+        say(mut d, "Why?")
+        hit(mut d, .Enter, PLAIN)
+        go_on(mut d)
+        let page = rect(d, barkdown.view.scroll_id())
+        for key in [ui.KeyIn.Home, .End] {
+            hit(mut d, key, PLAIN)
+            assert !is_drawn(d, barkdown.view.flash_id(d.app))
+            click(mut d, card_id(1).child("text"))
+            let (light, word) = (rect(d, barkdown.view.flash_id(d.app)), word_rect(d, "needle"))
+            assert light.h > 0.0 && (light.x + 2.0 - word.x).abs() < 2.0 && (light.y - word.y).abs() < 12.0
+            assert light.y > page.y + 20.0 && light.y + light.h < page.y + page.h - 20.0
+            // It comes and goes by degrees, and then it is gone.
+            let seen: Vec<f32> = []
+            for _ in 0..50 {
+                if barkdown.app.fade_light(mut d.app, d.clock) { redraw(mut d) }
+                d.clock += 50_000_000
+                if d.app.file().light is .Some(l) { seen.push(l.strength) }
+            }
+            let top = seen.find_index({ x => x >= 1.0 }) ?? 0
+            assert top > 2 && seen[0] < 0.1 && seen[seen.len() - 1] < 0.1
+            for i in 1..seen.len() { assert (seen[i] - seen[i - 1]).abs() < 0.35 && (i > top || seen[i] >= seen[i - 1]) }
+            assert !is_drawn(d, barkdown.view.flash_id(d.app))
+        }
+        // A note of an earlier round has no tint, but this.
+        assert barkdown.review.reply(folder(), 1, "So")? == ""
+        press_end(mut d, "done")
+        l.take()?
+        let _ = next_round(mut d)?
+        let round = barkdown.view.panel_id().child("in").child("list").child("cards").child("round1")
+        click(mut d, round.child("fold"))
+        hit(mut d, .Home, PLAIN)
+        click(mut d, round.index(1).child("text"))
+        assert rect(d, barkdown.view.flash_id(d.app)).h > 0.0 && word_rect(d, "needle").y > page.y
+    }
+}
+/// Clicks the box before the line that begins with `word`.
+fn tick(mut d: Desk, word: str) {
+    let r = word_rect(d, word)
+    send(mut d, ui.Input.Down { x: r.x - 14.0, y: r.y + r.h / 2.0 })
+    send(mut d, ui.Input.Up { x: r.x - 14.0, y: r.y + r.h / 2.0 })
+}
+test "a decision takes one answer, or several when it says so, and other lists are left alone" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let one = "- [x] wash\n- [ ] cook\n\n### Decision: where?\n\n- [ ] Paris\n    - [x] with Anna\n- [ ] Rome\n\nor\n\n- [ ] Oslo\n\n"
+        let any = "### Decision, pick any: what?\n\n- [ ] Chart\n- [ ] Table"
+        let (d, l) = reviewed("${one}${any}")?
+        tick(mut d, "Paris")
+        assert d.app.file().doc.text == std.text.join([one.replace("[ ] Paris", "[x] Paris"), any.clone()], "")
+        // Also in a list further below, and what belongs to an option stays.
+        tick(mut d, "Oslo")
+        assert d.app.file().doc.text == std.text.join([one.replace("[ ] Oslo", "[x] Oslo"), any.clone()], "")
+        // One step back. There is none while reading, only in the text.
+        hit(mut d, .Char { ch: 'e' }, CMD)
+        click_word(mut d, "wash")
+        hit(mut d, .Char { ch: 'z' }, CMD)
+        hit(mut d, .Char { ch: 'e' }, CMD)
+        assert d.app.file().doc.text == std.text.join([one.replace("[ ] Paris", "[x] Paris"), any.clone()], "")
+        redraw(mut d)
+        tick(mut d, "Rome")
+        let rome = one.replace("[ ] Rome", "[x] Rome").replace("[ ] cook", "[x] cook")
+        for word in ["Chart", "Table", "cook"] { tick(mut d, word) }
+        assert d.app.file().doc.text == std.text.join([rome.clone(), any.replace("[ ]", "[x]")], "")
+        assert finish_label(d) == "Send 2 decisions"
+        press_end(mut d, "done")
+        assert (l.outcome() ?? "").contains("Decisions the reader made:\n- where? Rome\n- what? Chart, Table\n")
+        // The one that is ticked can be taken back.
+        tick(mut d, "Rome")
+        assert d.app.file().doc.text == std.text.join([rome.replace("[x] Rome", "[ ] Rome"), any.replace("[ ]", "[x]")], "")
+    }
+}
+test "what the reader decides is shown before it is sent, saved with it, and told to the agent in words" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let (d, l) = reviewed("### Decision: where?\n\n- [ ] **In one place** (recommended): calm\n- [ ] in two places\n\n### Decision: old\n\n- [x] yes\n- [ ] no\n\nlast words")?
+        assert finish_label(d) == "Send with 1 decision open" && !shows(d, "decided:")
+        tick(mut d, "In")
+        assert shows(d, "decided:") && finish_label(d) == "Send 1 decision"
+        note_on(mut d, "last", false, "Shorter")
+        assert finish_label(d) == "Send 1 decision and 1 comment"
+        // A word of their own, and nothing of it saved by hand.
+        let at = d.app.file().doc.text.len()
+        d.app.files[0].doc.select(at, at)
+        let _ = d.app.files[0].doc.paste(" of mine")
+        d.app.set_reading(true)
+        assert d.app.file().doc.file.dirty
+        // The agent is started anew meanwhile, and knows no less for that.
+        let again = barkdown.review.listen(folder(), d.app.file().doc.text)?
+        press_end(mut d, "done")
+        assert read("/brief.md").contains("- [x] **In one") && !d.app.file().doc.file.dirty && shows(d, "decided:")
+        for agent in [l, again] {
+            let said = agent.outcome() ?? ""
+            assert said.contains("Decisions the reader made:\n- where? In one place\n") && !said.contains("old:")
+            assert said.contains("Keep it:\n- changed: last words of mine (before: last words)\n")
+        }
+    }
+}
+test "what was decided stays what it was when it was sent" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let (d, l) = reviewed("### Decision: where?\n\n- [ ] here\n- [ ] there\n\nlast")?
+        tick(mut d, "here")
+        press_end(mut d, "done")
+        l.take()?
+        agent_writes(mut d, "### Decision: where now?\n\n- [x] here\n\n### Decision: when?\n\n- [x] soon\n\nlast")?
+        let sent = barkdown.view.panel_id().child("in").child("finish").child("decided")
+        let said = ""
+        for i in 0..d.w.slab.v.decl.id.len() { if d.w.rect_of(d.w.slab.v.decl.id[i]) is .Some(at) && rect(d, sent).contains(at.x + 1.0, at.y + 1.0) { said = "${said}${text_at(d, i)}" } }
+        assert said.contains("where?") && !said.contains("when?") && !said.contains("now")
+    }
+}
+
+test "neither a look nor a draw copies the whole review" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let text = "${BRIEF}${lines(20000)}"
+        let (d, l) = reviewed(text)?
+        let _ = (l.told, go_on(mut d))
+        let was = std.perf.heap_bytes()
+        let _ = barkdown.app.follow_review(mut d.app, 1)
+        let looked = std.perf.heap_bytes() - was
+        barkdown.app.turn_page(mut d.w, mut d.app)
+        let turned = std.perf.heap_bytes() - was - looked
+        // What it knows of the text alone is longer than that.
+        assert looked < text.len() && turned < text.len()
+    }
+}

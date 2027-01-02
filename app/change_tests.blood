@@ -1,0 +1,353 @@
+// Lines beside what another program changed since the user last read it.
+namespace barkdown.tests
+
+const BEFORE: str = "# Plan\n\nKeep it in one place.\n\n- first is here\n- second is here\n\nlast words"
+
+/// The file in the window, and then as another program leaves it.
+fn changed_to(after: str) -> Desk needs { std.sys.Fs } fails { std.sys.IoError } {
+    let app = opened("/a.md", BEFORE)?
+    let d = open_in(move app, 900.0, 700.0)
+    another_writes(mut d, after)?
+    d
+}
+fn another_writes(mut d: Desk, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    write("/a.md", text)?
+    let _ = barkdown.app.check_files(mut d.app)
+    settle(mut d)
+}
+/// What says how many there are in a file without a review.
+fn changes_id() -> ui.Id { ui.key("root").child("body").child("page").child("news").child("bar") }
+fn line_of(d: Desk, k: u64) -> ui.Id { barkdown.view.change_id(k) }
+fn beside(d: Desk, k: u64, word: str) -> bool {
+    let (l, w) = (rect(d, line_of(d, k)), word_rect(d, word))
+    l.h > 0.0 && l.x + l.w < w.x && l.y <= w.y + 1.0 && l.y + l.h >= w.y + w.h - 1.0
+}
+fn pill(key: str) -> ui.Id { changes_id().child(key) }
+
+test "a line stands beside each part that another program changed, in the margin" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let d = changed_to(BEFORE.replace("one place", "two places").replace("second is", "second was"))?
+        assert beside(d, 0, "places.") && beside(d, 1, "second") && !is_drawn(d, line_of(d, 2))
+        // Just the item, and nothing moves for it.
+        assert rect(d, line_of(d, 1)).y > word_rect(d, "first").y + 10.0
+        assert rect(d, line_of(d, 0)).x + rect(d, line_of(d, 0)).w <= rect(d, barkdown.view.block_id(1)).x
+        assert text_of(d, pill("what")) == "2 changes"
+        // A file that nobody else touches has none, whatever the user does to it.
+        let own = open_in(opened("/b.md", BEFORE)?, 900.0, 700.0)
+        own.app.files[0].doc.toggle_task(0, 0, [])
+        assert !is_drawn(own, line_of(own, 0)) && !is_drawn(own, pill("what"))
+    }
+}
+test "pointing at a line opens what it said before, and leaving closes it" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let d = changed_to(BEFORE.replace("one place", "two places").replace("\n\nlast words", ""))?
+        let (next, l) = (word_rect(d, "first"), rect(d, line_of(d, 0)))
+        // Just passing by, nothing opens.
+        rest_at(mut d, l.x + 2.0, l.y + 5.0, 80)
+        rest_at(mut d, l.x + 300.0, l.y + 200.0)
+        assert !has_balloon(d)
+        point_line(mut d, 0)
+        let b = rect(d, barkdown.view.why_id())
+        assert has_balloon(d) && shows(d, "one") && b.y >= l.y + l.h && word_rect(d, "first") == next
+        // Into the balloon, not in a straight line, and it stays for as long as that.
+        rest_at(mut d, l.x + 2.0, l.y + l.h + 2.0, 200)
+        rest_at(mut d, b.x + 20.0, b.y + 10.0, 5000)
+        assert has_balloon(d)
+        // From one line to another.
+        point_line(mut d, 1)
+        assert shows(d, "last") && !shows(d, "one") && rect(d, line_of(d, 1)).y > word_rect(d, "second").y
+        rest_at(mut d, l.x + 300.0, l.y + 300.0)
+        assert !has_balloon(d) && is_drawn(d, line_of(d, 0))
+        // Out of the window altogether.
+        point_line(mut d, 0)
+        rest_at(mut d, -1.0, -1.0)
+        assert !has_balloon(d) && d.app.file().doc.text == read("/a.md")
+    }
+}
+test "N goes from one change to the next and around, also far away" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let long = "first is here\n\n${"line\n\n".repeat(80)}far is here"
+        let d = open_in(opened("/a.md", long)?, 900.0, 700.0)
+        another_writes(mut d, long.replace("first is", "first was").replace("far is", "far was"))?
+        say(mut d, "n")
+        assert is_visible(d, 0) && !is_visible(d, 81)
+        say(mut d, "n")
+        assert is_visible(d, 81)
+        say(mut d, "n")
+        assert is_visible(d, 0)
+        click(mut d, pill("next"))
+        assert is_visible(d, 81)
+    }
+}
+test "the lines stay until Escape, and the next change counts from there" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let d = changed_to(BEFORE.replace("one place", "two places"))?
+        another_writes(mut d, BEFORE.replace("one place", "two places").replace("last words", "last word"))?
+        assert text_of(d, pill("what")) == "2 changes"
+        hit(mut d, .Escape, PLAIN)
+        assert !is_drawn(d, line_of(d, 0)) && !is_drawn(d, pill("what"))
+        another_writes(mut d, BEFORE.replace("one place", "two places"))?
+        assert text_of(d, pill("what")) == "1 change" && beside(d, 0, "words")
+    }
+}
+test "in a review the lines show what changed since the last one, until it is sent" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let (d, l) = reviewed(BRIEF.replace("[ ] here", "[x] here"))?
+        assert !is_drawn(d, line_of(d, 0))
+        press_end(mut d, "done")
+        l.take()?
+        // The agent works on it while Barkdown is closed.
+        let after = BRIEF.replace("[ ] here", "[x] here").replace("one place", "two places")
+        write("/brief.md", after)?
+        let next = barkdown.review.listen(folder(), after)?
+        next.beat()?
+        let again = reopened()
+        assert beside(again, 0, "places.") && !is_drawn(again, line_of(again, 1)) && !is_drawn(again, pill("what"))
+        assert text_of(again, barkdown.view.panel_id().child("in").child("changes").child("what")) == "1 change since you last read it"
+        // Ticking a box is the reader's own.
+        again.app.files[0].doc.toggle_task(3, 1, [(3, 0)])
+        redraw(mut again)
+        assert !is_drawn(again, line_of(again, 1))
+        hit(mut again, .Escape, PLAIN)
+        assert is_drawn(again, line_of(again, 0))
+        press_end(mut again, "done")
+        assert !is_drawn(again, line_of(again, 0))
+    }
+}
+test "a text that is mostly new has no lines and says so" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let d = open_in(opened("/a.md", "a b\n\nc d\n\ne f\n\ng h\n\ni j\n\nk l")?, 900.0, 700.0)
+        another_writes(mut d, "1 2\n\n3 4\n\n5 6\n\n7 8\n\n9 0\n\nk l")?
+        assert text_of(d, pill("what")) == "Mostly new" && !is_drawn(d, line_of(d, 0))
+    }
+}
+/// Moves the pointer to a point and lets `ms` go by, a tenth of that at a time.
+fn rest_at(mut d: Desk, x: f32, y: f32, ms: u64 = 1000) {
+    send(mut d, ui.Input.Move { x, y })
+    for _ in 0..10 {
+        d.clock += ms * 100_000
+        if barkdown.app.follow_pointer(d.w, mut d.app, d.clock) { redraw(mut d) }
+    }
+}
+/// Rests on the line of stretch `k`, as far from the text as it goes.
+fn point_line(mut d: Desk, k: u64) {
+    let r = rect(d, line_of(d, k))
+    rest_at(mut d, r.x + 2.0, r.y + r.h / 2.0)
+}
+fn has_balloon(d: Desk) -> bool { is_drawn(d, barkdown.view.why_id()) }
+
+test "what changed without a break has one line, easy to hit, and counts once" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let d = changed_to("${BEFORE}\n\n## Outcome\n\nIt is built.\n\n| a | b |\n|---|---|\n| c | d |\n\nThe end")?
+        let (l, first, last) = (rect(d, line_of(d, 0)), word_rect(d, "Outcome"), word_rect(d, "end"))
+        assert text_of(d, pill("what")) == "1 change" && !is_drawn(d, line_of(d, 1))
+        assert l.y <= first.y + 1.0 && l.y + l.h >= last.y + last.h - 1.0 && l.w >= 20.0 && l.x + l.w <= first.x + 1.0
+        let thin = rect(d, line_of(d, 0).child("mark").child("line")).w
+        rest_at(mut d, l.x + 2.0, l.y + 40.0, 50)
+        assert rect(d, line_of(d, 0).child("mark").child("line")).w > thin
+        point_line(mut d, 0)
+        assert has_balloon(d) && barkdown.view.why_text(d.app, 0) == "**Why it changed:** not known. Another program changed this file.\n\nAll of it is new."
+    }
+}
+test "the pointer opens nothing while it selects text, and Escape clears the lines at once" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let d = changed_to(BEFORE.replace("one place", "two places"))?
+        let (l, w) = (rect(d, line_of(d, 0)), word_rect(d, "places."))
+        send(mut d, ui.Input.Down { x: w.x + 2.0, y: w.y + 5.0 })
+        rest_at(mut d, l.x + 2.0, l.y + 5.0)
+        assert !has_balloon(d)
+        send(mut d, ui.Input.Up { x: l.x + 2.0, y: l.y + 5.0 })
+        rest_at(mut d, l.x + 2.0, l.y + 5.0)
+        assert has_balloon(d)
+        hit(mut d, .Escape, PLAIN)
+        assert !has_balloon(d) && !is_drawn(d, line_of(d, 0))
+    }
+}
+test "text in the balloon is selected and copied, also while editing" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        for is_editing in [false, true] {
+            let d = changed_to(BEFORE.replace("one place", "two places"))?
+            if is_editing { d.app.set_reading(false) }
+            redraw(mut d)
+            point_line(mut d, 0)
+            let (a, b) = (word_rect(d, "Before:"), word_rect(d, "one"))
+            send(mut d, ui.Input.Down { x: a.x + 1.0, y: a.y + 5.0 })
+            send(mut d, ui.Input.Move { x: b.x, y: b.y + 5.0 })
+            send(mut d, ui.Input.Move { x: b.x + b.w, y: b.y + 5.0 })
+            // Past the edge with the button held it goes on.
+            rest_at(mut d, 5.0, b.y + 5.0)
+            assert has_balloon(d)
+            send(mut d, ui.Input.Move { x: b.x + b.w, y: b.y + 5.0 })
+            send(mut d, ui.Input.Up { x: b.x + b.w, y: b.y + 5.0 })
+            hit(mut d, .Char { ch: 'c' }, CMD)
+            assert d.app.work.any({ job => job.work == .WriteClipboard("Before: Keep it in one") }) && is_drawn(d, barkdown.view.why_id())
+            assert d.app.file().doc.text == read("/a.md")
+        }
+    }
+}
+test "the balloon names the comment that something was changed for, and leads to its card" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let text = "one is here\n\ntwo is here\n\nthree is here"
+        let (d, l) = reviewed(text)?
+        note_on(mut d, "two", false, "Say it better")
+        press_end(mut d, "done")
+        l.take()?
+        let after = "one was here\n\ntwo is here\n\nthree was here and much better"
+        assert barkdown.review.settle(folder(), 1, true, "Said it below", ["much better"])? == "" && barkdown.review.explain(folder(), "It is over", ["one was"])? == ""
+        agent_writes(mut d, after)?
+        assert barkdown.view.why_text(d.app, 0) == "**Why it changed:** It is over\n\n**Before:** one is here"
+        assert barkdown.view.why_text(d.app, 1) == "**For your comment** “Say it better”\n\n**Agent:** Said it below\n\n**Before:** three is here"
+        // The comment leads to what was changed for it, not to where it stands.
+        click(mut d, card_id(1).child("text"))
+        assert d.app.file().changes is .Some(c) && c.at == .Some(1)
+        // The same in the next round, where the card is folded away.
+        let _ = next_round(mut d)?
+        point_line(mut d, 1)
+        assert has_balloon(d)
+        click(mut d, barkdown.view.why_id().child("in").index(1).child("card"))
+        let card = barkdown.view.card_in(1, 1)
+        assert is_drawn(d, card) && d.app.file().review is .Some(r) && r.lit == .Some((1, 1))
+    }
+}
+test "two changes that touch have a line and a reason each" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let (d, l) = reviewed("one is here\n\ntwo is here\n\nlast")?
+        note_on(mut d, "two", false, "Say it better")
+        press_end(mut d, "done")
+        l.take()?
+        agent_writes(mut d, "one is here\n\ntwo was here\n\n## New Door\n\nIt opens\n\nlast")?
+        // The agent says why only after it wrote the file.
+        assert barkdown.review.settle(folder(), 1, true, "Said better", ["two was"])? == "" && barkdown.review.explain(folder(), "You asked for it", ["Door"])? == ""
+        go_on(mut d)
+        assert beside(d, 0, "was") && beside(d, 1, "Door") && beside(d, 1, "opens") && !beside(d, 0, "Door")
+        assert barkdown.view.why_text(d.app, 0) == "**For your comment** “Say it better”\n\n**Agent:** Said better\n\n**Before:** two is here"
+        assert barkdown.view.why_text(d.app, 1) == "**Why it changed:** You asked for it\n\nAll of it is new."
+    }
+}
+test "what the user writes after sending is no change in the next round" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        for is_restarted in [false, true] {
+            let (d, l) = reviewed("one is here\n\ntwo is here\n\nthree is here")?
+            press_end(mut d, "done")
+            l.take()?
+            d.app.files[0].doc.select(0, 3)
+            let _ = d.app.files[0].doc.paste("ONE")
+            now(mut d.app, .Save)
+            let mine = read("/brief.md")
+            assert mine.starts_with("ONE is") && barkdown.review.unexplained(folder(), mine).is_empty()
+            write("/brief.md", mine.replace("three is", "three was"))?
+            let _ = barkdown.app.check_files(mut d.app)
+            assert barkdown.review.explain(folder(), "x", ["three was"])? == ""
+            let next = barkdown.review.listen(folder(), read("/brief.md"))?
+            next.beat()?
+            if is_restarted {
+                d = reopened()
+            }
+            go_on(mut d)
+            assert d.app.file().changes is .Some(c) && c.runs.len() == 1 && c.marks[0].was == "three is here"
+            next.take()?
+            std.sys.Fs.remove_tree("/h")?
+        }
+    }
+}
+test "the balloon opens where a long stretch is pointed at, and is in sight as a whole" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let d = with_long_change()?
+        let (l, page) = (rect(d, line_of(d, 0)), rect(d, barkdown.view.scroll_id()))
+        for y in [l.y + 60.0, page.y + page.h - 20.0] {
+            rest_at(mut d, l.x + 3.0, y)
+            let b = rect(d, barkdown.view.why_id())
+            assert b.h > 0.0 && b.y + b.h <= page.y + page.h && b.y >= page.y && scrolled(d) == 0.0
+            assert y > l.y + 100.0 || (b.y - y).abs() < 20.0
+            rest_at(mut d, l.x + 400.0, page.y + 2.0)
+        }
+        // Under a short one at the lower end there is no room, so it goes above.
+        another_writes(mut d, "${read("/a.md")}\n\nlast new line")?
+        hit(mut d, .End, PLAIN)
+        for _ in 0..40 {
+            if rect(d, line_of(d, 1)).y > page.y + page.h - 60.0 { break }
+            send(mut d, ui.Input.Wheel { x: 400.0, y: 300.0, dy: -20.0 })
+        }
+        point_line(mut d, 1)
+        let (b, short) = (rect(d, barkdown.view.why_id()), rect(d, line_of(d, 1)))
+        assert b.h > 0.0 && b.y + b.h <= short.y && b.y >= page.y
+    }
+}
+test "the window loop opens the balloon by itself when the pointer rests, and closes it" {
+    provide { ui.WindowHost, std.sys.MemFs, ui.desktop.Host.Memory } {
+        let app = opened("/a.md", BEFORE)?
+        let r = windowed(mut app)
+        defer r.close()
+        write("/a.md", BEFORE.replace("one place", "two places"))?
+        let _ = barkdown.app.check_files(mut app)
+        run_turns(mut r, mut app)
+        let (l, _) = seen_at(mut r, barkdown.view.change_id(0))
+        assert l.h > 0.0
+        for (x, y, is_open) in [(l.x + 3.0, l.y + 5.0, true), (-1.0f32, -1.0f32, false)] {
+            post(mut r, mut app, ui.engine.EV_MOVE, (x * 16.0).to_i32(), (y * 16.0).to_i32())
+            let until = ui.WindowHost.now_ns() + 5_000_000_000
+            while ui.WindowHost.now_ns() < until && (if app.file().changes is .Some(c) { c.balloon is .Open(_) } else { false }) != is_open { run_turns(mut r, mut app) }
+            assert app.file().changes is .Some(c) && (c.balloon is .Open(_)) == is_open
+            // And it is there to be seen: only its first draws are hidden.
+            run_turns(mut r, mut app)
+            assert !is_open || app.file().changes is .Some(now) && now.balloon is .Open(b) && b.unplaced == 0 && seen_at(mut r, barkdown.view.why_id()).0.h > 20.0
+        }
+    }
+}
+/// Forty new lines under sixty old ones.
+fn with_long_change() -> Desk needs { std.sys.Fs } fails { std.sys.IoError } {
+    let old = "${"- an old one\n".repeat(60)}\nend"
+    let d = open_in(opened("/a.md", old)?, 900.0, 700.0)
+    another_writes(mut d, "${"quite a new line\n\n".repeat(40)}${old}")?
+    d
+}
+test "N shows as much of a long stretch as there is room for" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let old = "${"- an old one\n".repeat(60)}\nend"
+        let d = open_in(opened("/a.md", old)?, 900.0, 700.0)
+        another_writes(mut d, "${old}\n\n${"quite a new line\n\n".repeat(12)}")?
+        say(mut d, "n")
+        let (l, page) = (rect(d, line_of(d, 0)), rect(d, barkdown.view.scroll_id()))
+        assert l.y >= page.y && (l.y + l.h <= page.y + page.h || l.y < page.y + page.h * 0.4)
+    }
+}
+test "what the user writes is no change either after the panel is closed, a restart, or in an item of two parts" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        for is_restarted in [false, true] {
+            let text = "- one is here\n\n  and goes on\n- [ ] two\n\nthree is here"
+            let (d, l) = reviewed(text)?
+            press_end(mut d, "done")
+            l.take()?
+            hit(mut d, .Char { ch: '2' }, CMD)
+            go_on(mut d)
+            write("/brief.md", text.replace("three is", "three was"))?
+            if is_restarted {
+                d = reopened()
+            } else { let _ = barkdown.app.check_files(mut d.app) }
+            go_on(mut d)
+            // The agent's change is marked, as the user has not seen it.
+            assert d.app.file().changes is .Some(c) && c.runs.len() == 1
+            d.app.files[0].doc.toggle_task(0, 0, [])
+            let at = d.app.file().doc.text.len()
+            d.app.files[0].doc.select(at, at)
+            let _ = d.app.files[0].doc.paste("\n\nmy own")
+            now(mut d.app, .Save)
+            let mine = read("/brief.md")
+            assert mine.ends_with("my own") && barkdown.review.unexplained(folder(), mine) == ["- three was here"]
+            std.sys.Fs.remove_tree("/h")?
+        }
+    }
+}
+test "a paste that makes the text shorter leaves no balloon pointing past its end" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let d = changed_to(BEFORE.replace("last words", "last words of all"))?
+        point_line(mut d, 0)
+        assert has_balloon(d)
+        d.app.files[0].doc.select(0, d.app.file().doc.text.len())
+        let _ = d.app.files[0].doc.paste("x")
+        // Before anything is drawn.
+        assert d.app.file().changes is .Some(c) && c.words_in(0, d.app.file().doc.text) == ""
+        redraw(mut d)
+        assert !has_balloon(d)
+    }
+}

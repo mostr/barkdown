@@ -23,8 +23,12 @@ Drop a Markdown file on the window to open it, or sketch a Mermaid diagram right
 extern service Mac {
     /// True when another process took over and this one should end.
     fn detach() -> bool = "barkdown_detach"
+    fn start_for(path: [u8]) -> bool = "barkdown_start_for"
+    /// False when what this process prints reaches nobody any more.
+    fn wait(ms: u32) -> bool = "barkdown_wait"
     /// False when no Barkdown called `name` is running.
     fn hand_over(name: [u8], paths: [u8]) -> bool = "barkdown_hand_over"
+    fn is_running(name: [u8]) -> bool = "barkdown_is_running"
     /// False when one is running already.
     fn listen(name: [u8]) -> bool = "barkdown_listen"
     /// Another launch, or Finder, has called; `len` bytes of paths wait.
@@ -55,24 +59,32 @@ extern service Mac {
 }
 
 pub fn main() -> u8 {
-    provide { Mac, std.sys.SystemEnv, std.sys.SystemFs, ui.WindowHost, ui.desktop.DesktopSys } {
+    provide { Mac, std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemStdio, ui.WindowHost, ui.desktop.DesktopSys } {
         provide { ui.desktop.Host.Live } { start() }
     }
 }
 
+/// What a command answers when it was called in a wrong way.
+priv const BAD_USAGE: u8 = 2
+
 /// Hands the files to the Barkdown that is running, or becomes that one.
-priv fn start() -> u8 needs { Mac, ui.WindowHost, std.sys.Fs, std.sys.Env, ui.desktop.Host } {
+priv fn start() -> u8 needs { Mac, ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Stdio, ui.desktop.Host } {
     let home = std.sys.Env.var("HOME") ?? ""
     let config = barkdown.config.location(home, std.sys.Env.var("XDG_CONFIG_HOME") ?? "")
-    // Flags (macOS adds `-psn_...`) are skipped.
-    let paths = std.os.args().filter { a => !a.is_empty() && !a.starts_with("-") }.map { p => absolute(p) }
-    let packed = std.bytes.Bytes.new()
-    for p in paths {
-        packed.push_str(p)
-        packed.push_byte(0)
+    let args = read_arguments(std.os.args())
+    if args.problem is .Some(problem) {
+        std.sys.Stdio.eprintln(refusal(problem))
+        return BAD_USAGE
     }
+    let paths = args.files.map { p => absolute(p) }
     // One for each config: another config is another setup, with its own window.
     let name = std.bytes.of_str("local.barkdown.${barkdown.paths.short_hash(config)}")
+    match args.task {
+        .Open => ()
+        .Review => return review(config, name, paths[0])
+        .Reply { .. } | .Settle { .. } | .Explain { .. } | .Status(_) => return answer(config, paths[0], args.task)
+    }
+    let packed = packed_paths(paths)
     if Mac.hand_over(name, packed.view_of()) || Mac.detach() { return 0 }
     // Two started at once: the other one was faster.
     if !Mac.listen(name) && Mac.hand_over(name, packed.view_of()) { return 0 }
@@ -84,6 +96,16 @@ priv fn start() -> u8 needs { Mac, ui.WindowHost, std.sys.Fs, std.sys.Env, ui.de
     app.configure(barkdown.config.load(config), if config.starts_with("/") { config } else { "" })
     if !paths.is_empty() { open_all(mut app, paths) }
     run(move app, name)
+}
+
+/// `paths` as `hand_over` wants them, NUL after each.
+priv fn packed_paths(paths: Vec<str>) -> std.bytes.Bytes {
+    let packed = std.bytes.Bytes.new()
+    for p in paths {
+        packed.push_str(p)
+        packed.push_byte(0)
+    }
+    packed
 }
 
 /// An app showing the welcome text, with the caret on a fresh line below it.

@@ -255,7 +255,7 @@ priv fn reason(e: mermaid.Error) -> str {
 /// It is laid out anew for each draw: that takes microseconds, a millisecond
 /// for a hundred boxes and more.
 fn Pen.render_diagram(mut p: Pen, text: str, lines: Vec<u64>, language: str, at: Spot, mut v: ui.View<Msg>) -> f32 {
-    let look = p.app.look()
+    let look = p.look()
     let inks = diagram_inks(look.diagrams, look.light)
     let scene = diagram_scene(text, diagram_style(inks, look.light, at.width / look.scale), inks, look.light) catch { e => return p.render_code(text, lines, language, reason(e), at, mut v) }
     // Only begun, so far.

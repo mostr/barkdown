@@ -1,0 +1,105 @@
+// Folding sections while reading.
+namespace barkdown.tests
+
+const SECTIONS: str = "# Title\n\nintro\n\n### Decision: where?\n\n- [ ] here\n\n## First\n\nalpha\n\n### Inner\n\nbeta\n\n## Second\n\ngamma\n\n## First\n\ndelta\n"
+
+fn arrow(ix: u64) -> ui.Id { barkdown.view.fold_id(ix) }
+/// What a closed section has that should not be overlooked.
+fn fold_hint_id(ix: u64) -> ui.Id { barkdown.view.block_id(ix).child("fold").child("what") }
+/// The first words of what is on the page, in order.
+fn outline_of(d: Desk) -> str {
+    let out: Vec<str> = []
+    for word in ["Title", "intro", "where?", "here", "First", "alpha", "Inner", "beta", "Second", "gamma", "delta"] { if shows(d, word) { out.push(word.clone()) } }
+    std.text.join(out, " ")
+}
+const ALL: str = "Title intro where? here First alpha Inner beta Second gamma delta"
+
+test "the arrow beside a heading closes its section and opens it, and the file stays as it is" {
+    let d = reading(SECTIONS)
+    let second = word_rect(d, "Second")
+    assert outline_of(d) == ALL && is_drawn(d, arrow(4)) && rect(d, arrow(4)).x + rect(d, arrow(4)).w <= word_rect(d, "First").x
+    // The title has none, nor has what is no heading.
+    assert !is_drawn(d, arrow(0)) && !is_drawn(d, arrow(1))
+    click(mut d, arrow(4))
+    // With what is in it, but not the other one of that name.
+    assert outline_of(d) == "Title intro where? here First Second gamma delta" && word_rect(d, "Second").y < second.y - 60.0
+    assert click_word(mut d, "gamma").starts_with("gamma")
+    click(mut d, arrow(4))
+    assert outline_of(d) == ALL && word_rect(d, "Second") == second && d.app.file().doc.text == SECTIONS && !d.app.file().doc.file.dirty
+}
+test "F closes all sections and opens all, and editing shows everything" {
+    let d = reading(SECTIONS)
+    say(mut d, "f")
+    assert outline_of(d) == "Title intro where? First Second"
+    hit(mut d, .Char { ch: 'e' }, CMD)
+    assert outline_of(d).contains("alpha") && outline_of(d).contains("delta") && !is_drawn(d, arrow(4))
+    hit(mut d, .Char { ch: 'e' }, CMD)
+    assert outline_of(d) == "Title intro where? First Second"
+    say(mut d, "F")
+    assert outline_of(d) == ALL
+    // One that is open counts as open: the next one closes the rest, too.
+    click(mut d, arrow(4))
+    say(mut d, "f")
+    assert outline_of(d) == ALL
+}
+test "what is looked for in a closed section opens it" {
+    let d = reading(SECTIONS)
+    say(mut d, "f")
+    hit(mut d, .Char { ch: 'f' }, CMD)
+    say(mut d, "beta")
+    assert outline_of(d) == "Title intro where? First alpha Inner beta Second"
+}
+test "a closed section says what waits in it, and a card or a change in it opens it" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let (d, l) = reviewed(SECTIONS)?
+        note_on(mut d, "alpha", false, "mine")
+        say(mut d, "f")
+        assert text_of(d, fold_hint_id(2)) == "1 open decision" && text_of(d, fold_hint_id(4)) == "1 note"
+        // The panel counts on.
+        assert d.app.file().review is .Some(r) && r.ending(d.app.file().doc.blocks).open() == "1 decision"
+        click(mut d, card_id(1).child("text"))
+        assert outline_of(d) == "Title intro where? First alpha Inner Second" && is_drawn(d, barkdown.view.flash_id(d.app))
+        click(mut d, finish_id())
+        click(mut d, finish_id())
+        go_on(mut d)
+        l.take()?
+        write("/brief.md", SECTIONS.replace("beta", "beta and more"))?
+        let _ = barkdown.app.check_files(mut d.app)
+        settle(mut d)
+        assert text_of(d, fold_hint_id(6)) == "1 change"
+        say(mut d, "n")
+        assert shows(d, "more") && !shows(d, "delta")
+    }
+}
+test "in a long text the page is as tall as what is open, and stays where it is" {
+    let d = reading(std.text.join(["## head${i}\n\nbody${i}\n\n${"line\n\n".repeat(12)}" for i in 0..60u64], ""))
+    let total = d.app.file().page.gap(0, std.u64.MAX)
+    hit(mut d, .End, PLAIN)
+    assert shows(d, "head59")
+    say(mut d, "f")
+    // All of them fit on a few pages, and there is something to see.
+    assert d.app.file().page.gap(0, std.u64.MAX) < total / 5.0 && shows(d, "head59") && !shows(d, "body59")
+    hit(mut d, .Home, PLAIN)
+    assert shows(d, "head0") && shows(d, "head9") && !shows(d, "body0")
+    // Close together, as an overview is for.
+    assert word_rect(d, "head1").y - word_rect(d, "head0").y < 75.0
+    // Closing one further up than the page is scrolled leaves what is in sight.
+    say(mut d, "f")
+    hit(mut d, .Space, PLAIN)
+    hit(mut d, .Space, PLAIN)
+    let k: u64 = 0
+    while !is_drawn(d, arrow(k)) || rect(d, arrow(k)).y < rect(d, barkdown.view.scroll_id()).y { k += 1 }
+    let was = rect(d, arrow(k)).y
+    click(mut d, arrow(k))
+    assert (rect(d, arrow(k)).y - was).abs() < 2.0
+}
+test "a closed section stays the closed one when another of that name comes before it" {
+    let d = reading("# Title\n\n## Two\n\n### Notes\n\nold\n\n## Three\n\nend")
+    click(mut d, arrow(2))
+    assert !shows(d, "old")
+    d.app.files[0].doc.select(9, 9)
+    let _ = d.app.files[0].doc.paste("## One\n\n### Notes\n\nnew\n\n")
+    d.app.set_reading(true)
+    redraw(mut d)
+    assert shows(d, "new") && !shows(d, "old")
+}
