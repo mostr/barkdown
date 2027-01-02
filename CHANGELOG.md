@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.4.0](https://github.com/mostr/barkdown/compare/v0.3.0...v0.4.0) (2027-01-02)
+
+
+### Features
+
+* calmer Mermaid diagrams, with three themes ([#45](https://github.com/mostr/barkdown/issues/45)) ([7f22924](https://github.com/mostr/barkdown/commit/7f229247e2b808d178ef0ddd3762db0af500dfff))
+* draw callouts, and add a skill for writing briefs ([#43](https://github.com/mostr/barkdown/issues/43)) ([63f77bb](https://github.com/mostr/barkdown/commit/63f77bb081b67e96b57a6a7ed809e3d440aa846b))
+* make and edit tables without writing their Markdown ([#44](https://github.com/mostr/barkdown/issues/44)) ([4d342b0](https://github.com/mostr/barkdown/commit/4d342b08724cac6b69aa6e638ad0445f992d8dfc))
+
 ## [0.3.0](https://github.com/mostr/barkdown/compare/v0.2.0...v0.3.0) (2026-12-30)
 
 
