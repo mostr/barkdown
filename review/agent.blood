@@ -1,4 +1,4 @@
-/// The agent's side: the commands `--review` and `--reply`.
+/// The agent's side: what `--review` and the commands that answer the reader do.
 namespace barkdown.review
 
 /// `--review` while it runs.
@@ -15,13 +15,9 @@ pub struct Listener {
 /// that the agent has not heard the end of.
 pub fn listen(folder: str, brief: str) -> Listener needs { std.sys.Fs } fails { std.sys.IoError } {
     let old = newest(folder) ?? ""
-    let goes_on = !old.is_empty() && text_at(old, TAKEN) is .None
     let reading = old.clone()
-    if !goes_on {
-        let n = (std.num.parse_u64(barkdown.paths.basename(old)) ?? 0) + 1
-        reading = std.path.join(folder, "${n}")
-    }
-    if !goes_on {
+    if old.is_empty() || text_at(old, TAKEN) is .Some(_) {
+        reading = std.path.join(folder, "${(std.num.parse_u64(barkdown.paths.basename(old)) ?? 0) + 1}")
         put(reading, "arrived.md", brief)?
         put(reading, GIVEN, std.json.encode(Given.of(brief)))?
         put(reading, NOTES, std.json.encode(carried_over(old)))?
@@ -62,9 +58,7 @@ priv fn last_asked(folder: str) -> Option<str> needs { std.sys.Fs } {
 pub fn unsettled(folder: str) -> Vec<str> needs { std.sys.Fs } {
     let .Some(reading) = last_asked(folder) else { return [] }
     if text_at(reading, TAKEN) is .None { return [] }
-    let out: Vec<str> = []
-    for n in settled_notes(reading) { if if n.asks { n.answer.trim().is_empty() } else { n.fate == .Open } { out.push("- ${if n.asks { "question" } else { "comment" }} ${n.number}, ${about(n)}: ${one_line(n.text)}") } }
-    out
+    ["- ${said_in(n)}" for n in settled_notes(reading) if if n.asks { n.answer.trim().is_empty() } else { n.fate == .Open }]
 }
 
 /// The beginning of `text`, in one line.
@@ -99,8 +93,7 @@ pub fn explain(folder: str, why: str, words: Vec<str>) -> str needs { std.sys.Fs
 
 /// The newest word about the same thing counts.
 priv fn add_origin(reading: str, move o: Origin) needs { std.sys.Fs } fails { std.sys.IoError } {
-    let all: Vec<Origin> = []
-    for old in move origins_in(reading) { if old.comment != o.comment || o.comment == 0 && old.words != o.words { all.push(Origin { comment: old.comment, why: old.why.clone(), words: old.words.clone() }) } }
+    let all = [old.clone() for old in origins_in(reading) if old.comment != o.comment || o.comment == 0 && old.words != o.words]
     all.push(move o)
     put(reading, ORIGINS, std.json.encode(all))?
 }
@@ -149,7 +142,9 @@ priv fn written_at(path: str) -> Option<i64> needs { std.sys.Fs } {
 /// Says that the agent is there.
 pub fn Listener.beat(mut l: Listener) needs { std.sys.Fs } fails { std.sys.IoError } {
     l.beats += 1
-    put(l.folder, BEAT, "${l.beats}")?
+    std.sys.Fs.make_dir_all(l.folder)?
+    // Worth nothing in a few seconds, so the disk need not have it for good.
+    std.sys.Fs.write_atomic(std.path.join(l.folder, BEAT), std.bytes.of_str("${l.beats}"))?
 }
 
 /// Questions that came up since the last time, a line each.
@@ -158,8 +153,7 @@ pub fn Listener.questions(mut l: Listener) -> Vec<str> needs { std.sys.Fs } {
     for note in notes_in(l.reading).list {
         if note.number <= l.told { continue }
         l.told = note.number
-        let is_answered = text_at(l.reading, reply_file(note.number)) is .Some(_)
-        if note.asks && !is_answered { out.push("question ${note.number}, ${about(note)}: ${one_line(note.text)}") }
+        if note.asks && text_at(l.reading, reply_file(note.number)) is .None { out.push(said_in(note)) }
     }
     out
 }
@@ -173,7 +167,7 @@ pub fn Listener.outcome(l: Listener) -> Option<str> needs { std.sys.Fs } {
     let comments: Vec<str> = []
     let questions: Vec<str> = []
     for note in notes.list {
-        let line = "- ${if note.asks { "question" } else { "comment" }} ${note.number}, ${about(note)}: ${one_line(note.text)}"
+        let line = "- ${said_in(note)}"
         if !note.asks {
             for s in note.thread { line = "${line}\n    ${if s.by_agent { "you said" } else { "the reader replied" }}: ${one_line(s.text)}" }
             comments.push(line)
@@ -190,7 +184,7 @@ pub fn Listener.outcome(l: Listener) -> Option<str> needs { std.sys.Fs } {
     let open = open_decisions(barkdown.blocks.parse_blocks(now))
     push_part(mut out, "Decisions still open. Do not take them for a yes:", ["- ${d}" for d in open])
     if comments.is_empty() && questions.is_empty() {
-        out.push(if is_yes(comments.len(), made.len(), open.len(), questions.len()) { "The reader has no comments and pressed \"Looks good\", so they agree.\n" } else if made.is_empty() && edits.is_empty() { "The reader has no comments.\n" } else { "No comments besides that.\n" })
+        out.push(if (Ending { made: made.clone(), comments: 0, decisions: open.len(), questions: 0 }).is_yes() { "The reader has no comments and pressed \"Looks good\", so they agree.\n" } else if made.is_empty() && edits.is_empty() { "The reader has no comments.\n" } else { "No comments besides that.\n" })
     }
     .Some(out)
 }
@@ -207,7 +201,8 @@ priv fn push_part(mut out: str, title: str, lines: Vec<str>) {
     for line in lines { out.push("${line}\n") }
 }
 
-priv fn about(note: Note) -> str { if note.about.is_empty() { "on the whole brief" } else { "on \"${one_line(note.about)}\"" } }
+/// "comment 2, on "these words": what the reader says", in one line.
+priv fn said_in(n: Note) -> str { "${if n.asks { "question" } else { "comment" }} ${n.number}, ${if n.about.is_empty() { "on the whole brief" } else { "on \"${one_line(n.about)}\"" }}: ${one_line(n.text)}" }
 
 priv fn one_line(text: str) -> str { text.replace("\n", " ") }
 

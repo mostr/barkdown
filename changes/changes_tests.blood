@@ -1,6 +1,9 @@
 // What counts as changed, and that it stays in its place.
 namespace barkdown.changes
 
+/// What changed from `old` to `new`; `.None` when that is nothing.
+priv fn compare(old: str, new: str) -> Option<Changes> { if old == new { .None } else { compare_to(all_parts(old), new) } }
+
 /// Each change as it is found in `doc`: "+" new, "~" changed from, "-" taken out.
 priv fn seen_in(old: str, new: str, doc: str) -> str {
     let .Some(c) = compare(old, new) else { return "nothing" }
@@ -45,8 +48,8 @@ test "a text that is mostly new says so instead of marking everything" {
 }
 test "the same old text counts when the file changes again" {
     let .Some(c) = compare("one is here\n\nend", "one was here\n\nend") else { assert false }
-    assert c.again("one was here\n\nend", "one is here\n\nend") is .None
-    assert c.again("one was here\n\nend", "one was here\n\nthe end") is .Some(both) && both.found.len() == 2
+    assert c.again("one was here\n\nend", all_parts("one is here\n\nend")) is .None
+    assert c.again("one was here\n\nend", all_parts("one was here\n\nthe end")) is .Some(both) && both.found.len() == 2
 }
 test "changes with nothing unchanged between them are one stretch" {
     let old = "a is here\n\nb is here\n\nc is here\n\n- d is here\n- e is here\n\nf is here\n\ng is here"
@@ -82,6 +85,12 @@ test "where a new section or another reason begins, another stretch does" {
         assert std.text.join(["${r.from}-${r.to}" for r in c.runs], " ") == want
     }
 }
+test "a reason without words is about nothing" {
+    assert !has_any("one two", ["", " "]) && has_any("one two", ["", "two"])
+    let .Some(c) = compare("a is here\n\nb is here", "a was here\n\nb was here") else { assert false }
+    c.follow(barkdown.document.Document.new("a was here\n\nb was here"), [[" "], ["b was"]])
+    assert c.runs.len() == 1
+}
 test "a new section is one change with all that is below it" {
     let old = "a is here\n\n# Old name\n\nthe end\n\none more\n\nand more"
     for (new, want) in [
@@ -99,11 +108,11 @@ test "what the user wrote before another program changed the text once more stay
     let .Some(c) = compare("one is here\n\ntwo is here\n\nthree is here\n\nfour is here", "one was here\n\ntwo is here\n\nthree is here\n\nfour is here") else { assert false }
     // Their own sentence, and one of theirs taken out.
     let theirs = "one was here\n\ntwo of my own\n\nfour is here"
-    let .Some(again) = c.again(theirs, theirs.replace("four is", "four was")) else { assert false }
+    let .Some(again) = c.again(theirs, all_parts(theirs.replace("four is", "four was"))) else { assert false }
     let marks = again.found
     assert marks.len() == 2 && marks[0].was == "one is here" && marks[1].was == "four is here"
     // And all taken back is nothing.
-    assert c.again("one was here\n\ntwo is here", "one is here\n\ntwo is here") is .None
+    assert c.again("one was here\n\ntwo is here", all_parts("one is here\n\ntwo is here")) is .None
 }
 test "a part that was taken out and is back again has no mark" {
     assert seen_in("a\n\nd e f\n\nb", "a\n\nb", "a\n\nd e f\n\nb") == ""
@@ -123,8 +132,10 @@ test "the last item of a list counts to its very end, over several lines and wit
 }
 test "what somebody wrote is taken out of a text that others went on with" {
     let (given, before) = ("- one is here\n\n  with more to it\n- two\n\nend", "- one is here\n\n  with more to it\n- two of mine\n\nend")
-    let parts = without(all_parts(given), before, before.replace("end", "the end"))
+    let after = before.replace("end", "the end")
+    let (was, now) = (barkdown.blocks.parse_blocks(before), barkdown.blocks.parse_blocks(after))
+    let parts = without(all_parts(given), before, was, after, now)
     assert compare_to(parts, given.replace("end", "the end")) is .None
     // And nothing was written at all.
-    assert compare_to(without(all_parts(given), given, before), before) is .None
+    assert compare_to(without(all_parts(given), given, barkdown.blocks.parse_blocks(given), before, was), before) is .None
 }

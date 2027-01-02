@@ -46,7 +46,7 @@ priv fn plan_page(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.Ap
     let at = visible(w, app, size)
     let held: Option<u64> = if w.focused().is_none() { .None } else { app.file().page.drawn_one { ix => barkdown.view.block_id(ix) == w.focused() } }
     // The field for a note has the keyboard, and would lose it out of sight.
-    if app.file().review is .Some(r) && r.draft is .Some(_) { held = barkdown.view.box_block(app) }
+    if is_noting(app) { held = barkdown.view.box_block(app) }
     let offset = app.files[app.active].plan_page(barkdown.view.page_setting(app, size.w), barkdown.view.edited_blocks(app.file()), held, at)
     if offset != at.offset { correct_offset(mut w, mut app, at.offset, offset) }
     app.scrollbar.resize(app.file().page.range(barkdown.state.Visible { offset, ..at }).thumb())
@@ -82,7 +82,7 @@ pub fn turn_page(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.App
     // Where the user is sent to has to be there.
     if app.is_reading() {
         if app.file().scroll.to_caret && app.file().doc.focus() is .Some(block) { app.files[app.active].reveal(block) }
-        if app.file().review is .Some(r) && r.draft is .Some(_) && barkdown.view.box_block(app) is .Some(block) { app.files[app.active].reveal(block) }
+        if is_noting(app) && barkdown.view.box_block(app) is .Some(block) { app.files[app.active].reveal(block) }
     }
     let page = barkdown.view.scroll_id()
     let shown = app.file().id

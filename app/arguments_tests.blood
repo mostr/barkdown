@@ -39,6 +39,10 @@ test "the commands for agents take their file, and say what is missing" {
     assert barkdown.app.read_arguments(["--why", "a.md", "It was wrong", "--at", "words"]).task == .Explain { why: "It was wrong", words: ["words"] }
     for typed in ["--why a.md", "--why a.md reason", "--why a.md --at x"] { assert refused_in(typed).starts_with("--why needs the file") }
     for typed in ["--done a.md", "--not-done a.md x"] { assert refused_in(typed).contains("needs the file and the number of the comment") }
+    // With no words behind it, `--at` would be lost without a sound.
+    for typed in ["--done a.md 3 --at", "--done a.md 3 Cut --at", "--done a.md 3 --at one --at"] { assert refused_in(typed).starts_with("--done needs the file") }
+    assert refused_in("--why a.md reason --at one --at").starts_with("--why needs the file")
+    assert barkdown.app.read_arguments(["--why", "a.md", "reason", "--at", " "]).problem is .Some(_)
     let status = barkdown.app.read_arguments(["--status", "a.md", "- at it"])
     assert status.task == .Status("- at it") && status.files == ["a.md"]
     for typed in ["--status", "--status a.md", "--status a.md two words"] { assert refused_in(typed).starts_with("--status needs the file") }

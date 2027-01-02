@@ -111,7 +111,6 @@ priv fn hairline(light: bool) -> ui.Color { if light { shade(0xE4E4DF) } else { 
 
 /// What a theme for diagrams decides. Words, and the page behind, are the same
 /// in all of them.
-@derive(Copy)
 priv struct DiagramInks {
     fill: ui.Color
     outline: ui.Color

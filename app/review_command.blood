@@ -1,4 +1,4 @@
-/// The commands that an agent runs: `--review` and `--reply`.
+/// The commands that an agent runs: `--review`, and those that answer the user.
 namespace barkdown.app
 
 /// How often to look for a question, and how many looks there are to a sign of
@@ -14,13 +14,14 @@ priv const NO_ROOM: str = "the folder for reviews, beside the settings, cannot b
 /// Shows `path` to the user and prints what they ask, a line for each question,
 /// until they are done; then all they have to say.
 priv fn review(config: str, name: [u8], path: str) -> u8 needs { Mac, std.sys.Fs, std.sys.Stdio } {
-    let silent = barkdown.review.unsettled(barkdown.review.folder_of(config, path))
+    let folder = barkdown.review.folder_of(config, path)
+    let silent = barkdown.review.unsettled(folder)
     if !silent.is_empty() { return failed("first say what became of these of the last round:\n${std.text.join(silent, "\n")}\n${settling(path)}") }
     let read: Option<str> = try std.sys.Fs.read_text(path)
     let .Some(brief) = read else { return failed("could not read ${path}") }
-    let silent_parts = barkdown.review.unexplained(barkdown.review.folder_of(config, path), brief)
+    let silent_parts = barkdown.review.unexplained(folder, brief)
     if !silent_parts.is_empty() { return failed("first say why these parts are different now, as the user will ask:\n${std.text.join(silent_parts, "\n")}\n${explaining(path)}") }
-    let .Ok(l) = try barkdown.review.listen(barkdown.review.folder_of(config, path), brief) else { return failed(NO_ROOM) }
+    let .Ok(l) = try barkdown.review.listen(folder, brief) else { return failed(NO_ROOM) }
     if (try l.beat()).is_err() { return failed(NO_ROOM) }
     // Opened after that, so that the window finds the review.
     if !Mac.hand_over(name, packed_paths([path.clone()]).view_of()) && !Mac.start_for(std.bytes.of_str(path)) { return failed("could not open a window") }
@@ -55,17 +56,23 @@ priv fn review(config: str, name: [u8], path: str) -> u8 needs { Mac, std.sys.Fs
     1
 }
 
-priv fn reply(config: str, path: str, number: u64, given: Option<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
-    let read = if given is .Some(text) { Option.Some(text.clone()) } else { read_input() }
-    let .Some(answer) = read else { return failed("the answer is not text") }
-    let .Ok(why) = try barkdown.review.reply(barkdown.review.folder_of(config, path), number, answer) else { return failed("the answer could not be saved") }
-    if why.is_empty() { 0 } else { failed(why) }
-}
-
-priv fn settle(config: str, path: str, number: u64, is_done: bool, given: Option<str>, words: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
-    let read = if given is .Some(text) { Option.Some(text.clone()) } else { read_input() }
-    let .Some(said) = read else { return failed("that is not text") }
-    let .Ok(why) = try barkdown.review.settle(barkdown.review.folder_of(config, path), number, is_done, said, words) else { return failed(NO_ROOM) }
+/// Passes on what the agent says about the review of `path`.
+priv fn answer(config: str, path: str, task: Task) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let folder = barkdown.review.folder_of(config, path)
+    let done = match task {
+        .Open | .Review => return BAD_USAGE
+        .Status(text) => try barkdown.review.progress(folder, text)
+        .Explain { why, words } => try barkdown.review.explain(folder, why, words)
+        .Reply { number, answer } => {
+            let .Some(text) = given_or_read(answer) else { return failed("the answer is not text") }
+            try barkdown.review.reply(folder, number, text)
+        }
+        .Settle { number, is_done, said, words } => {
+            let .Some(text) = given_or_read(said) else { return failed("that is not text") }
+            try barkdown.review.settle(folder, number, is_done, text, words)
+        }
+    }
+    let .Ok(why) = done else { return failed(if task is .Reply { .. } { "the answer could not be saved" } else { NO_ROOM }) }
     if why.is_empty() { 0 } else { failed(why) }
 }
 
@@ -94,11 +101,6 @@ priv fn settling(path: str) -> str {
   END"
 }
 
-priv fn explain(config: str, path: str, why: str, words: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
-    let .Ok(answer) = try barkdown.review.explain(barkdown.review.folder_of(config, path), why, words) else { return failed(NO_ROOM) }
-    if answer.is_empty() { 0 } else { failed(answer) }
-}
-
 /// How an agent says why it changed something.
 priv fn explaining(path: str) -> str {
     "For a comment, say it again with a few words of each new text, as they stand in the file:
@@ -107,15 +109,11 @@ For anything else, or if the user changed it:
   barkdown --why '${quoted(path)}' 'The reason, in one sentence' --at 'words of the part' --at 'words of another'"
 }
 
-priv fn report(config: str, path: str, text: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
-    let .Ok(why) = try barkdown.review.progress(barkdown.review.folder_of(config, path), text) else { return failed(NO_ROOM) }
-    if why.is_empty() { 0 } else { failed(why) }
-}
-
-/// Everything on standard input.
-priv fn read_input() -> Option<str> needs { std.sys.Stdio } {
+/// What was `given`, or else everything on standard input.
+priv fn given_or_read(given: Option<str>) -> Option<str> needs { std.sys.Stdio } {
+    if given is .Some(_) { return given.clone() }
     let raw = std.bytes.Bytes.new()
-    while (try { std.sys.Stdio.read_in(mut raw)? } catch { std.sys.IoError { .. } => 0 }) > 0 {}
+    while (try { std.sys.Stdio.read_in(mut raw)? } catch { std.sys.IoError { .. } => return .None }) > 0 {}
     let text: Option<str> = try raw.to_str()
     text
 }

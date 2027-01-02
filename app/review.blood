@@ -32,19 +32,17 @@ priv fn on_review(mut app: barkdown.state.App, move msg: barkdown.view.ReviewMsg
             work = .Some(.KeepNotes)
         }
         // What is half written counts too.
-        .Done => if r.add() && r.unanswered() > 0 || !was_warned && barkdown.view.has_to_send(app, r) && !barkdown.view.what_is_open(app, r).is_empty() {
-            r.is_warned = true
-            work = .Some(.KeepNotes)
-        } else { work = .Some(.FinishReview) }
+        .Done => {
+            let was_added = r.add()
+            let end = r.ending(app.file().doc.blocks)
+            r.is_warned = was_added && end.questions > 0 || !was_warned && end.has_news() && end.decisions + end.questions > 0
+            work = .Some(if r.is_warned { .KeepNotes } else { .FinishReview })
+        }
         .Stay => ()
         .Show { number, round } => {
             r.lit = .Some((number, round))
-            // The reasons are about the last round that was sent.
-            let last = if r.notes.done { 0 } else if r.rounds.is_empty() { 0 } else { r.rounds[0].number }
-            let origins = if round == last && (round > 0 || r.notes.done) { std.mem.take(mut r.origins) } else { [] }
-            for n in r.notes.list { if round == 0 && n.number == number { show_place(mut app.files[app.active], n, origins) } }
-            for o in r.rounds { for n in o.notes { if o.number == round && n.number == number { show_place(mut app.files[app.active], n, origins) } } }
-            if r.origins.is_empty() { r.origins = move origins }
+            let origins = if r.changed_round() == .Some(round) { r.origins.clone() } else { [] }
+            if r.note(number, round) is .Some(n) { show_place(mut app.files[app.active], n, origins) }
         }
         .Light { number, round } => {
             r.lit = .Some((number, round))
@@ -86,8 +84,8 @@ priv fn show_place(mut f: barkdown.state.OpenFile, note: barkdown.review.Note, o
         // or the first in its block.
         let k: Option<u64> = .None
         for run in 0..c.runs.len() { if k is .None && origins.any({ o => o.comment == note.number && o.fits(c.words_in(run, f.doc.text)) }) { k = .Some(run) } }
-        for run in 0..c.runs.len() { if k is .None && c.marks[c.runs[run].from..c.runs[run].to].any({ m => m.block == block && m.start <= at && at <= m.end }) { k = .Some(run) } }
-        for run in 0..c.runs.len() { if k is .None && c.marks[c.runs[run].from..c.runs[run].to].any({ m => m.block == block }) { k = .Some(run) } }
+        if k is .None { k = c.runs.find_index({ r => c.marks[r.from..r.to].any({ m => m.block == block && m.start <= at && at <= m.end }) }) }
+        if k is .None { k = c.runs.find_index({ r => c.marks[r.from..r.to].any({ m => m.block == block }) }) }
         if k is .Some(run) && !c.is_rewritten {
             c.at = .Some(run)
             at = c.marks[c.runs[run].from].start
@@ -144,32 +142,29 @@ priv fn item_at(items: Vec<barkdown.blocks.Item>, at: u64) -> Option<u64> {
 /// True when there is something new to show. `now_ns` is the clock of the window.
 pub fn follow_review(mut app: barkdown.state.App, now_ns: u64) -> bool needs { std.sys.Fs } {
     let .Some(folder) = review_folder(app, app.active) else { return false }
-    let was_on = app.file().review is .Some(_)
-    let was_at = if app.file().review is .Some(r) { r.place() } else { "" }
-    let waiting = if app.file().review is .Some(r) { r.unanswered() } else { 0 }
+    // Asked through `app.file()`, each of these would copy the whole review.
+    let was_on = app.files[app.active].review is .Some(_)
+    let (was_at, waiting) = if app.files[app.active].review is .Some(r) { (r.place(), r.unanswered()) } else { ("", 0u64) }
     let changed = barkdown.review.look(mut app.files[app.active].review, folder, now_ns)
-    if app.file().review is .Some(_) { keep_draft(mut app) }
     if move std.mem.replace(mut app.files[app.active].review, .None) is .Some(r) {
+        // One that the reader began knows all that already, wherever it is now.
+        let is_another = if was_on { !was_at.is_empty() && r.place() != was_at } else { true }
+        // It is written again in a second, or when the note is done.
+        let _ = (try r.keep_draft()).is_ok()
         // Without that, what the agent wrote meanwhile counts as the reader's.
-        if r.place() != was_at && (try r.opened(app.file().doc.text)).is_err() { app.status = "The review could not be kept up to date" }
+        if is_another && (try r.opened(app.file().doc.text)).is_err() { app.status = "The review could not be kept up to date" }
+        // It may be out of sight by now.
+        let is_answered = r.unanswered() < waiting
         app.files[app.active].review = .Some(move r)
+        if !was_on { app.set_reading(true) }
+        if is_answered { app.status = "The agent answered" }
     }
     // Only once: from then on the window knows who changed what.
     if !std.mem.replace(mut app.files[app.active].is_compared, true) && barkdown.review.known_of(folder) is .Some(known) {
-        app.files[app.active].changes = barkdown.changes.compare_to(known, app.file().doc.text)
+        app.files[app.active].changes = barkdown.changes.compare_parts(known, barkdown.changes.parts_in(app.file().doc.text, app.file().doc.blocks))
         changed = true
     }
-    if !was_on && app.file().review is .Some(_) { app.set_reading(true) }
-    // It may be out of sight by now.
-    if app.file().review is .Some(r) && r.unanswered() < waiting { app.status = "The agent answered" }
     changed
-}
-
-priv fn keep_draft(mut app: barkdown.state.App) needs { std.sys.Fs } {
-    let .Some(r) = std.mem.replace(mut app.files[app.active].review, .None) else { return }
-    // It is written again in a second, or when the note is done.
-    let _ = (try r.keep_draft()).is_ok()
-    app.files[app.active].review = .Some(move r)
 }
 
 /// Opens the panel where no agent asked for it.
@@ -206,7 +201,10 @@ priv fn leave_review(mut app: barkdown.state.App, ix: u64) needs { std.sys.Fs } 
 priv fn move_review(mut app: barkdown.state.App, ix: u64, path: str) -> bool needs { std.sys.Fs } {
     let .Some(r) = std.mem.replace(mut app.files[ix].review, .None) else { return true }
     let is_moved = (try r.move_to(barkdown.review.folder_of(app.settings_file.path, path))).is_ok()
+    let goes_along = is_moved && r.is_own
     app.files[ix].review = .Some(move r)
+    // What was written since the last save went into the new file as well.
+    if goes_along { remember_own(mut app, ix) }
     is_moved
 }
 
@@ -217,10 +215,27 @@ priv fn remember_own(mut app: barkdown.state.App, ix: u64) needs { std.sys.Fs } 
     let text = app.files[ix].doc.text.clone()
     let is_kept = if app.files[ix].review is .Some(r) { (try r.saw(text)).is_ok() } else { true }
     if barkdown.review.was_read(folder) {
-        let known = if app.files[ix].changes is .Some(c) { c.known_in(text) } else { barkdown.changes.all_parts(text) }
+        let known = if app.files[ix].changes is .Some(c) { c.known_in(text, app.files[ix].doc.blocks) } else { barkdown.changes.all_parts(text) }
         is_kept = (try barkdown.review.remember(folder, known)).is_ok() && is_kept
     }
     if !is_kept { tell(mut app, ix, "The review could not be kept up to date") }
+}
+
+/// Keeps the notes of the file at `ix` before it goes. False when that fails, but
+/// only once: nobody is to be locked in by a full disk.
+priv fn can_leave_review(mut app: barkdown.state.App, ix: u64) -> bool needs { std.sys.Fs } {
+    let .Some(r) = std.mem.replace(mut app.files[ix].review, .None) else { return true }
+    // What is half written is kept too.
+    if !r.notes.done { let _ = r.rescue() }
+    let is_kept = r.notes.done || (try r.keep()).is_ok()
+    let can = is_kept || r.is_told
+    r.is_told = !is_kept
+    app.files[ix].review = .Some(move r)
+    if !can {
+        app.turn_to(ix)
+        app.status = "Your notes could not be saved. Close again to leave without them"
+    }
+    can
 }
 
 priv fn keep_notes(mut app: barkdown.state.App, ix: u64) needs { std.sys.Fs } {
@@ -236,14 +251,13 @@ priv fn finish_review(mut app: barkdown.state.App, ix: u64) needs { std.sys.Fs, 
     if app.files[ix].doc.file.dirty { save(mut app, ix) }
     if app.files[ix].doc.file.dirty { return }
     let .Some(r) = std.mem.replace(mut app.files[ix].review, .None) else { return }
-    let open = barkdown.view.what_is_open(app, r)
-    r.is_yes = barkdown.view.would_agree(app, r)
+    let end = r.ending(app.files[ix].doc.blocks)
+    r.is_yes = end.is_yes()
     let is_heard = r.has_agent()
-    let is_yes = r.is_yes
     let is_sent = (try r.finish(app.files[ix].doc.text)).is_ok()
     // What was new is read now.
     if is_sent { app.files[ix].changes = .None }
     // The panel goes on to say what becomes of it.
     app.files[ix].review = .Some(move r)
-    tell(mut app, ix, if !is_sent { "Not sent: the notes could not be saved" } else if !is_heard { "Sent, and kept until an agent asks" } else if is_yes { "Sent, the agent knows that you agree" } else if open.is_empty() { "Sent" } else { "Sent, with ${open} open" })
+    tell(mut app, ix, if !is_sent { "Not sent: the notes could not be saved" } else if !is_heard { "Sent, and kept until an agent asks" } else if end.is_yes() { "Sent, the agent knows that you agree" } else if end.open().is_empty() { "Sent" } else { "Sent, with ${end.open()} open" })
 }

@@ -13,28 +13,24 @@ priv const SEEN: str = "seen.md"
 
 priv fn lines_of(text: str) -> str { barkdown.source.unix_lines_if_all(text) }
 
-priv fn decisions_of(text: str) -> Vec<Decision> { decisions_in(barkdown.blocks.parse_blocks(text)) }
-
 pub fn Given.of(text: str) -> Given {
     let t = lines_of(text)
-    Given { parts: barkdown.changes.all_parts(t), decisions: decisions_of(t) }
+    Given { parts: barkdown.changes.all_parts(t), decisions: decisions_in(barkdown.blocks.parse_blocks(t)) }
 }
 
 /// The agent, or another program, changed the text from `before` to `after`.
 pub fn Given.changed(mut g: Given, before: str, after: str) {
     let (old, new) = (lines_of(before), lines_of(after))
     if old == new { return }
-    let (was, now) = (decisions_of(old), decisions_of(new))
-    let decisions: Vec<Decision> = []
-    for d in now {
+    // Reading a long text takes the most time of all this, so once each.
+    let (old_blocks, new_blocks) = (barkdown.blocks.parse_blocks(old), barkdown.blocks.parse_blocks(new))
+    let (was, now) = (decisions_in(old_blocks), decisions_in(new_blocks))
+    for d in mut now {
         // Ticked by the reader, and left like that.
-        let first = g.decisions.find_index({ x => x.title == d.title })
-        let is_theirs = first is .Some(_) && was.any({ x => x == d })
-        let from = if is_theirs { g.decisions[first ?? 0].chosen.clone() } else { d.chosen.clone() }
-        decisions.push(Decision { title: d.title.clone(), takes_any: d.takes_any, chosen: from })
+        if was.contains(d) && g.decisions.find_index({ x => x.title == d.title }) is .Some(k) { d.chosen = g.decisions[k].chosen.clone() }
     }
-    g.parts = barkdown.changes.without(g.parts, old, new)
-    g.decisions = move decisions
+    g.parts = barkdown.changes.without(g.parts, old, old_blocks, new, new_blocks)
+    g.decisions = move now
 }
 
 /// What the reader decided, with the text as it is in `blocks`.

@@ -12,8 +12,7 @@ priv const MANY: u64 = 2500
 priv const NEAR: u64 = 6
 
 pub struct Changes {
-    /// The parts of the text as it was last read, and as the other program left it.
-    old: Vec<str>
+    /// The parts of the text as the other program left it.
     new: Vec<str>
     found: Vec<Found>
     /// Nearly all of it is new, so that marks say nothing.
@@ -26,20 +25,26 @@ pub struct Changes {
     pub runs: Vec<Run> = []
     /// For each reason that is known, some words of every part it is about.
     reasons: Vec<Vec<str>> = []
-    /// The stretch that was gone to last, and the one whose balloon is open.
+    /// The stretch that was gone to last.
     pub at: Option<u64> = .None
-    pub open: Option<u64> = .None
-    /// The one that the pointer is on and since when, and since when it is on neither
-    /// the line nor the balloon.
-    pub near: Option<u64> = .None
-    pub since: u64 = 0
-    pub left: Option<u64> = .None
-    /// Where a long one was pointed at, below its upper end; how much higher than
-    /// usual the balloon is, and the draws until that is known.
-    pub open_at: f32 = 0.0
+    pub balloon: Pointed = .Nowhere
+}
+
+/// The stretch that the pointer is on and since when, or the balloon that came of it.
+@derive(Copy)
+pub enum Pointed { Nowhere, Near { k: u64, since: u64 }, Open(Balloon) }
+
+/// The balloon of stretch `k`, pointed at `at` below its upper end.
+@derive(Copy)
+pub struct Balloon {
+    pub k: u64
+    pub at: f32
+    /// How much higher than usual it is, and the draws until that is known.
     pub lift: f32 = 0.0
-    pub unplaced: u64 = 0
-    /// What is selected in the balloon, from where the pointer was pressed to where it is.
+    pub unplaced: u8 = 3
+    /// Since when the pointer is on neither the line nor the balloon.
+    pub left: Option<u64> = .None
+    /// What is selected in it, from where the pointer was pressed to where it is.
     pub selection: Option<(u64, u64)> = .None
     pub is_selecting: bool = false
 }
@@ -66,19 +71,22 @@ pub struct Mark {
 priv fn texts(text: str, parts: Vec<Part>) -> Vec<str> { [text[p.start..p.end].clone() for p in parts] }
 
 /// The parts of a text that is in no document.
-pub fn all_parts(text: str) -> Vec<str> { texts(text, parts_of(text, barkdown.blocks.parse_blocks(text))) }
+pub fn all_parts(text: str) -> Vec<str> { parts_in(text, barkdown.blocks.parse_blocks(text)) }
 
-/// What changed from `old` to `new`; `.None` when that is nothing.
-pub fn compare(old: str, new: str) -> Option<Changes> { if old == new { .None } else { compare_parts(all_parts(old), all_parts(new)) } }
-
-/// The same, when just the parts of what was before are known.
-pub fn compare_to(known: Vec<str>, new: str) -> Option<Changes> { compare_parts([k.clone() for k in known], all_parts(new)) }
+/// The same when its blocks are known. Reading a long text takes the most time here.
+pub fn parts_in(text: str, blocks: Vec<barkdown.blocks.Block>) -> Vec<str> { texts(text, parts_of(text, blocks)) }
 
 /// The parts of `after` without what was written from `given` to `before`, which are
-/// two states of the same text.
-pub fn without(given: Vec<str>, before: str, after: str) -> Vec<str> { if compare_to(given, before) is .Some(c) { c.known_in(after) } else { all_parts(after) } }
+/// two states of the same text with the blocks `was` and `now`.
+pub fn without(given: Vec<str>, before: str, was: Vec<barkdown.blocks.Block>, after: str, now: Vec<barkdown.blocks.Block>) -> Vec<str> {
+    if compare_parts(given, parts_in(before, was)) is .Some(c) { c.known_in(after, now) } else { parts_in(after, now) }
+}
 
-priv fn compare_parts(move before: Vec<str>, move now: Vec<str>) -> Option<Changes> {
+/// What changed from the parts `before` to the text `new`; `.None` when that is nothing.
+pub fn compare_to(before: Vec<str>, new: str) -> Option<Changes> { compare_parts(before, all_parts(new)) }
+
+/// The same between two lists of parts.
+pub fn compare_parts(before: Vec<str>, move now: Vec<str>) -> Option<Changes> {
     let same = aligned(before, now)
     let found: Vec<Found> = []
     let (i, k) = (0u64, 0u64)
@@ -107,17 +115,17 @@ priv fn compare_parts(move before: Vec<str>, move now: Vec<str>) -> Option<Chang
     let touched: u64 = 0
     for f in found { if !f.is_gone { touched += 1 } }
     let is_rewritten = now.len() > 5 && touched.to_f32() > MOST * now.len().to_f32()
-    .Some(Changes { old: move before, new: move now, found, is_rewritten })
+    .Some(Changes { new: move now, found, is_rewritten })
 }
 
-/// The same once another program changed the text again, from `theirs` to `new`.
+/// The same once another program changed the text again, from `theirs` to one
+/// with the parts `now`.
 /// What the user had written by then is part of what they know.
-pub fn Changes.again(c: Changes, theirs: str, new: str) -> Option<Changes> { compare_parts(c.known_in(theirs), all_parts(new)) }
+pub fn Changes.again(c: Changes, theirs: str, move now: Vec<str>) -> Option<Changes> { compare_parts(c.known_in(theirs, barkdown.blocks.parse_blocks(theirs)), move now) }
 
-/// The parts of `text` as the user knows them: with what they wrote, and without
-/// what another program changed.
-pub fn Changes.known_in(c: Changes, text: str) -> Vec<str> {
-    let blocks = barkdown.blocks.parse_blocks(text)
+/// The parts of `text`, which has `blocks`, as the user knows them: with what they
+/// wrote, and without what another program changed.
+pub fn Changes.known_in(c: Changes, text: str, blocks: Vec<barkdown.blocks.Block>) -> Vec<str> {
     let parts = parts_of(text, blocks)
     let marks = c.marks_in(text, blocks)
     let out: Vec<str> = []
@@ -147,7 +155,7 @@ pub fn Changes.follow(mut c: Changes, doc: barkdown.document.Document, reasons: 
     let runs = runs_of(marks, doc, reasons)
     if runs != c.runs {
         c.at = .None
-        c.fold()
+        c.balloon = .Nowhere
     }
     c.runs = move runs
     c.marks = move marks
@@ -165,10 +173,13 @@ priv fn Changes.marks_in(c: Changes, text: str, blocks: Vec<barkdown.blocks.Bloc
     let now = texts(text, parts)
     let same = aligned(c.new, now)
     let marks: Vec<Mark> = []
+    // The first part that is still there of those from `f.at` on. Both go in the
+    // order of the text, so it only moves ahead.
+    let part: u64 = 0
     for f in c.found {
         if f.is_gone && is_back(f.was, now, same) { continue }
-        let k = same.find_index({ s => if s is .Some(at) { at == f.at || f.is_gone && at > f.at } else { false } })
-        if k is .Some(part) {
+        while part < same.len() && (same[part] is .None || (same[part] ?? 0) < f.at) { part += 1 }
+        if part < same.len() && (f.is_gone || same[part] == .Some(f.at)) {
             let p = parts[part]
             marks.push(Mark { part, block: p.block, start: p.start, end: if f.is_gone { p.start } else { p.end }, was: f.was.clone(), is_gone: f.is_gone })
         } else if f.is_gone && !blocks.is_empty() {
@@ -182,8 +193,11 @@ priv fn Changes.marks_in(c: Changes, text: str, blocks: Vec<barkdown.blocks.Bloc
 /// Whether any of `words` is in `text`. Line ends and indents make no difference.
 pub fn has_any(text: str, words: Vec<str>) -> bool {
     let all = one_spaced(text)
-    words.any({ w => all.contains(one_spaced(w)) })
+    spaced(words).any({ w => all.contains(w) })
 }
+
+/// The same for each of `words`, without the empty ones, which would be in any text.
+priv fn spaced(words: Vec<str>) -> Vec<str> { [one_spaced(w) for w in words if !w.trim().is_empty()] }
 
 /// `text` in one line, with one blank between words.
 pub fn one_spaced(text: str) -> str { std.text.join(text.split_whitespace(), " ") }
@@ -193,7 +207,7 @@ priv fn Mark.words(m: Mark, text: str) -> str { if m.is_gone { m.was.clone() } e
 
 /// Parts that touch are one stretch, until a new section or another reason begins.
 priv fn runs_of(marks: Vec<Mark>, doc: barkdown.document.Document, reasons: Vec<Vec<str>>) -> Vec<Run> {
-    let wanted: Vec<Vec<str>> = [[one_spaced(w) for w in words] for words in reasons]
+    let wanted: Vec<Vec<str>> = [spaced(words) for words in reasons]
     let out: Vec<Run> = []
     // The reasons for the stretch so far, and the level of the new heading that it
     // began with, 0 without one.
@@ -222,29 +236,11 @@ priv fn runs_of(marks: Vec<Mark>, doc: barkdown.document.Document, reasons: Vec<
     out
 }
 
-/// Closes the balloon.
-pub fn Changes.fold(mut c: Changes) {
-    c.open = .None
-    c.selection = .None
-    c.is_selecting = false
-    c.left = .None
-    c.near = .None
-}
-
-/// Opens the balloon of stretch `k`, pointed at `y` below its upper end.
-pub fn Changes.show(mut c: Changes, k: u64, y: f32) {
-    c.fold()
-    c.open = .Some(k)
-    c.open_at = y
-    c.lift = 0.0
-    c.unplaced = 3
-}
-
 /// Selects in the balloon, from offset `at` of its text on, or from before up to it.
 pub fn Changes.select(mut c: Changes, at: u64, extend: bool) {
-    let from = if extend && c.selection is .Some((a, _)) { a } else { at }
-    c.selection = .Some((from, at))
-    c.is_selecting = true
+    let .Open(b) = c.balloon else { return }
+    let from = if extend && b.selection is .Some((a, _)) { a } else { at }
+    c.balloon = .Open(Balloon { selection: .Some((from, at)), is_selecting: true, ..b })
 }
 
 /// The words of stretch `k`: what is new in `text`, and what was taken out.

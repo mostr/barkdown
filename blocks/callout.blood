@@ -30,20 +30,11 @@ priv fn callout_named(line: str) -> Option<(Callout, u64)> {
 /// without the `>`.
 pub fn callout_word(line: str) -> Option<u64> { if callout_named(line) is .Some((_, len)) { .Some(len) } else { .None } }
 
-/// What makes a quote a callout, and what is left of its first paragraph.
-priv struct Found { kind: Callout, label: Vec<Run>, apart: bool, rest: Vec<Run> = [] }
-
 /// `node` as a callout if it is a quote that is one. `src` is the source of its
 /// block. Only for blocks on their own: GitHub has none in lists and quotes.
-priv fn with_callout(move node: Node, src: str) -> Node {
-    let .Some(found) = find_callout(node, src) else { return node }
-    let .Quote { children } = move node else { return .Rule }
-    // Without text of its own the paragraph is gone; a title may be all there is.
-    if found.rest.is_empty() { let _ = children.remove(0) ?? .Rule } else { children[0] = .Para { runs: found.rest } }
-    .Callout { kind: found.kind, label: found.label, apart: found.apart, children }
-}
+priv fn with_callout(move node: Node, src: str) -> Node { if callout_of(node, src) is .Some(c) { c } else { node } }
 
-priv fn find_callout(node: Node, src: str) -> Option<Found> {
+priv fn callout_of(node: Node, src: str) -> Option<Node> {
     let .Quote { children } = node else { return .None }
     if children.is_empty() { return .None }
     let .Para { runs } = children[0] else { return .None }
@@ -63,7 +54,10 @@ priv fn find_callout(node: Node, src: str) -> Option<Found> {
     let below = std.num.min(end + 1, src.len())
     let next = barkdown.source.line_end(src, below)
     let apart = src[barkdown.source.quote_end(src, below, next)..next].trim().is_empty()
-    .Some(Found { kind, label, apart, rest })
+    // Without text of its own the paragraph is gone; a title may be all there is.
+    let body: Vec<Node> = if rest.is_empty() { [] } else { [.Para { runs: rest }] }
+    for c in children[1..] { body.push(c.clone()) }
+    .Some(.Callout { kind, label, apart, children: body })
 }
 
 /// The runs of a title between `from` and `to`, in bold and without the blanks

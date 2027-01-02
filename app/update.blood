@@ -84,14 +84,14 @@ priv fn on_changes(mut f: barkdown.state.OpenFile, msg: barkdown.view.ChangesMsg
     match msg {
         .Next => if !c.is_rewritten && !c.runs.is_empty() {
             let at = if c.at is .Some(k) { (k + 1) % c.runs.len() } else { 0 }
-            c.fold()
+            c.balloon = .Nowhere
             c.at = .Some(at)
             f.doc.point_at(c.marks[c.runs[at].from].start)
             f.scroll.to_caret = true
             f.scroll.to_change = 4
         }
         .Select { at, extend } => c.select(at, extend)
-        .Selected => c.is_selecting = false
+        .Selected => if c.balloon is .Open(b) { c.balloon = .Open(barkdown.changes.Balloon { is_selecting: false, ..b }) }
         .Clear => return
     }
     f.changes = .Some(move c)

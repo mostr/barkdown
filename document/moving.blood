@@ -168,7 +168,8 @@ pub fn Document.leave_marks(mut d: Document, left_from: Option<(u64, u64)>) {
 priv fn hides_marks(d: Document) -> bool {
     let .Some(e) = d.editor else { return false }
     if e.has_selection() || e.is_gap() || e.is_code() { return false }
-    e.block >= d.blocks.len() || !(d.blocks[e.block].node.is_code() || d.blocks[e.block].node is .Raw { .. })
+    if e.block < d.blocks.len() && (d.blocks[e.block].node.is_code() || d.blocks[e.block].node is .Raw { .. }) { return false }
+    !barkdown.source.is_fenced(e.text, barkdown.source.line_start(e.text, e.sel.caret))
 }
 
 /// Puts the caret on the heading that the link fragment `slug` names.

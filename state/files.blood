@@ -39,7 +39,7 @@ pub struct OpenFile {
     pub folds: Folds = Folds {}
     /// Words that are lit up for a moment, as the user asked where they are.
     pub light: Option<Light> = .None
-    /// An agent asked for this file to be read.
+    /// The file is read with an agent, or the user began a review of it.
     pub review: Option<barkdown.review.Review> = .None
     /// The file on disk as it was last read in the background.
     pub seen: Option<barkdown.paths.Stamp> = .None
@@ -84,8 +84,9 @@ pub fn App.switch_to(mut app: App, ix: u64) {
 
 /// Auto-save: has the edits of the file being shown written, now that the user
 /// leaves it. An untitled one has nowhere to go, and while a question about
-/// unsaved text is up, that decides.
+/// unsaved text is up, that decides. What is being written in a review is kept in any case.
 pub fn App.save_left(mut app: App) {
+    if app.files[app.active].review is .Some(r) && r.draft is .Some(_) { app.queue(.KeepNotes) }
     if app.config.autosave && app.leaving is .None && app.file().doc.file.dirty && app.file().doc.file.path is .Some(_) { app.queue(.Save) }
 }
 
@@ -144,7 +145,9 @@ pub fn OpenFile.is_safe(f: OpenFile) -> bool {
 /// Marks what is new in the text since it was `old`, just before another program
 /// changed it, and keeps what is marked already.
 pub fn OpenFile.mark_changes(mut f: OpenFile, old: str) {
-    f.changes = if move std.mem.replace(mut f.changes, .None) is .Some(c) { c.again(old, f.doc.text) } else { barkdown.changes.compare(old, f.doc.text) }
+    // The document was read when it was loaded.
+    let now = barkdown.changes.parts_in(f.doc.text, f.doc.blocks)
+    f.changes = if move std.mem.replace(mut f.changes, .None) is .Some(c) { c.again(old, move now) } else { barkdown.changes.compare_parts(barkdown.changes.all_parts(old), move now) }
 }
 
 /// Keeps the marks in their places after an edit.

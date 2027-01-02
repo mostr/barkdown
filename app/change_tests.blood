@@ -94,19 +94,14 @@ test "in a review the lines show what changed since the last one, until it is se
     provide { std.sys.MemFs, ui.desktop.Host.Memory } {
         let (d, l) = reviewed(BRIEF.replace("[ ] here", "[x] here"))?
         assert !is_drawn(d, line_of(d, 0))
-        click(mut d, finish_id())
-        go_on(mut d)
+        press_end(mut d, "done")
         l.take()?
         // The agent works on it while Barkdown is closed.
         let after = BRIEF.replace("[ ] here", "[x] here").replace("one place", "two places")
         write("/brief.md", after)?
         let next = barkdown.review.listen(folder(), after)?
         next.beat()?
-        let app = barkdown.state.App {}
-        app.settings_file = barkdown.config.SettingsFile.new(CONFIG, app.config)
-        barkdown.app.open_all(mut app, ["/brief.md"])
-        let _ = barkdown.app.follow_review(mut app, 0)
-        let again = open_in(move app, 900.0, 700.0)
+        let again = reopened()
         assert beside(again, 0, "places.") && !is_drawn(again, line_of(again, 1)) && !is_drawn(again, pill("what"))
         assert text_of(again, barkdown.view.panel_id().child("in").child("changes").child("what")) == "1 change since you last read it"
         // Ticking a box is the reader's own.
@@ -115,8 +110,7 @@ test "in a review the lines show what changed since the last one, until it is se
         assert !is_drawn(again, line_of(again, 1))
         hit(mut again, .Escape, PLAIN)
         assert is_drawn(again, line_of(again, 0))
-        click(mut again, finish_id())
-        go_on(mut again)
+        press_end(mut again, "done")
         assert !is_drawn(again, line_of(again, 0))
     }
 }
@@ -196,23 +190,18 @@ test "the balloon names the comment that something was changed for, and leads to
         let text = "one is here\n\ntwo is here\n\nthree is here"
         let (d, l) = reviewed(text)?
         note_on(mut d, "two", false, "Say it better")
-        click(mut d, finish_id())
-        go_on(mut d)
+        press_end(mut d, "done")
         l.take()?
         let after = "one was here\n\ntwo is here\n\nthree was here and much better"
         assert barkdown.review.settle(folder(), 1, true, "Said it below", ["much better"])? == "" && barkdown.review.explain(folder(), "It is over", ["one was"])? == ""
-        write("/brief.md", after)?
-        let _ = barkdown.app.check_files(mut d.app)
-        go_on(mut d)
+        agent_writes(mut d, after)?
         assert barkdown.view.why_text(d.app, 0) == "**Why it changed:** It is over\n\n**Before:** one is here"
         assert barkdown.view.why_text(d.app, 1) == "**For your comment** “Say it better”\n\n**Agent:** Said it below\n\n**Before:** three is here"
         // The comment leads to what was changed for it, not to where it stands.
         click(mut d, card_id(1).child("text"))
         assert d.app.file().changes is .Some(c) && c.at == .Some(1)
         // The same in the next round, where the card is folded away.
-        let next = barkdown.review.listen(folder(), after)?
-        next.beat()?
-        go_on(mut d)
+        let _ = next_round(mut d)?
         point_line(mut d, 1)
         assert has_balloon(d)
         click(mut d, barkdown.view.why_id().child("in").index(1).child("card"))
@@ -224,12 +213,9 @@ test "two changes that touch have a line and a reason each" {
     provide { std.sys.MemFs, ui.desktop.Host.Memory } {
         let (d, l) = reviewed("one is here\n\ntwo is here\n\nlast")?
         note_on(mut d, "two", false, "Say it better")
-        click(mut d, finish_id())
-        go_on(mut d)
+        press_end(mut d, "done")
         l.take()?
-        write("/brief.md", "one is here\n\ntwo was here\n\n## New Door\n\nIt opens\n\nlast")?
-        let _ = barkdown.app.check_files(mut d.app)
-        go_on(mut d)
+        agent_writes(mut d, "one is here\n\ntwo was here\n\n## New Door\n\nIt opens\n\nlast")?
         // The agent says why only after it wrote the file.
         assert barkdown.review.settle(folder(), 1, true, "Said better", ["two was"])? == "" && barkdown.review.explain(folder(), "You asked for it", ["Door"])? == ""
         go_on(mut d)
@@ -242,8 +228,7 @@ test "what the user writes after sending is no change in the next round" {
     provide { std.sys.MemFs, ui.desktop.Host.Memory } {
         for is_restarted in [false, true] {
             let (d, l) = reviewed("one is here\n\ntwo is here\n\nthree is here")?
-            click(mut d, finish_id())
-            go_on(mut d)
+            press_end(mut d, "done")
             l.take()?
             d.app.files[0].doc.select(0, 3)
             let _ = d.app.files[0].doc.paste("ONE")
@@ -256,10 +241,7 @@ test "what the user writes after sending is no change in the next round" {
             let next = barkdown.review.listen(folder(), read("/brief.md"))?
             next.beat()?
             if is_restarted {
-                let app = barkdown.state.App {}
-                app.settings_file = barkdown.config.SettingsFile.new(CONFIG, app.config)
-                barkdown.app.open_all(mut app, ["/brief.md"])
-                d = open_in(move app, 900.0, 700.0)
+                d = reopened()
             }
             go_on(mut d)
             assert d.app.file().changes is .Some(c) && c.runs.len() == 1 && c.marks[0].was == "three is here"
@@ -304,11 +286,11 @@ test "the window loop opens the balloon by itself when the pointer rests, and cl
         for (x, y, is_open) in [(l.x + 3.0, l.y + 5.0, true), (-1.0f32, -1.0f32, false)] {
             post(mut r, mut app, ui.engine.EV_MOVE, (x * 16.0).to_i32(), (y * 16.0).to_i32())
             let until = ui.WindowHost.now_ns() + 5_000_000_000
-            while ui.WindowHost.now_ns() < until && (if app.file().changes is .Some(c) { c.open is .Some(_) } else { false }) != is_open { run_turns(mut r, mut app) }
-            assert app.file().changes is .Some(c) && (c.open is .Some(_)) == is_open
+            while ui.WindowHost.now_ns() < until && (if app.file().changes is .Some(c) { c.balloon is .Open(_) } else { false }) != is_open { run_turns(mut r, mut app) }
+            assert app.file().changes is .Some(c) && (c.balloon is .Open(_)) == is_open
             // And it is there to be seen: only its first draws are hidden.
             run_turns(mut r, mut app)
-            assert !is_open || app.file().changes is .Some(now) && now.unplaced == 0 && seen_at(mut r, barkdown.view.why_id()).0.h > 20.0
+            assert !is_open || app.file().changes is .Some(now) && now.balloon is .Open(b) && b.unplaced == 0 && seen_at(mut r, barkdown.view.why_id()).0.h > 20.0
         }
     }
 }
@@ -334,17 +316,13 @@ test "what the user writes is no change either after the panel is closed, a rest
         for is_restarted in [false, true] {
             let text = "- one is here\n\n  and goes on\n- [ ] two\n\nthree is here"
             let (d, l) = reviewed(text)?
-            click(mut d, finish_id())
-            go_on(mut d)
+            press_end(mut d, "done")
             l.take()?
             hit(mut d, .Char { ch: '2' }, CMD)
             go_on(mut d)
             write("/brief.md", text.replace("three is", "three was"))?
             if is_restarted {
-                let app = barkdown.state.App {}
-                app.settings_file = barkdown.config.SettingsFile.new(CONFIG, app.config)
-                barkdown.app.open_all(mut app, ["/brief.md"])
-                d = open_in(move app, 900.0, 700.0)
+                d = reopened()
             } else { let _ = barkdown.app.check_files(mut d.app) }
             go_on(mut d)
             // The agent's change is marked, as the user has not seen it.

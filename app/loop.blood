@@ -68,8 +68,8 @@ priv fn run(move app: barkdown.state.App, name: [u8]) -> u8 needs { Mac, ui.Wind
     0
 }
 
-/// How long the loop may sleep, in milliseconds: until the scrollbar has to hide,
-/// in `rest`, or it is time to look at the file.
+/// How long the loop may sleep, in milliseconds: until something has to change on the
+/// screen, in `rest`, or it is time to look at the file.
 fn sleep_ms(rest: Option<u64>) -> u64 { std.num.min(rest ?? LOOK_EVERY_NS, LOOK_EVERY_NS) / 1_000_000 + 1 }
 
 fn show_window(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, app: barkdown.state.App) needs { ui.WindowHost } {

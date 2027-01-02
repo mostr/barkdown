@@ -122,7 +122,7 @@ pub enum ReviewMsg {
     Send
     Cancel
     Done
-    /// Not done after all, or a click on what is no part of the page.
+    /// Not done after all.
     Stay
     /// A note in the panel, by its number, and the round when it is an earlier one
     /// than this, 0: shows its place, opens it to change it,

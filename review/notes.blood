@@ -89,9 +89,24 @@ priv fn round_before(reading: str) -> str {
     std.path.join(std.path.parent(reading) ?? "/", "${number - std.num.min(number, 1)}")
 }
 
+/// What the reader sends when they are done, and what that leaves open.
+pub struct Ending { pub made: Vec<Decision>, pub comments: u64, pub decisions: u64, pub questions: u64 }
+
+/// Whether there is more to send than that the reader is done.
+pub fn Ending.has_news(e: Ending) -> bool { e.comments > 0 || !e.made.is_empty() }
+
 /// Whether being done means yes, which the button says, and the agent is told: with
 /// nothing to send and nothing left open.
-pub fn is_yes(comments: u64, made: u64, open: u64, unanswered: u64) -> bool { comments + made + open + unanswered == 0 }
+pub fn Ending.is_yes(e: Ending) -> bool { !e.has_news() && e.decisions + e.questions == 0 }
+
+/// What it leaves open: "2 decisions, 1 question without an answer", or "".
+pub fn Ending.open(e: Ending) -> str {
+    let parts: Vec<str> = []
+    if e.decisions > 0 { parts.push("${e.decisions} decision${if e.decisions == 1 { "" } else { "s" }}") }
+    if e.questions > 0 { parts.push("${e.questions} question${if e.questions == 1 { "" } else { "s" }} without an answer") }
+    std.text.join(parts, ", ")
+}
+
 /// In the folder of the brief: the number of the newest reading, and a number that
 /// grows for as long as an agent listens.
 priv const NEWEST: str = "newest"
@@ -111,15 +126,18 @@ priv fn fate_file(number: u64) -> str { "fate-${number}" }
 priv const DONE: str = "done"
 priv const NOT_DONE: str = "not done"
 
-/// Reads what became of the comments in `list`. True when that is new.
-priv fn read_fates(mut list: Vec<Note>, reading: str) -> bool needs { std.sys.Fs } {
+/// Adds to the notes in `list` what the agent said: the answers, and what became of
+/// the comments. True when any of it is new.
+priv fn read_answers(mut list: Vec<Note>, reading: str) -> bool needs { std.sys.Fs } {
     let changed = false
     for note in mut list {
-        if note.asks { continue }
-        let .Some(text) = text_at(reading, fate_file(note.number)) else { continue }
-        let end = std.text.skip_bytes(text, 0) { b => b != '\n' }
-        let fate: Fate = if text[0..end] == DONE { .Done } else { .NotDone }
-        let said = text[std.num.min(end + 1, text.len())..].trim().clone()
+        let .Some(text) = text_at(reading, if note.asks { reply_file(note.number) } else { fate_file(note.number) }) else { continue }
+        let (fate, said) = (note.fate, text.clone())
+        if !note.asks {
+            let end = std.text.skip_bytes(text, 0) { b => b != '\n' }
+            fate = if text[0..end] == DONE { .Done } else { .NotDone }
+            said = text[std.num.min(end + 1, text.len())..].trim().clone()
+        }
         if fate == note.fate && said == note.answer { continue }
         note.fate = fate
         note.answer = said
@@ -131,14 +149,8 @@ priv fn read_fates(mut list: Vec<Note>, reading: str) -> bool needs { std.sys.Fs
 /// The notes of the reading in the folder `reading`, with all that came back.
 priv fn settled_notes(reading: str) -> Vec<Note> needs { std.sys.Fs } {
     let notes = notes_in(reading)
-    settle_in(mut notes.list, reading)
+    let _ = read_answers(mut notes.list, reading)
     move notes.list
-}
-
-/// Adds what came back to the notes in `list`.
-priv fn settle_in(mut list: Vec<Note>, reading: str) needs { std.sys.Fs } {
-    for note in mut list { if note.asks { note.answer = text_at(reading, reply_file(note.number)) ?? "" } }
-    let _ = read_fates(mut list, reading)
 }
 
 /// The text of a file; `.None` when there is none.
@@ -152,6 +164,14 @@ priv fn text_at(folder: str, name: str) -> Option<str> needs { std.sys.Fs } {
 priv fn put(folder: str, name: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
     std.sys.Fs.make_dir_all(folder)?
     barkdown.paths.write_text(std.path.join(folder, name), text)?
+}
+
+/// The same for what the window writes again every second while the reader types.
+/// `put` waits until the disk has it for good, which takes 10 ms and more. After a
+/// power cut this may be the text of a moment before, but it is a whole one.
+priv fn put_soon(folder: str, name: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(folder)?
+    std.sys.Fs.write_durable(std.path.join(folder, name), std.bytes.of_str(text), .Ordered)?
 }
 
 /// The folder of the newest reading of the brief that `folder` is for.
@@ -188,7 +208,7 @@ priv fn question_in(runs: Vec<barkdown.blocks.Run>) -> Option<(str, bool)> {
 priv fn Decision.is_open(d: Decision) -> bool { d.chosen.is_empty() || !d.takes_any && d.chosen.len() > 1 }
 
 /// The decisions in `blocks` that have any boxes.
-pub fn decisions_in(blocks: [barkdown.blocks.Block]) -> Vec<Decision> {
+priv fn decisions_in(blocks: [barkdown.blocks.Block]) -> Vec<Decision> {
     let out: Vec<Decision> = []
     let (title, takes_any) = ("", false)
     let has_box = false
@@ -265,10 +285,6 @@ pub fn open_decisions(blocks: [barkdown.blocks.Block]) -> Vec<str> { [d.title.cl
 
 /// Those of `now` that were made, or made in another way, since they were as in
 /// `given`.
-pub fn made_since(now: Vec<Decision>, given: Vec<Decision>) -> Vec<Decision> {
-    let out: Vec<Decision> = []
-    for d in now { if !d.is_open() && !given.any({ g => g == d }) { out.push(Decision { title: d.title.clone(), takes_any: d.takes_any, chosen: d.chosen.clone() }) } }
-    out
-}
+priv fn made_since(now: Vec<Decision>, given: Vec<Decision>) -> Vec<Decision> { [d.clone() for d in now if !d.is_open() && !given.contains(d)] }
 
 pub fn Decision.text(d: Decision) -> str { "${d.title}${if d.title.ends_with("?") { "" } else { ":" }} ${std.text.join(d.chosen, ", ")}" }

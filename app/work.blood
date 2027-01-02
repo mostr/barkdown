@@ -22,7 +22,7 @@ pub fn perform(mut app: barkdown.state.App, job: barkdown.state.Job) needs { std
         .KeepMine => save(mut app, ix, true)
         .LoadTheirs => {
             let taken = app.files[ix].doc.take_file()
-            if taken { followed_file(mut app.files[ix]) }
+            if taken { took_over(mut app, ix) }
             tell(mut app, ix, if taken { "Loaded the file - Cmd+Z brings yours back" } else { "The file cannot be read as text" })
         }
         .FollowLink(target) => follow_link(mut app, ix, target)
@@ -99,15 +99,7 @@ pub fn check_files(mut app: barkdown.state.App) -> bool needs { std.sys.Fs } {
         if i != app.active && !has_moved(mut app.files[i]) { continue }
         let news = app.files[i].doc.check_file()
         if news is .Reloaded {
-            followed_file(mut app.files[i])
-            let old = std.mem.take(mut app.files[i].doc.file.replaced)
-            app.files[i].mark_changes(old)
-            if move std.mem.replace(mut app.files[i].review, .None) is .Some(r) {
-                r.file_changed()
-                let is_kept = (try r.reloaded(old, app.files[i].doc.text)).is_ok()
-                if !is_kept { app.status = "The review could not be kept up to date" }
-                app.files[i].review = .Some(move r)
-            }
+            took_over(mut app, i)
             tell(mut app, i, "Reloaded: changed by another program")
         } else if news is .Conflict && i != app.active && app.files[i].doc.file.conflict {
             tell(mut app, i, "Changed by another program, you have edits too")
@@ -222,6 +214,17 @@ priv fn go_to_heading(mut app: barkdown.state.App, ix: u64, slug: str) {
     } else {
         app.status = "No heading called ${slug}"
     }
+}
+
+/// What another program wrote is in the document now, and is not the user's own.
+priv fn took_over(mut app: barkdown.state.App, ix: u64) needs { std.sys.Fs } {
+    followed_file(mut app.files[ix])
+    let old = std.mem.take(mut app.files[ix].doc.file.replaced)
+    app.files[ix].mark_changes(old)
+    let .Some(r) = std.mem.replace(mut app.files[ix].review, .None) else { return }
+    r.file_changed()
+    if (try r.reloaded(old, app.files[ix].doc.text)).is_err() { app.status = "The review could not be kept up to date" }
+    app.files[ix].review = .Some(move r)
 }
 
 /// The document took over the file's text: the block that had the keyboard may

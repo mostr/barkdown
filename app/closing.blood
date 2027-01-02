@@ -29,10 +29,12 @@ priv fn go_on_leaving(mut app: barkdown.state.App) needs { std.sys.Fs } {
     }
     match leaving.only {
         .Some(id) => if app.find_file(id) is .Some(ix) {
+            if !can_leave_review(mut app, ix) { return }
             leave_review(mut app, ix)
             app.remove(ix)
         }
         .None => {
+            for ix in 0..app.files.len() { if !can_leave_review(mut app, ix) { return } }
             for ix in 0..app.files.len() { leave_review(mut app, ix) }
             app.quit = true
         }

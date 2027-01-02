@@ -87,9 +87,9 @@ pub struct Kept { pub head: u64, pub tail: u64 }
 pub fn Node.has_diagram(n: Node) -> bool {
     match n {
         .Diagram { .. } => true
-        .Quote { children } => children.any({ c => c.has_diagram() })
+        .Quote { children } | .Callout { children, .. } => children.any({ c => c.has_diagram() })
         .List { items, .. } => items.any({ i => i.children.any({ c => c.has_diagram() }) })
-        _ => false
+        .Heading { .. } | .Para { .. } | .Code { .. } | .Raw { .. } | .Table { .. } | .Rule => false
     }
 }
 

@@ -102,6 +102,19 @@ pub fn is_fence(text: str, at: u64, end: u64) -> bool {
     line.starts_with("```") || line.starts_with("~~~")
 }
 
+/// Whether the line starting at `start` is in a fenced code block, as the editor
+/// draws it.
+pub fn is_fenced(text: str, start: u64) -> bool {
+    let inside = false
+    let at: u64 = 0
+    while at < start {
+        let end = line_end(text, at)
+        if is_fence(text, at, end) { inside = !inside }
+        at = end + 1
+    }
+    inside
+}
+
 pub fn skip_spaces(text: str, at: u64, end: u64) -> u64 { at + run_len(text, at, end, ' ') }
 
 /// How often `b` repeats from `at`.

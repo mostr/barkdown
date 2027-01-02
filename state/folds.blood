@@ -53,7 +53,7 @@ priv fn sections(doc: barkdown.document.Document) -> Vec<(u64, str, u64)> {
 }
 
 /// Brings what is out of sight up to date with the document.
-pub fn Folds.follow(mut f: Folds, doc: barkdown.document.Document) {
+fn Folds.follow(mut f: Folds, doc: barkdown.document.Document) {
     if f.version == .Some(doc.version) { return }
     f.version = .Some(doc.version)
     f.hidden = []
@@ -80,7 +80,7 @@ pub fn Folds.toggle(mut f: Folds, doc: barkdown.document.Document, ix: u64) {
 }
 
 /// Folds all sections, or opens all when any is folded. False without any.
-pub fn Folds.toggle_all(mut f: Folds, doc: barkdown.document.Document) -> bool {
+priv fn Folds.toggle_all(mut f: Folds, doc: barkdown.document.Document) -> bool {
     f.follow(doc)
     let all = sections(doc)
     f.keys = if f.heads.is_empty() { [(text.clone(), n) for (_, text, n) in all] } else { [] }
@@ -90,7 +90,7 @@ pub fn Folds.toggle_all(mut f: Folds, doc: barkdown.document.Document) -> bool {
 }
 
 /// Opens every section that block `ix` is out of sight in.
-pub fn Folds.reveal(mut f: Folds, doc: barkdown.document.Document, ix: u64) {
+priv fn Folds.reveal(mut f: Folds, doc: barkdown.document.Document, ix: u64) {
     f.follow(doc)
     if ix >= f.hidden.len() || !f.hidden[ix] { return }
     for head in f.heads.clone() { if head < ix && section_end(doc, head) > ix { f.toggle(doc, head) } }

@@ -219,6 +219,12 @@ test "Delete at the end of a quoted line takes the break and the > behind it" {
 }
 test "a > that is seen is deleted like any letter" {
     assert after("```\nx\n>‸y\n```", .Backspace) == "```\nx\n‸y\n```" && after("<div>\n> ‸y\n</div>", .Backspace) == "<div>\n>‸y\n</div>"
+    // Also in code inside a list, which is drawn as it is written.
+    assert after("- x\n\n  ```\n  > ‸y\n  ```", .Backspace) == "- x\n\n  ```\n  >‸y\n  ```"
+    assert after("- x\n\n  ```\n  > a‸\n  > b\n  ```", .Delete) == "- x\n\n  ```\n  > a‸  > b\n  ```"
+    assert after("- x\n\n  ```\n  > ‸y\n  ```", .Left) == "- x\n\n  ```\n  >‸ y\n  ```"
+    // Behind the code it is a quote again.
+    assert after("- x\n\n  ```\n  c\n  ```\n\n  > a\n  > ‸b", .Backspace) == "- x\n\n  ```\n  c\n  ```\n\n  > a‸b"
 }
 test "undo takes back a line removed from a quote" {
     let d = doc("> a\n>\n> ‸b")
@@ -241,4 +247,8 @@ test "Tab and Shift+Tab nest a list in a quote behind its >" {
     assert after_with("> - a\n>     - b‸", .Tab, SHIFT) == "> - a\n> - b‸" && after_with("> - a‸", .Tab, SHIFT) == "> - a‸"
     assert after("> - «a\n> - b»", .Tab) == ">     - «a\n>     - b»" && after_with(">     - «a\n>\n>     - b»", .Tab, SHIFT) == "> - «a\n>\n> - b»"
     assert after("> a‸", .Tab) == "> a    ‸"
+}
+
+test "Enter under a callout title after a bare quote marker" {
+    assert after(">\n> [!NOTE]‸\n> body", .Enter) == ">\n> [!NOTE]\n> ‸\n> body"
 }

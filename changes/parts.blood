@@ -5,9 +5,9 @@ namespace barkdown.changes
 /// of another kind: `start..end` in the document, without the sign of an item and
 /// its box. So ticking a box changes nothing.
 @derive(Copy, Eq, Show)
-pub struct Part { pub block: u64, pub start: u64, pub end: u64 }
+priv struct Part { block: u64, start: u64, end: u64 }
 
-pub fn parts_of(text: str, blocks: Vec<barkdown.blocks.Block>) -> Vec<Part> {
+priv fn parts_of(text: str, blocks: Vec<barkdown.blocks.Block>) -> Vec<Part> {
     let out: Vec<Part> = []
     for ix in 0..blocks.len() {
         let b = blocks[ix]
@@ -65,7 +65,7 @@ priv fn push_part(mut out: Vec<Part>, text: str, block: u64, start: u64, end: u6
 }
 
 /// For each of `b` the one in `a` that it is the same as, in order.
-pub fn aligned(a: Vec<str>, b: Vec<str>) -> Vec<Option<u64>> {
+priv fn aligned(a: Vec<str>, b: Vec<str>) -> Vec<Option<u64>> {
     let out: Vec<Option<u64>> = [Option<u64>.None for _ in 0..b.len()]
     let head: u64 = 0
     while head < a.len() && head < b.len() && a[head] == b[head] {
@@ -114,7 +114,9 @@ pub fn aligned(a: Vec<str>, b: Vec<str>) -> Vec<Option<u64>> {
     out
 }
 
-priv const MOST_PAIRS: u64 = 4_000_000
+/// With more, comparing all of them takes longer than finding what holds the two
+/// together, and the user notices, as it is done for each key they type.
+priv const MOST_PAIRS: u64 = 250_000
 
 /// Puts what was aligned in a piece of both into `out`, which begins at `x` and `y`.
 priv fn fill(mut out: Vec<Option<u64>>, piece: Vec<Option<u64>>, x: u64, y: u64) {
