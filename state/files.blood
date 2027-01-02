@@ -31,6 +31,8 @@ pub struct OpenFile {
     pub pressed: Option<(f32, f32)> = .None
     /// The x that a selection made with Shift+Up and Shift+Down keeps.
     pub goal_x: Option<f32> = .None
+    /// Whether the text was compared with what the user last read, which is once.
+    pub is_compared: bool = false
     /// What another program changed since the user last read it.
     pub changes: Option<barkdown.changes.Changes> = .None
     /// Sections that are put away while reading.
@@ -150,7 +152,7 @@ pub fn OpenFile.follow_changes(mut f: OpenFile) {
     let .Some(c) = std.mem.replace(mut f.changes, .None) else { return }
     c.follow(f.doc, if f.review is .Some(r) { barkdown.review.words_of(r.origins) } else { [] })
     // All of it taken back or written over.
-    if !c.marks.is_empty() { f.changes = .Some(move c) }
+    if !c.marks.is_empty() || c.is_rewritten { f.changes = .Some(move c) }
 }
 
 /// What the file is called in the window.

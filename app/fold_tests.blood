@@ -93,3 +93,13 @@ test "in a long text the page is as tall as what is open, and stays where it is"
     click(mut d, arrow(k))
     assert (rect(d, arrow(k)).y - was).abs() < 2.0
 }
+test "a closed section stays the closed one when another of that name comes before it" {
+    let d = reading("# Title\n\n## Two\n\n### Notes\n\nold\n\n## Three\n\nend")
+    click(mut d, arrow(2))
+    assert !shows(d, "old")
+    d.app.files[0].doc.select(9, 9)
+    let _ = d.app.files[0].doc.paste("## One\n\n### Notes\n\nnew\n\n")
+    d.app.set_reading(true)
+    redraw(mut d)
+    assert shows(d, "new") && !shows(d, "old")
+}

@@ -1,0 +1,121 @@
+/// The brief as the agent gave it, apart from what the reader wrote and ticked since.
+/// Both write in the same file, one after the other, and each has to be told what the
+/// other did and nothing of their own.
+namespace barkdown.review
+
+@derive(std.Json)
+pub struct Given { parts: Vec<str>, decisions: Vec<Decision> }
+
+/// In the folder of a reading: that, and the file as the window last had it. What is
+/// different from the latter was not written by the reader.
+priv const GIVEN: str = "given.json"
+priv const SEEN: str = "seen.md"
+
+priv fn lines_of(text: str) -> str { barkdown.source.unix_lines_if_all(text) }
+
+priv fn decisions_of(text: str) -> Vec<Decision> { decisions_in(barkdown.blocks.parse_blocks(text)) }
+
+pub fn Given.of(text: str) -> Given {
+    let t = lines_of(text)
+    Given { parts: barkdown.changes.all_parts(t), decisions: decisions_of(t) }
+}
+
+/// The agent, or another program, changed the text from `before` to `after`.
+pub fn Given.changed(mut g: Given, before: str, after: str) {
+    let (old, new) = (lines_of(before), lines_of(after))
+    if old == new { return }
+    let (was, now) = (decisions_of(old), decisions_of(new))
+    let decisions: Vec<Decision> = []
+    for d in now {
+        // Ticked by the reader, and left like that.
+        let first = g.decisions.find_index({ x => x.title == d.title })
+        let is_theirs = first is .Some(_) && was.any({ x => x == d })
+        let from = if is_theirs { g.decisions[first ?? 0].chosen.clone() } else { d.chosen.clone() }
+        decisions.push(Decision { title: d.title.clone(), takes_any: d.takes_any, chosen: from })
+    }
+    g.parts = barkdown.changes.without(g.parts, old, new)
+    g.decisions = move decisions
+}
+
+/// What the reader decided, with the text as it is in `blocks`.
+pub fn Given.decided(g: Given, blocks: [barkdown.blocks.Block]) -> Vec<Decision> { made_since(decisions_in(blocks), g.decisions) }
+
+/// What the reader wrote, a line for each part. Ticking a box is none.
+fn Given.edits(g: Given, now: str) -> Vec<str> {
+    let new = lines_of(now)
+    let .Some(c) = barkdown.changes.compare_to(g.parts, new) else { return [] }
+    if c.is_rewritten { return ["- most of the file"] }
+    c.follow(barkdown.document.Document.new(new), [])
+    let out: Vec<str> = []
+    for m in c.marks {
+        let text = short(new[m.start..m.end])
+        out.push(if m.is_gone { "- taken out: ${short(m.was)}" } else if m.was.is_empty() { "- new: ${text}" } else { "- changed: ${text} (before: ${short(m.was)})" })
+    }
+    out
+}
+
+priv fn given_in(reading: str) -> Given needs { std.sys.Fs } {
+    let first = Given.of(text_at(reading, "arrived.md") ?? "")
+    let .Some(text) = text_at(reading, GIVEN) else { return first }
+    try { std.json.decode<Given>(text)? } catch { std.json.Bad { .. } => first }
+}
+
+/// The window has the file with `text` in it, from now on or since it was saved.
+pub fn Review.saw(mut r: Review, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    // One that says nothing yet stays off the disk.
+    if r.is_new { r.arrived = text.clone() } else if !r.notes.done { put(r.folder, SEEN, text)? }
+}
+
+/// The window opens the file, which says `text`. Whatever was changed while it was
+/// closed is not by the reader.
+pub fn Review.opened(mut r: Review, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if r.notes.done { return }
+    if text_at(r.folder, SEEN) is .Some(seen) { r.reloaded(seen, text)? } else { r.saw(text)? }
+}
+
+/// Another program changed the file from `before` to `after`.
+pub fn Review.reloaded(mut r: Review, before: str, after: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if r.notes.done { return }
+    r.given.changed(before, after)
+    if !r.is_new { put(r.folder, GIVEN, std.json.encode(r.given))? }
+    r.saw(after)?
+}
+
+// --- Between two readings -----------------------------------------------------
+
+/// The parts that the reader knows after a reading, when they wrote in the file since.
+priv const KNOWN: str = "known.json"
+
+/// The parts that the reading after the one in `reading` is compared with.
+priv fn known_after(reading: str) -> Option<Vec<str>> needs { std.sys.Fs } {
+    if text_at(reading, KNOWN) is .Some(text) {
+        let known: Option<Vec<str>> = try std.json.decode<Vec<str>>(text)
+        if known is .Some(_) { return known }
+    }
+    let .Some(done) = text_at(reading, "done.md") else { return .None }
+    .Some(barkdown.changes.all_parts(lines_of(done)))
+}
+
+/// The last reading that the reader finished.
+priv fn last_finished(folder: str) -> Option<str> needs { std.sys.Fs } {
+    let .Some(now) = newest(folder) else { return .None }
+    if notes_in(now).done { return .Some(now) }
+    let last = round_before(now)
+    if text_at(last, "done.md") is .Some(_) { .Some(last) } else { .None }
+}
+
+/// What the reader knew of the brief that `folder` is for; `.None` when they never
+/// finished reading it.
+pub fn known_of(folder: str) -> Option<Vec<str>> needs { std.sys.Fs } { if last_finished(folder) is .Some(last) { known_after(last) } else { .None } }
+
+/// Whether a reader ever finished it, so that it is worth to `remember`.
+pub fn was_read(folder: str) -> bool needs { std.sys.Fs } { last_finished(folder) is .Some(_) }
+
+/// Remembers the parts that the reader knows now.
+pub fn remember(folder: str, known: Vec<str>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let .Some(last) = last_finished(folder) else { return }
+    let text = std.json.encode(known)
+    put(last, KNOWN, text)?
+    // An agent that has not asked for that one is held to the one before.
+    if is_set(last, OWN) && text_at(round_before(last), "done.md") is .Some(_) { put(round_before(last), KNOWN, text)? }
+}

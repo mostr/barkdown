@@ -12,7 +12,7 @@ pub fn perform(mut app: barkdown.state.App, job: barkdown.state.Job) needs { std
         .Quit => return leave(mut app, .None)
         .SaveFirst => return save_asked(mut app)
         .DropText => return drop_asked(mut app)
-        .Save | .SaveAs | .KeepMine | .LoadTheirs | .FollowLink(_) | .KeepNotes | .FinishReview | .OpenReview => ()
+        .Save | .SaveAs | .KeepMine | .LoadTheirs | .FollowLink(_) | .KeepNotes | .FinishReview | .OpenReview | .SeenChanges => ()
     }
     // The file may have been closed since.
     let .Some(ix) = app.find_file(job.file) else { return }
@@ -29,6 +29,7 @@ pub fn perform(mut app: barkdown.state.App, job: barkdown.state.Job) needs { std
         .KeepNotes => keep_notes(mut app, ix)
         .FinishReview => finish_review(mut app, ix)
         .OpenReview => open_review(mut app, ix)
+        .SeenChanges => remember_own(mut app, ix)
         _ => ()
     }
     // Any of these may have settled the file a close is waiting for.
@@ -103,6 +104,8 @@ pub fn check_files(mut app: barkdown.state.App) -> bool needs { std.sys.Fs } {
             app.files[i].mark_changes(old)
             if move std.mem.replace(mut app.files[i].review, .None) is .Some(r) {
                 r.file_changed()
+                let is_kept = (try r.reloaded(old, app.files[i].doc.text)).is_ok()
+                if !is_kept { app.status = "The review could not be kept up to date" }
                 app.files[i].review = .Some(move r)
             }
             tell(mut app, i, "Reloaded: changed by another program")
@@ -146,8 +149,8 @@ priv fn save(mut app: barkdown.state.App, ix: u64, over: bool = false) needs { s
     match saved {
         // An auto-save in the background is nobody's concern.
         .Done => {
-            remember_own(app, ix)
             if ix == app.active { app.status = "Saved" }
+            remember_own(mut app, ix)
         }
         .Conflict => tell(mut app, ix, "Not saved")
         .Untitled => save_as(mut app, ix)

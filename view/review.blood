@@ -368,7 +368,8 @@ pub fn has_to_send(app: barkdown.state.App, r: barkdown.review.Review) -> bool {
 
 /// What the reader decided in this review.
 priv fn made_now(app: barkdown.state.App, r: barkdown.review.Review) -> Vec<barkdown.review.Decision> {
-    barkdown.review.made_since(barkdown.review.decisions_in(app.file().doc.blocks), r.given)
+    // Once it is sent, others write in the file.
+    if r.notes.done { [barkdown.review.Decision { title: d.title.clone(), takes_any: d.takes_any, chosen: d.chosen.clone() } for d in r.decided] } else { r.given.decided(app.file().doc.blocks) }
 }
 
 priv fn draw_decisions(app: barkdown.state.App, made: Vec<barkdown.review.Decision>, width: f32, mut v: ui.View<Msg>) {

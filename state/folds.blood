@@ -3,7 +3,8 @@
 namespace barkdown.state
 
 pub struct Folds {
-    /// The headings of those, by their source, and which of several alike it is.
+    /// The headings of those, by their source and that of the headings above them, and
+    /// which of several alike it is.
     /// So they stay folded when the text around them changes.
     keys: Vec<(str, u64)> = []
     /// For the document of `version`: whether each block is out of sight, and which
@@ -37,9 +38,13 @@ pub fn can_fold(doc: barkdown.document.Document, ix: u64) -> bool {
 priv fn sections(doc: barkdown.document.Document) -> Vec<(u64, str, u64)> {
     let out: Vec<(u64, str, u64)> = []
     let seen = std.Map.new<str, u64>()
+    // The headings that the next one is under.
+    let above: Vec<(u64, str)> = []
     for ix in 0..doc.blocks.len() {
-        if !(doc.blocks[ix].node is .Heading { .. }) { continue }
-        let text = doc.text[doc.blocks[ix].start..doc.blocks[ix].end].trim_end().clone()
+        let .Heading { level, .. } = doc.blocks[ix].node else { continue }
+        while !above.is_empty() && above[above.len() - 1].0 >= level { above.truncate(above.len() - 1) }
+        above.push((level, doc.text[doc.blocks[ix].start..doc.blocks[ix].end].trim_end().clone()))
+        let text = std.text.join([a.1.clone() for a in above], "\n")
         let n = seen.get(text) ?? 0
         seen.insert(text.clone(), n + 1)
         if can_fold(doc, ix) { out.push((ix, text, n)) }

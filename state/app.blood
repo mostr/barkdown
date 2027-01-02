@@ -64,6 +64,8 @@ pub enum Work {
     FinishReview
     /// A review that no agent asked for, or the last one again.
     OpenReview
+    /// The user cleared the lines beside what was new.
+    SeenChanges
     Close
     Quit
     /// The answers to the question about unsaved text.

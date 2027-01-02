@@ -246,7 +246,8 @@ test "what the agent changed in between is not called the reader's own" {
         press_end(mut d, "done")
         let l = barkdown.review.listen(folder(), "one more\n\nlast")?
         let said = l.outcome() ?? ""
-        assert said.contains("one more") && !said.contains("reader's own")
+        // The agent knows what it wrote, and hears only what is not from it.
+        assert said.contains("Shorter") && !said.contains("one more") && !said.contains("the reader wrote")
     }
 }
 test "what the reader writes after sending asks no reason of the agent, also without one" {

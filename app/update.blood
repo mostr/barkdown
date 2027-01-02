@@ -33,7 +33,10 @@ pub fn on(mut app: barkdown.state.App, move msg: barkdown.view.Msg, mut cmds: ui
             app.files[app.active].toggle_section(block)
             app.files[app.active].scroll.wait_for_focus()
         }
-        .Changes(change) => on_changes(mut app.files[app.active], change)
+        .Changes(change) => {
+            on_changes(mut app.files[app.active], change)
+            if change is .Clear { app.queue(.SeenChanges) }
+        }
         .Read(read) => on_read(mut app.files[app.active], read)
         .Write { block, at } => if app.is_reading() {
             run_command(mut app, .ToggleReading, mut cmds)
