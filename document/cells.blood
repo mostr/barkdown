@@ -15,13 +15,9 @@ priv fn rows_of(d: Document, ix: u64) -> Option<Vec<barkdown.source.TableRow>> {
     // then sees no table: until the one just typed has its other half.
     if !is_table(d, ix) && !(ix < d.blocks.len() && d.blocks[ix].node is .Para { .. }) { return .None }
     let start = d.blocks[ix].start
-    let text = d.text[start..content_end(d, ix)].clone()
-    let .Some(rows) = barkdown.source.table_rows(text) else { return .None }
-    if !is_table(d, ix) && !is_under(text, rows[0].cells.len()) { return .None }
-    for r in mut rows {
-        r.end += start
-        r.cells = [md.Span { start: c.start + start, end: c.end + start } for c in r.cells]
-    }
+    let end = content_end(d, ix)
+    let rows = barkdown.source.table_rows(d.text, start, end, true)?
+    if !is_table(d, ix) && !is_under(d.text[start..end], rows[0].cells.len()) { return .None }
     .Some(rows)
 }
 
@@ -38,8 +34,9 @@ priv fn is_under(text: str, columns: u64) -> bool {
 /// The same if it is to be edited in cells. Not when its rows are read in
 /// another way: a pipe between two backticks ends no cell for the parser.
 priv fn cells_of(d: Document, ix: u64) -> Option<Vec<barkdown.source.TableRow>> {
+    if !is_table(d, ix) || is_in_source(d, ix) { return .None }
     let rows = rows_of(d, ix)?
-    if is_in_source(d, ix) || !has_cells(d.blocks[ix].node, rows) { .None } else { .Some(rows) }
+    if has_cells(d.blocks[ix].node, rows) { .Some(rows) } else { .None }
 }
 
 priv fn has_cells(node: barkdown.blocks.Node, rows: Vec<barkdown.source.TableRow>) -> bool {
@@ -105,7 +102,7 @@ fn CellWalk.around(mut w: CellWalk, d: Document, from: u64, to: u64) -> Option<m
     if w.block != .Some(ix) {
         w.block = .Some(ix)
         w.in_table = is_table(d, ix)
-        w.rows = if w.in_table { rows_of(d, ix) ?? [] } else { [] }
+        w.rows = if w.in_table { barkdown.source.table_rows(d.text, d.blocks[ix].start, content_end(d, ix), false) ?? [] } else { [] }
         w.row = 0
     }
     while w.row < w.rows.len() && w.rows[w.row].end <= from { w.row += 1 }
@@ -123,7 +120,7 @@ priv fn go_to_cell(mut d: Document, ix: u64, row: u64, column: u64, at: CellPlac
     // With half a pair of backticks left behind, its cells cannot be told apart.
     let caret = e.start + e.sel.caret
     d.editor = .Some(move e)
-    if cells_of(d, ix) is .None { place(mut d, caret) }
+    if is_in_source(d, ix) || !has_cells(d.blocks[ix].node, rows) { place(mut d, caret) }
     d.history.streak = .None
     true
 }
@@ -185,7 +182,8 @@ priv fn cell_key(mut d: Document, key: ui.KeyIn, shift: bool) -> Option<Outcome>
 /// Adds an empty row at the end of table `ix`.
 priv fn add_row(mut d: Document, ix: u64) {
     let .Some(rows) = rows_of(d, ix) else { return }
-    let end = barkdown.source.line_end(d.text, rows[rows.len() - 1].end)
+    // Not behind the last row: with only a header, that is above the dashes.
+    let end = content_end(d, ix)
     splice(mut d, end, end, "\n${empty_row(rows[0].cells.len())}")
 }
 
@@ -194,13 +192,15 @@ priv fn add_row(mut d: Document, ix: u64) {
 priv fn leave_empty_row(mut d: Document, ix: u64) -> bool {
     let .Some(rows) = rows_of(d, ix) else { return false }
     let last = rows.len() - 1
-    if last == 0 || rows[last].cells.any({ c => !d.text[c.start..c.end].trim().is_empty() }) { return false }
-    let end = barkdown.source.line_end(d.text, rows[last].end)
+    if last == 0 || !is_empty_row(d, rows[last]) { return false }
+    let end = content_end(d, ix)
     let from = if last > 1 { barkdown.source.line_start(d.text, rows[last].end) - 1 } else { end }
     splice(mut d, from, end, "\n\n")
     place(mut d, from + 2)
     true
 }
+
+priv fn is_empty_row(d: Document, r: barkdown.source.TableRow) -> bool { r.cells.all({ c => d.text[c.start..c.end].trim().is_empty() }) }
 
 /// Selects all of table `ix`, for the next key to take it away.
 priv fn select_table(mut d: Document, ix: u64) -> Option<Outcome> {
@@ -211,7 +211,7 @@ priv fn select_table(mut d: Document, ix: u64) -> Option<Outcome> {
 /// Takes the table `ix` away when nothing is in it.
 priv fn remove_empty_table(mut d: Document, ix: u64) -> Option<Outcome> {
     let .Some(rows) = rows_of(d, ix) else { return .Some(.None) }
-    if rows.any({ r => r.cells.any({ c => !d.text[c.start..c.end].trim().is_empty() }) }) { return .Some(.None) }
+    if rows.any({ r => !is_empty_row(d, r) }) { return .Some(.None) }
     let start = d.blocks[ix].start
     splice(mut d, start, content_end(d, ix), "")
     place(mut d, start)
@@ -230,8 +230,8 @@ priv fn sync_cell(mut d: Document, move e: Editor, row: u64, column: u64) {
     // A backslash right before the pipe would take it into the cell.
     let is_tight = e.end < d.text.len() && d.text.byte(e.end) == '|'
     let (before, after) = ("", if is_tight && barkdown.source.ends_open(text) { " " } else { "" })
-    let rows = rows_of(d, e.block) ?? []
-    if row < rows.len() && column >= rows[row].cells.len() {
+    // A missing cell begins and ends just past the last pipe.
+    if e.start == e.end && rows_of(d, e.block) is .Some(rows) && row < rows.len() && column >= rows[row].cells.len() {
         before = "${EMPTY_CELL.repeat(column - rows[row].cells.len())} "
         after = " |"
     }

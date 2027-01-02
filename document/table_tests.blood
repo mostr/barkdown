@@ -68,7 +68,7 @@ test "making a table is one undo step" {
     assert drawn(e) == "on‸e\n\n\n\ntwo"
 }
 test "who goes on with a pipe writes the table by hand" {
-    for table in ["| a | b |\n|---|---|\n| 1 | 2 |", "| a |\n|:-:|\n| 1 |"] {
+    for table in ["| a | b |\n|---|---|\n| 1 | 2 |", "| a |\n|:-:|\n| 1 |", "  | a |\n|:-:|\n| 1 |"] {
         let d = doc("one\n\n‸")
         for i in 0..table.len() {
             if table.byte(i) == '\n' { press(mut d, .Enter) } else { let _ = d.type_text(table[i..i + 1].clone()) }
@@ -77,6 +77,21 @@ test "who goes on with a pipe writes the table by hand" {
     }
     // In a table with something in it a pipe is only text.
     assert after_typing("| a |\n|---|\n| ‸ |\n| b |", "|") == "| a |\n|---|\n| \\|‸ |\n| b |"
+}
+test "a pipe in the empty row of a table that was there is text" {
+    assert after_typing("| a | b |\n|---|---|\n| ‸ |  |", "|") == "| a | b |\n|---|---|\n| \\|‸ |  |"
+    let d = doc("one‸")
+    let _ = d.insert_table()
+    let _ = d.type_text("Name")
+    for _ in 0..2 { press(mut d, .Tab) }
+    let _ = d.type_text("|")
+    assert drawn(d) == "one\n\n| Name |  |\n|---|---|\n| \\|‸ |  |"
+    // Also where the table is all there is, before it has any names.
+    let e = doc("‸")
+    let _ = e.insert_table()
+    for _ in 0..2 { press(mut e, .Tab) }
+    let _ = e.type_text("|")
+    assert drawn(e) == "|  |  |\n|---|---|\n| \\|‸ |  |"
 }
 
 fn with_table(case: str) -> str {

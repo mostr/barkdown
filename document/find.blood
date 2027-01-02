@@ -114,6 +114,8 @@ pub fn Find.undo(mut f: Find, mut d: Document) {
 /// the first one ends now; `.None` when that changes nothing.
 pub fn Document.replace(mut d: Document, ranges: Vec<(u64, u64)>, with: str) -> Option<u64> {
     if ranges.is_empty() { return .None }
+    // With no escapes to disturb or introduce, copy the matches directly.
+    let plain = !with.contains("|") && !with.contains("\n") && !with.contains("\\") && !d.text.contains("\\")
     let cells = CellWalk {}
     let start = ranges[0].0
     let at = start
@@ -123,7 +125,7 @@ pub fn Document.replace(mut d: Document, ranges: Vec<(u64, u64)>, with: str) -> 
     while k < ranges.len() {
         let (from, to) = ranges[k]
         // Not when a match reaches over an edge of it: that is about the pipes.
-        let whole = cells.around(d, from, to)
+        let whole: Option<md.Span> = if plain { .None } else { cells.around(d, from, to) }
         if whole is .Some(c) && (k > 0 && at > c.start || is_crossed(ranges, k, c.end)) { whole = .None }
         if whole is .Some(c) {
             // All of a cell at once: what is beside a match decides what has to be
@@ -144,11 +146,11 @@ pub fn Document.replace(mut d: Document, ranges: Vec<(u64, u64)>, with: str) -> 
             }
             text.push(d.text[at..c.end])
             out.push(barkdown.source.in_cell(text))
-            if barkdown.source.ends_open(text) { out.push(" ") }
+            if c.end < d.text.len() && d.text.byte(c.end) == '|' && barkdown.source.ends_open(text) { out.push(" ") }
             at = c.end
         } else {
             out.push(d.text[at..from])
-            // Here, or without outer pipes, the cell is not known as a whole, but a
+            // Here the cell is not known as a whole, but a
             // new pipe would split it.
             if cells.in_table && !d.text[from..to].contains("|") { out.push(barkdown.source.in_cell(with)) } else { out.push(with) }
             if first is .None { first = .Some(start + out.len()) }

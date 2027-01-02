@@ -60,7 +60,12 @@ priv fn untouched_header(d: Document) -> Option<u64> {
     let .Some(e) = d.editor else { return .None }
     if e.has_selection() || e.is_gap() || e.last_block() != e.block || e.block >= d.blocks.len() { return .None }
     let (start, end) = (d.blocks[e.block].start, content_end(d, e.block))
+    // Enter put in all of it at once; a table that was there keeps its rows.
+    let steps = d.history.undo
+    if steps.is_empty() || steps[steps.len() - 1].start != start || steps[steps.len() - 1].end != end { return .None }
     let header = barkdown.source.line_end(d.text, start)
+    // One without any names is not from Enter but was put in as a whole.
+    if std.text.skip_bytes(d.text, start, { b => b == '|' || b == ' ' }) >= header { return .None }
     let (rows, back) = empty_rows(barkdown.blocks.row_cells(d.text[start..header]).len())
     if d.text[header..end] == rows && e.start + e.sel.caret + back == end { .Some(header) } else { .None }
 }

@@ -8,27 +8,28 @@ pub struct TableRow {
     pub end: u64
 }
 
-/// The rows of the table `text`, its line of dashes left out. `.None` unless each
+/// The rows of the table in `from..to`, its line of dashes left out. `.None` unless each
 /// begins and ends with a pipe: without those, the text of a cell could change
-/// what the line is.
-pub fn table_rows(text: str) -> Option<Vec<TableRow>> {
+/// what the line is. Find can still replace text between the pipes it has.
+pub fn table_rows(text: str, from: u64, to: u64, outer: bool) -> Option<Vec<TableRow>> {
     let rows: Vec<TableRow> = []
-    let at: u64 = 0
+    let at = from
     let line: u64 = 0
-    while at < text.len() {
-        let end = line_end(text, at)
-        if line != 1 { rows.push(table_row(text, at, end)?) }
+    while at < to {
+        let end = std.bytes.find_byte(text, at, to, '\n')
+        if line != 1 { rows.push(table_row(text, at, end, outer)?) }
         line += 1
         at = end + 1
     }
     if line < 2 { .None } else { .Some(rows) }
 }
 
-priv fn table_row(text: str, from: u64, to: u64) -> Option<TableRow> {
+priv fn table_row(text: str, from: u64, to: u64, outer: bool) -> Option<TableRow> {
     let at = skip_spaces(text, from, to)
-    if at >= to || text.byte(at) != '|' { return .None }
+    let opened = at < to && text.byte(at) == '|'
+    if outer && !opened { return .None }
     let cells: Vec<md.Span> = []
-    let start = at + 1
+    let start = if opened { at + 1 } else { from }
     let i = start
     while i < to {
         if text.byte(i) == '\\' {
@@ -42,7 +43,12 @@ priv fn table_row(text: str, from: u64, to: u64) -> Option<TableRow> {
         i += 1
     }
     // What follows the last pipe would be one more cell.
-    if cells.is_empty() || !text[start..to].trim().is_empty() { .None } else { .Some(TableRow { cells, end: start }) }
+    if cells.is_empty() || !text[start..to].trim().is_empty() {
+        if outer { return .None }
+        cells.push(md.Span { start, end: to })
+        start = to
+    }
+    .Some(TableRow { cells, end: start })
 }
 
 /// The text of a cell without the spaces around it. In an empty one, behind the
@@ -91,8 +97,7 @@ pub fn ends_open(text: str) -> bool {
 
 /// The length of the `<br>` at `at`, 0 when there is none.
 pub fn br_len(text: str, at: u64, to: u64) -> u64 {
-    let end = std.num.min(at + 6, to)
-    if at + 4 > end || !text.is_char_boundary(end) && text.byte(at) != '<' { return 0 }
+    if at >= to || text.byte(at) != '<' { return 0 }
     for tag in ["<br>", "<br/>", "<br />"] {
         if at + tag.len() > to { continue }
         let same = true

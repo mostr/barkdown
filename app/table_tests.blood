@@ -154,3 +154,80 @@ test "a click beside a pipe in a cell lands on the nearer side of it" {
         }
     }
 }
+fn row_rect(d: Desk, row: u64) -> ui.Rect { rect(d, barkdown.view.block_id(0).child("tbl").index(row)) }
+
+test "of a long table the rows near the visible part are drawn, and none is missing there" {
+    let text = "| name | other |\n|---|---|\n${std.text.join(["| r${i} | some words<br>more |\n" for i in 0..300], "")}\nend"
+    for is_read in [false, true] {
+        let d = if is_read { reading(text) } else { open(text) }
+        let table = rect(d, barkdown.view.block_id(0))
+        let first = row_rect(d, 1).y - table.y
+        let step = row_rect(d, 2).y - row_rect(d, 1).y
+        assert row_rect(d, 3).h > 0.0 && row_rect(d, 250).h == 0.0
+        for k in 0..80 {
+            wheel(mut d, if k < 50 { 450.0 } else { -700.0 })
+            let (page, now) = (rect(d, barkdown.view.scroll_id()), rect(d, barkdown.view.block_id(0)))
+            assert (now.h - table.h).abs() < 0.5
+            for ri in 1..301 {
+                let y = now.y + first + (ri - 1).to_f32() * step
+                if y + step > page.y && y < page.y + page.h { assert (row_rect(d, ri).y - y).abs() < 0.5 && row_rect(d, ri).h > 0.0 }
+            }
+        }
+    }
+}
+test "scrolling close to the rows that are not drawn asks for the next draw" {
+    let d = open("| name |\n|---|\n${"| r |\n".repeat(300)}")
+    wheel(mut d, 1500.0)
+    assert !barkdown.app.has_run_out(d.w, d.app)
+    d.w.input_with(mut d.app, ui.Input.Wheel { x: 400.0, y: 300.0, dy: 500.0 }, barkdown.view.draw, barkdown.app.on_cmd)
+    assert barkdown.app.has_run_out(d.w, d.app)
+    redraw(mut d)
+    assert !barkdown.app.has_run_out(d.w, d.app)
+}
+test "the cell being edited stays when its row is out of sight, and typing comes back to it" {
+    let d = open("| name |\n|---|\n${std.text.join(["| r${i} |\n" for i in 0..300], "")}")
+    let _ = click_word(mut d, "r2")
+    for _ in 0..12 { wheel(mut d, 500.0) }
+    assert row_rect(d, 3).h > 0.0 && row_rect(d, 10).h == 0.0
+    say(mut d, "x")
+    assert d.app.file().doc.text.contains("| xr2 |")
+    let (page, row) = (rect(d, barkdown.view.scroll_id()), row_rect(d, 3))
+    assert row.y >= page.y && row.y < page.y + page.h
+}
+/// Whether rows of the table in block `ix` are drawn from the upper to the lower end
+/// of what is visible.
+fn rows_fill(d: Desk, n: u64) -> bool {
+    let page = rect(d, barkdown.view.scroll_id())
+    let (top, bottom) = (page.y + page.h, page.y)
+    for k in 0..n {
+        let r = row_rect(d, k)
+        if r.h <= 0.0 { continue }
+        if r.y < top && r.y + r.h > page.y { top = r.y }
+        if r.y < page.y + page.h { bottom = std.num.max(bottom, r.y + r.h) }
+    }
+    top <= page.y + 1.0 && bottom >= page.y + page.h - 2.0
+}
+test "scrolling a table with a selection asks for the rows as well" {
+    let d = reading("| name |\n|---|\n${"| r |\n".repeat(300)}")
+    d.app.files[0].doc.select(0, d.app.file().doc.text.len())
+    redraw(mut d)
+    wheel(mut d, 1500.0)
+    assert !barkdown.app.has_run_out(d.w, d.app)
+    d.w.input_with(mut d.app, ui.Input.Wheel { x: 400.0, y: 300.0, dy: 700.0 }, barkdown.view.draw, barkdown.app.on_cmd)
+    assert barkdown.app.has_run_out(d.w, d.app)
+}
+test "in a long table the very first draw at another width has its rows in sight" {
+    let text = "| a | b |\n|---|---|\n${"| r | ${"many words in this one ".repeat(9)} |\n".repeat(120)}"
+    for k in 0..4 {
+        let d = open_in(showing(text), 1400.0, 600.0)
+        for _ in 0..k * 3 + 2 { wheel(mut d, 500.0) }
+        // The sidebar takes a part of the width, and gives it back.
+        for _ in 0..2 {
+            d.app.toggle_sidebar()
+            d.app.config.sidebar_width = .Some(600)
+            draw_once(mut d)
+            assert rows_fill(d, 121)
+            redraw(mut d)
+        }
+    }
+}

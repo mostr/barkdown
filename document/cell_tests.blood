@@ -51,6 +51,9 @@ test "Enter goes down, adds a row at the end and leaves from an empty one" {
     // A table keeps the one row it has.
     assert typed("| a |‸", "eex") == "| a |\n|---|\n|  |\n\nx‸"
 }
+test "a table with only a header gets its first row under the dashes" {
+    for key in ["t", "e"] { assert typed("| a‸ |\n|---|\n\nend", "${key}x") == "| a |\n|---|\n| x‸ |\n\nend" }
+}
 test "arrows go through the text, then through the cells and out of the table" {
     assert typed("| a‸ | b |${REST}", ">x") == "| a | x‸b |${REST}"
     assert typed("| a | ‸b |${REST}", "<x") == "| ax‸ | b |${REST}"
@@ -345,4 +348,7 @@ test "the source of a table is left by selecting elsewhere as well" {
     d.select(d.text.len() - 3, d.text.len())
     let _ = d.enter(0, 2)
     assert d.editor is .Some(e) && e.is_cell()
+}
+test "replacement before an unframed separator keeps both columns" {
+    assert replaced_in("a|b", "a", "x\\") == "x\\ |b"
 }
