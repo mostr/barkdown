@@ -35,6 +35,8 @@ pub enum Ink {
     Bullet
     /// One `>` of a quote, drawn as part of the bar.
     Quote
+    /// Takes no room: the backslash that a pipe in a table cell is written with.
+    Hidden
     /// Text drawing knows one ink, so emoji are drawn as pictures.
     Emoji
 }
@@ -154,7 +156,7 @@ pub fn stretches(line: Vec<Piece>, picks: (barkdown.blocks.RunStyle) -> bool) ->
     let from: f32 = 0.0
     let inside = false
     for p in line {
-        let hit = p.ink is .Text | .Emoji && p.picture.is_none() && picks(p.style)
+        let hit = p.ink is .Text | .Emoji | .Hidden && p.picture.is_none() && picks(p.style)
         if hit && !inside { from = x }
         if !hit && inside { out.push((from, x - from)) }
         inside = hit

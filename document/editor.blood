@@ -16,6 +16,9 @@ pub enum Area {
     Blocks { more: u64 }
     /// Only the code lines of a fenced block; its fences are not editable.
     Code
+    /// Only the text of one cell of a table. The header is row 0; the line of
+    /// dashes does not count.
+    Cell { row: u64, column: u64 }
     /// The blank space after its block, waiting for a new paragraph.
     Gap
 }
@@ -49,13 +52,15 @@ pub fn Editor.new(block: u64, start: u64, text: str, caret: u64, area: Area = .B
 
 pub fn Editor.is_code(e: Editor) -> bool { e.area is .Code }
 
+pub fn Editor.is_cell(e: Editor) -> bool { e.area is .Cell { .. } }
+
 pub fn Editor.is_gap(e: Editor) -> bool { e.area is .Gap }
 
 /// The last block it covers.
 pub fn Editor.last_block(e: Editor) -> u64 {
     match e.area {
         .Blocks { more } => e.block + more
-        .Code | .Gap => e.block
+        .Code | .Cell { .. } | .Gap => e.block
     }
 }
 
@@ -77,6 +82,8 @@ pub fn Editor.selected(e: Editor) -> str {
 
 pub fn Editor.set_caret(mut e: Editor, at: u64, extend: bool) {
     let caret = e.text.floor_char_boundary(at)
+    // In a cell `\|` is one character: past it, the way the caret is going.
+    if e.is_cell() && barkdown.source.is_in_pipe(e.text, caret) { if caret < e.sel.caret { caret -= 1 } else { caret += 1 } }
     e.sel = ui.doc.Selection { anchor: if extend { e.sel.anchor } else { caret }, caret }
 }
 
@@ -108,7 +115,12 @@ pub fn Editor.replace(mut e: Editor, lo: u64, hi: u64, text: str) {
     e.set_caret(lo + text.len(), false)
 }
 
-pub fn Editor.paste(mut e: Editor, text: str) -> bool { e.insert(barkdown.source.unix_lines(text)) }
+pub fn Editor.paste(mut e: Editor, text: str) -> bool {
+    let plain = barkdown.source.unix_lines(text)
+    // Copied lines often end with a newline, which would be a break in a cell.
+    if e.is_cell() { while plain.ends_with("\n") { plain = plain[0..plain.len() - 1].clone() } }
+    e.insert(plain)
+}
 
 priv fn word_around(text: str, at: u64) -> (u64, u64) {
     let lo = at

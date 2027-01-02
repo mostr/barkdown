@@ -17,7 +17,7 @@ pub fn Document.select(mut d: Document, anchor: u64, caret: u64) {
     let last = block_at(d, hi)
     // Ending exactly where a block starts does not reach into it.
     if last > first && d.blocks[last].start == hi { last -= 1 }
-    select_in(mut d, if first == last { editor_on(d, first, 0) } else { editor_over(d, first, last, d.blocks[first].start, content_end(d, last)) }, anchor, caret)
+    select_in(mut d, if first == last { editor_for(d, first, std.num.min(anchor, caret), hi) } else { editor_over(d, first, last, d.blocks[first].start, content_end(d, last)) }, anchor, caret)
 }
 
 /// Moves the caret to document offset `to` and selects from where the selection
@@ -25,6 +25,7 @@ pub fn Document.select(mut d: Document, anchor: u64, caret: u64) {
 pub fn Document.select_to(mut d: Document, to: u64) {
     let .Some((anchor, _)) = d.selection() else { return }
     if d.blocks.is_empty() { return }
+    if d.editor is .Some(e) && e.is_cell() && to >= e.start && to <= e.start + e.text.len() { return d.set_caret(to - e.start, true) }
     // The fresh line at the end is not in the text yet.
     let from = std.num.min(anchor, d.text.len())
     let caret = std.num.min(to, d.text.len())
@@ -43,11 +44,12 @@ pub fn Document.select_to(mut d: Document, to: u64) {
     let last = block_at(d, hi)
     let is_one = first == last && is_inside && caret >= a && caret <= b
     // Up to a blank line after the last block, when it ends on one.
-    select_in(mut d, if is_one { editor_on(d, first, 0) } else { editor_over(d, first, last, d.blocks[first].start, std.num.max(content_end(d, last), hi)) }, from, caret)
+    select_in(mut d, if is_one { editor_for(d, first, std.num.min(from, caret), hi) } else { editor_over(d, first, last, d.blocks[first].start, std.num.max(content_end(d, last), hi)) }, from, caret)
 }
 
 /// Goes on in `e` with `anchor` to `caret`, both in the document, selected.
 priv fn select_in(mut d: Document, move e: Editor, anchor: u64, caret: u64) {
+    if d.switched != .Some(e.block) { d.switched = .None }
     let end = e.start + e.text.len()
     e.select(std.num.clamp(anchor, e.start, end) - e.start, std.num.clamp(caret, e.start, end) - e.start)
     d.editor = .Some(move e)
@@ -95,8 +97,9 @@ pub fn Document.point_at(mut d: Document, at: u64) {
 }
 
 /// Gives an empty code block that the caret is in a line to type on: without one
-/// the text would run into its closing fence.
+/// the text would run into its closing fence. In a table it goes on in its cell.
 pub fn Document.make_typable(mut d: Document) {
+    if go_into_cell(mut d) { return }
     if d.editor is .Some(e) && e.is_code() && e.text.is_empty() { place(mut d, e.start) }
 }
 
@@ -203,6 +206,14 @@ priv fn go_edge(mut d: Document, down: bool, extend: bool) {
 /// block. False when there is nothing further that way.
 priv fn extend_by(mut d: Document, key: ui.KeyIn, mods: ui.Mods) -> bool {
     let .Some(e) = d.editor else { return false }
+    if e.is_cell() {
+        // It ends with the cell: what is beyond is not next to it on the page.
+        let moved = e.clone()
+        let _ = moved.apply_key(key, mods)
+        if moved.sel == e.sel { return false }
+        d.editor = .Some(move moved)
+        return true
+    }
     let before = e.start + e.sel.caret
     let down = key is .Down | .Right
     let vertical = key is .Up | .Down
@@ -262,6 +273,7 @@ priv fn is_on_edge_line(e: Editor, down: bool) -> bool {
 /// Up and Down that leave the editor: at its first or last line they step to
 /// the neighbour block. False when the caret stays inside.
 priv fn leave_vertically(mut d: Document, down: bool) -> bool {
+    if step_row(mut d, down) { return true }
     let .Some(e) = d.editor else { return false }
     if e.is_gap() {
         // The gap is one stop between two blocks.
@@ -273,12 +285,17 @@ priv fn leave_vertically(mut d: Document, down: bool) -> bool {
     true
 }
 
+priv fn is_at_side(d: Document, right: bool) -> bool {
+    let .Some(e) = d.editor else { return false }
+    !e.has_selection() && !d.blocks.is_empty() && (e.is_gap() || e.sel.caret == (if right { e.text.len() } else { 0 }))
+}
+
 /// Left at an editor's start and Right at its end go on into the neighbour
 /// block, like in any text editor. False when the caret stays inside.
 priv fn leave_sideways(mut d: Document, right: bool) -> bool {
+    if !is_at_side(d, right) { return false }
+    if step_cell(mut d, right, if right { .Start } else { .End }) { return true }
     let .Some(e) = d.editor else { return false }
-    if e.has_selection() || d.blocks.is_empty() { return false }
-    if !e.is_gap() && e.sel.caret != (if right { e.text.len() } else { 0 }) { return false }
     if right { return d.enter(e.last_block() + 1, 0) }
     if !e.is_gap() && e.block == 0 { return false }
     enter_from_below(mut d, if e.is_gap() { e.block } else { e.block - 1 })

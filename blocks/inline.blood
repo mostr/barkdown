@@ -31,13 +31,16 @@ priv struct Follower {
     text: str
     /// Where `text` starts in the parsed text.
     base: u64
+    /// It is a cell of a table.
+    in_cell: bool
     /// Everything before this has been told.
     at: u64 = 0
     runs: Vec<Run> = []
 }
 
-priv fn inline_runs(mut inlines: md.Inlines, source: Source, span: md.Span) -> Vec<Run> {
-    let f = Follower { text: std.text.from_utf8_slice(span.slice(source.batch.text)) ?? "", base: span.start }
+/// In a table cell `\|` is a pipe, also in code, and `<br>` breaks the line.
+priv fn inline_runs(mut inlines: md.Inlines, source: Source, span: md.Span, in_cell: bool = false) -> Vec<Run> {
+    let f = Follower { text: std.text.from_utf8_slice(span.slice(source.batch.text)) ?? "", base: span.start, in_cell }
     let bold: u64 = 0
     let italic: u64 = 0
     let strike: u64 = 0
@@ -49,7 +52,10 @@ priv fn inline_runs(mut inlines: md.Inlines, source: Source, span: md.Span) -> V
     // elsewhere, so they are put together first.
     let told = std.bytes.Bytes.new()
     let is_sure = std.bytes.find_byte(source.batch.text, span.start, span.end, '[') >= span.end
-    inlines.parse(span.slice(source.batch.text)) { ev =>
+    // The pipes of a cell are escaped before anything else is read.
+    let unescaped = if in_cell && f.text.contains("\\|") { f.text.replace("\\|", "|") } else { "" }
+    let body: [u8] = if unescaped.is_empty() { span.slice(source.batch.text) } else { unescaped }
+    inlines.parse(body) { ev =>
         let style = RunStyle { bold: bold > 0, italic: italic > 0, strike: strike > 0, link: link is .Some(_) }
         if !(ev is .Text { .. }) && told.len() > 0 {
             f.push(source, told.view_of(), style, link, true)
@@ -62,6 +68,10 @@ priv fn inline_runs(mut inlines: md.Inlines, source: Source, span: md.Span) -> V
                 f.at += ticks
                 f.push(source, text, RunStyle { code: true }, .None)
                 f.at = (f.text.find_from("`", f.at) ?? f.at) + ticks
+            }
+            .Html { text } if in_cell && barkdown.source.br_len(f.text, f.at, f.text.len()) == text.len => {
+                f.runs.push(Run { text: "\n", src: f.place(source, f.at, f.at + text.len), hard: true })
+                f.at += text.len
             }
             .Html { text } => f.push(source, text, RunStyle { code: true }, .None)
             .Autolink { kind, text, safe } => {
@@ -143,7 +153,7 @@ priv fn Follower.push(mut f: Follower, source: Source, body: [u8], style: RunSty
     let steps: Vec<Step> = []
     let start = f.at
     let end = std.num.min(f.at + FAR, f.text.len())
-    while start < end && !follow(f.text, start, text, is_prose, mut steps) { start += 1 }
+    while start < end && !follow(f.text, start, text, is_prose, f.in_cell, mut steps) { start += 1 }
     if start >= end {
         // Never so, as far as is known. Somewhere in the rest is good enough.
         return f.runs.push(Run { text, src: f.place(source, std.num.min(f.at, f.text.len()), f.text.len()), style, dest: dest.clone() })
@@ -190,7 +200,7 @@ priv struct Step { len: u64, from: u64, to: u64 }
 
 /// Whether `body` is written at `at` of `text`, and in which steps: as it is, a
 /// line at a time, or with `is_prose` one escaped character or entity.
-priv fn follow(text: str, at: u64, body: str, is_prose: bool, mut steps: Vec<Step>) -> bool {
+priv fn follow(text: str, at: u64, body: str, is_prose: bool, in_cell: bool, mut steps: Vec<Step>) -> bool {
     steps.clear()
     let i = at
     let k: u64 = 0
@@ -201,7 +211,9 @@ priv fn follow(text: str, at: u64, body: str, is_prose: bool, mut steps: Vec<Ste
         let b = text.byte(i)
         let entity = if is_prose { barkdown.source.entity_end(text, i, text.len()) } else { i }
         let spelled = if entity > i { meaning(text[i..entity].clone()) } else { "" }
-        let (len, size) = if is_prose && b == '\\' && i + 1 < text.len() && text.byte(i + 1) == body.byte(k) {
+        // In the code of a table cell a pipe is escaped as well.
+        let is_pipe = in_cell && b == '\\' && body.byte(k) == '|' && i + 1 < text.len() && text.byte(i + 1) == '|'
+        let (len, size) = if is_pipe || is_prose && b == '\\' && i + 1 < text.len() && text.byte(i + 1) == body.byte(k) {
             (1u64, 2u64)
         } else if entity > i && body[k..].starts_with(spelled) {
             (spelled.len(), entity - i)
@@ -252,12 +264,23 @@ priv fn table_cells(batch: md.Batch, text: md.Span, layout: md.TableLayout) -> V
     out
 }
 
+/// The cells of one line of a table, as they are written.
+pub fn row_cells(line: str) -> Vec<str> {
+    let cells: Vec<md.Span> = []
+    md.split_table_row(line, mut cells)
+    [line[c.start..c.end].clone() for c in cells]
+}
+
+/// Whether `line` ends with the pipe that closes its last cell. One that is only
+/// text does not: what follows it is still in the same cell.
+pub fn is_closed_row(line: str) -> bool { row_cells("${line}x").len() > row_cells(line).len() }
+
 priv fn table_node(mut inlines: md.Inlines, source: Source, text: md.Span, layout: md.TableLayout) -> Node {
     let rows: Vec<Vec<Cell>> = []
     for spans in table_cells(source.batch, text, layout) {
         let row: Vec<Cell> = []
         // An empty cell still holds its column.
-        for cell in spans { row.push(Cell { start: source.place(cell).start, runs: inline_runs(mut inlines, source, cell) }) }
+        for cell in spans { row.push(Cell { start: source.place(cell).start, runs: inline_runs(mut inlines, source, cell, true) }) }
         rows.push(move row)
     }
     Node.Table { rows, aligns: [c.align for c in source.batch.columns[layout.start..layout.end]] }

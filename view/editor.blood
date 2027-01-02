@@ -16,6 +16,9 @@ priv struct EditorLayout {
     above: Option<u64> = .None
 }
 
+/// How thick the caret is.
+priv const CARET_W: f32 = 1.5
+
 /// How much of a neighbour's line is laid out for that. Few are longer, and it
 /// is done for each frame.
 priv const NEAR: u64 = 4000
@@ -93,7 +96,7 @@ priv fn paint_editor(e: barkdown.document.Editor, layout: EditorLayout, language
     let row = layout.rows[layout.caret_row]
     // As tall as the letters ask for, not the whole airy line.
     let tall = std.num.min(row.h, barkdown.layout.letter_height(row.size))
-    if field is .None { fill(ui.Rect.new(layout.caret_x, row.y + (row.h - tall) / 2.0, 1.5, tall), strong(look.light), mut v) }
+    if field is .None { fill(ui.Rect.new(layout.caret_x, row.y + (row.h - tall) / 2.0, CARET_W, tall), strong(look.light), mut v) }
     if e.ime is .Some(pre) { paint_composition(pre.text, style_at(row, e.sel.caret), row, layout.caret_x, look, mut v) }
     v.stack("ed", ui.Box { w: .Fill, h: .Fixed(height) }) { mut v =>
         if e.is_code() { draw_strip(language, .Some(e.block), field, look, mut v) }
@@ -131,7 +134,7 @@ priv fn paint_row(r: barkdown.layout.SourceRow, plain: bool, look: barkdown.stat
         }
         let color = match p.ink {
             .Mark => faint(look.light)
-            .Text | .Emoji | .Quote | .Bullet => ink_for(p.style, r.quotes > 0, look)
+            .Text | .Emoji | .Quote | .Bullet | .Hidden => ink_for(p.style, r.quotes > 0, look)
         }
         let font = font_for(p.style, look, r.size)
         if p.tone != .Plain {

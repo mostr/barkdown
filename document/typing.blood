@@ -6,6 +6,10 @@ namespace barkdown.document
 pub fn Document.type_text(mut d: Document, text: str) -> bool {
     let word = !text.is_empty() && !text.contains(" ") && !text.contains("\n") && !text.contains("\t")
     let begins = false
+    if text == "|" && untouched_header(d) is .Some(header) {
+        as_step(mut d, .None) { mut d => take_back_rows(mut d, header) }
+        return false
+    }
     let _ = edit(mut d, if word { .Word } else { .None }) { d, mut e =>
         let changed = e.insert(text)
         if changed && text == "`" && starts_fence(d, e) {
@@ -85,6 +89,7 @@ priv fn apply_key(mut d: Document, key: ui.KeyIn, mods: ui.Mods) -> Outcome {
         if key is .Char { ch: 'i' } { return format(mut d, false) }
     }
     if !mods.cmd && !mods.opt && !mods.ctrl {
+        if cell_key(mut d, key, mods.shift) is .Some(outcome) { return outcome }
         if (key is .Up || key is .Down) && leave_vertically(mut d, key is .Down) { return .Changed }
         if !mods.shift {
             let done = match key {
@@ -97,9 +102,12 @@ priv fn apply_key(mut d: Document, key: ui.KeyIn, mods: ui.Mods) -> Outcome {
         }
     }
     let .Some(e) = std.mem.replace(mut d.editor, .None) else { return .None }
+    let (was_selected, version) = (e.has_selection(), d.version)
     let outcome = e.apply_key(key, mods)
     d.editor = .Some(move e)
     if !(outcome is .None) { sync(mut d) }
+    // A table shows its source only for the selection.
+    if was_selected && d.version == version { let _ = go_into_cell(mut d) }
     outcome
 }
 
@@ -118,10 +126,13 @@ priv fn format(mut d: Document, bold: bool) -> Outcome {
 // The three keys below answer `.None` when the editor should handle them.
 
 /// Backspace at a block's start joins it onto the block above, or steps into
-/// the end of a code block, table or rule there.
+/// the end of a code block, a rule or a table there.
 priv fn backspace_at_start(mut d: Document) -> Option<Outcome> {
     let .Some(e) = d.editor else { return .None }
+    // From the first line below it, with nothing typed there.
+    if !e.has_selection() && e.is_gap() && is_table(d, e.block) && e.sel.caret <= 2 && barkdown.source.is_only(e.text[0..e.sel.caret], "\n") { return enter_last_cell(mut d, e.block, true) }
     if e.has_selection() || e.sel.caret > 0 || e.is_gap() { return .None }
+    if e.is_cell() { return backspace_cell(mut d) }
     if e.is_code() {
         // Fences are syntax: an empty code block goes away whole.
         if !e.text.is_empty() { return .Some(.None) }
@@ -132,6 +143,7 @@ priv fn backspace_at_start(mut d: Document) -> Option<Outcome> {
     }
     if !e.is_one_block() { return .None }
     if e.block == 0 || e.block >= d.blocks.len() { return .Some(.None) }
+    if is_table(d, e.block - 1) { return enter_last_cell(mut d, e.block - 1, false) }
     if is_solid(d, e.block - 1) || is_solid(d, e.block) {
         enter_from_below(mut d, e.block - 1)
     } else {
@@ -146,6 +158,7 @@ priv fn delete_at_end(mut d: Document) -> Option<Outcome> {
     if e.has_selection() || e.sel.caret < e.text.len() || e.is_gap() { return .None }
     if e.is_code() { return .Some(.None) }
     if !e.is_one_block() { return .None }
+    if is_table(d, e.block + 1) && !is_solid(d, e.block) { return select_table(mut d, e.block + 1) }
     if e.block + 1 >= d.blocks.len() || is_solid(d, e.block + 1) || is_solid(d, e.block) { return .Some(.None) }
     join(mut d, e.block)
     .Some(.Changed)
@@ -158,7 +171,8 @@ priv fn join(mut d: Document, ix: u64) {
     place(mut d, seam)
 }
 
-/// Enter: Typora rules for blocks. Lists, quotes and code keep it inside.
+/// Enter: Typora rules for blocks, also for a header row, which becomes a table.
+/// Lists, quotes and code keep it inside.
 priv fn enter(mut d: Document) -> Option<Outcome> {
     let .Some(e) = d.editor else { return .None }
     // Blank lines after a blank line collapse anyway.
@@ -170,12 +184,14 @@ priv fn enter(mut d: Document) -> Option<Outcome> {
         place(mut d, start)
         return .Some(.Changed)
     }
-    let (text, back) = if opens_fence(e) { ("\n\n```", 4u64) } else if ends_block(d, e) { ("\n\n", 0u64) } else { return .None }
+    let (text, back) = if opens_fence(e) { ("\n\n```", 4u64) } else if rest_of_table(d, e) is .Some(rest) { rest } else if ends_block(d, e) { ("\n\n", 0u64) } else { return .None }
     let .Some(open) = std.mem.replace(mut d.editor, .None) else { return .None }
     let _ = open.insert(text)
     open.set_caret(open.sel.caret - back, false)
     d.editor = .Some(move open)
     sync(mut d)
+    // A header row is a table now, and the caret in a cell of it.
+    let _ = go_into_cell(mut d)
     .Some(.Changed)
 }
 

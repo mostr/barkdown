@@ -13,8 +13,6 @@ pub struct RenderedRow {
     /// Where in the document it is, when it has no pieces to say so.
     pub at: u64 = 0
     pub follows: Follows = .Line
-    /// An empty table cell: there for copying, nothing to click on.
-    pub is_void: bool = false
     /// Its text is in the serif, whose letters differ in width.
     pub serif: bool = false
 }
@@ -117,7 +115,6 @@ priv fn nearest(rows: Vec<RenderedRow>, x: f32, y: f32) -> u64 {
     let best = std.f32.MAX
     for i in 0..rows.len() {
         let r = rows[i]
-        if r.is_void { continue }
         let dy: f32 = if y < r.y { r.y - y } else if y >= r.y + r.h { y - r.y - r.h + 0.5 } else { 0.0 }
         let dx: f32 = if x < r.x { r.x - x } else if x > r.x + r.w { x - r.x - r.w } else { 0.0 }
         let far = dy * 10000.0 + dx

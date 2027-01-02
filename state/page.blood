@@ -80,6 +80,9 @@ pub struct Page {
     pub to_caret: Option<(f32, u64)> = .None
     /// The blocks to draw, as ranges `from..to` in order.
     pub drawn: Vec<(u64, u64)> = []
+    /// The part of the column they are for. Of a long table, only rows in it are
+    /// drawn.
+    pub near: Option<(f64, f64)> = .None
 }
 
 /// Picks what to draw of the page and answers where to scroll it to. The editor
@@ -352,6 +355,7 @@ priv fn Page.choose(mut p: Page, at: Visible, editor: Option<Edited>, caret: Opt
         let k = p.drawn.len()
         if k > 0 && p.drawn[k - 1].1 >= a { p.drawn[k - 1].1 = std.num.max(p.drawn[k - 1].1, b) } else { p.drawn.push((a, b)) }
     }
+    p.near = .Some((upper - view_h * BEYOND, upper + view_h * (1.0 + BEYOND)))
 }
 
 /// How many blocks from `block` on, or before it, fill `room`.

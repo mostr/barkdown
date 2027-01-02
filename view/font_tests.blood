@@ -39,7 +39,7 @@ test "the serif sets the text, larger than mono; code and the bars stay mono" {
     let (foot, _) = font_of(d, "serif")
     assert block == mono && foot == mono
 }
-test "a block being edited has the font it is shown in, its markers and table source are mono" {
+test "a block being edited has the font it is shown in, also in a table; markers and table source are mono" {
     let d = in_serif("- item one\n\npara `inline`\n\n| cell | b |\n|---|---|\n| x | y |")
     let (body, mono) = (font_of(d, "item"), font_of(d, "inline"))
     click_word(mut d, "item")
@@ -47,6 +47,9 @@ test "a block being edited has the font it is shown in, its markers and table so
     click_word(mut d, "para")
     assert live_font_of(d, "para") == body && live_font_of(d, "inline") == mono
     click_word(mut d, "cell")
+    let (_, size) = body
+    assert live_font_of(d, "cell") == (font_of(d, "b").0, size)
+    hit(mut d, .Char { ch: '/' }, CMD)
     assert live_font_of(d, "cell") == mono
 }
 test "the shortcut and the button change the font, without the font file it stays mono" {

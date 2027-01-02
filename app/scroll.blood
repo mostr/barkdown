@@ -59,18 +59,32 @@ pub fn learn_page(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.Ap
     let _ = place_thumb(mut w, mut app, true)
 }
 
-/// Whether the page on screen is scrolled close to where no blocks are drawn.
+/// Whether the page on screen is scrolled close to where no blocks are drawn, or
+/// no rows of a table.
 pub fn has_run_out(w: ui.Scene<barkdown.view.Msg>, app: barkdown.state.App) -> bool {
     let .Some(column) = w.rect_of(barkdown.view.column_id()) else { return false }
-    let offset = w.scroll_of(barkdown.view.scroll_id())
+    let top = column.y + w.scroll_of(barkdown.view.scroll_id())
     let view_h = view_height(w, app, w.vp().h)
     for k in 0..barkdown.view.MAX_GAPS {
         let .Some(gap) = w.rect_of(barkdown.view.gap_id(k)) else { break }
-        let y = gap.y - column.y - offset
-        if y < view_h * (1.0 + LEAST) && y + gap.h > -view_h * LEAST { return true }
+        if is_close(gap, top, view_h) { return true }
     }
-    false
+    let f = app.file()
+    f.page.drawn_one({ ix =>
+        if ix >= f.doc.blocks.len() || !(f.doc.blocks[ix].node is .Table { .. }) { return false }
+        for is_marked in [false, true] {
+            for k in 0..barkdown.view.MAX_ROW_GAPS {
+                let .Some(gap) = w.rect_of(barkdown.view.row_gap_id(ix, k, is_marked)) else { break }
+                if is_close(gap, top, view_h) { return true }
+            }
+        }
+        false
+    }) is .Some(_)
 }
+
+/// Whether `gap` is less than `LEAST` away from the visible part, which is `view_h`
+/// tall from `top` on.
+priv fn is_close(gap: ui.Rect, top: f32, view_h: f32) -> bool { gap.y - top < view_h * (1.0 + LEAST) && gap.y - top + gap.h > -view_h * LEAST }
 
 /// Puts the page of the file being shown where it was left, and remembers where
 /// the page before it was. Comes before every draw, so a switch never shows one
@@ -217,7 +231,7 @@ priv fn show_caret(mut w: ui.Scene<barkdown.view.Msg>, mut app: barkdown.state.A
     if w.rect_of(barkdown.view.mark_id(app.file().doc.focus() ?? 0, 0)) is .Some(mark) { target = mark }
     // Of a block too tall to show whole, its start.
     if app.is_reading() { target.h = std.num.min(target.h, view.h / 2.0) }
-    if target.h + 2.0 * MARGIN > view.h && w.rect_of(barkdown.view.caret_id(id)) is .Some(line) { target = line }
+    if target.h + 2.0 * MARGIN > view.h && app.file().doc.editor is .Some(e) && w.rect_of(barkdown.view.caret_of(e)) is .Some(line) { target = line }
     let dy = distance_into(view, target, MARGIN)
     scroll_by(mut w, mut app, view, dy)
     // Far away: be there at once instead of rushing past everything.

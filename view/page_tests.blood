@@ -109,7 +109,8 @@ test "a table being typed draws at every step" {
             if tail.byte(i) == '\n' { let _ = d.app.files[0].doc.key(.Enter, PLAIN) } else { let _ = d.app.files[0].doc.type_text(tail[i..i + 1].clone()) }
             redraw(mut d)
         }
-        assert d.app.files[0].doc.text.ends_with("as")
+        // Dashes without a pipe go into the row that Enter added.
+        assert if tail.contains("\n---\n") { d.app.files[0].doc.text.contains("as") } else { d.app.files[0].doc.text.ends_with("as") }
     }
 }
 

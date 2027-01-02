@@ -86,6 +86,9 @@ The prompt comes back at once. When Barkdown is running already, its window take
 | Cmd+F, Cmd+G | Find, next match |
 | Cmd+R | Replace: Enter one match, Cmd+Enter all of them |
 | Cmd+B, Cmd+I | Bold, italic |
+| Cmd+Opt+T | New table |
+| Tab, Enter in a table | Next cell, the cell below; at the end they add a row |
+| Cmd+/ | The Markdown of a table, and back to its cells |
 | Cmd+E | Reading mode |
 | Double-click, Esc | Write where you clicked, back to reading |
 | Cmd+Shift+L, Cmd+Shift+F | Light or dark, mono or serif |
@@ -98,6 +101,7 @@ Good to know:
 - **Edits are saved by themselves when you move on** to another file or another app. `autosave = off` turns that off. Closing and quitting always ask.
 - Three backticks open a code block and ask for its language: type it, Tab takes the suggestion, Enter goes on to the code. Down leaves the block.
 - Click the strip over the code to pick another language. Any name can be typed there, also one without colours.
+- For a table, press Cmd+Opt+T, or type its header row like `| Name | Owner |` and press Enter: the rest is added. Shift+Enter breaks the line in a cell, Enter in an empty last row leaves the table. Backspace right below a table selects it, and once more deletes it.
 - Links to Markdown files open beside the file they are in. Other files are shown in Finder, never run.
 
 ## Settings
@@ -125,6 +129,7 @@ zoom_reset = none          # no shortcut
 | `width` | `auto` | of the text: `auto`, `narrow`, `wide` or `full` |
 | `zoom` | `100` | 70 to 200 percent |
 | `mode` | `read` | how a file you open starts: `read` or `edit`. A blank page always starts in edit. Switching an opened file, with Cmd+E or otherwise, is remembered |
+| `tables` | `cells` | `source` always edits tables as Markdown |
 | `autosave` | `on` | `off` saves only with Cmd+S |
 | `check_updates` | `on` | `off` never looks for a newer version by itself |
 | `next_file`, `previous_file` | `ctrl+tab`, `ctrl+shift+tab` | |
@@ -133,6 +138,7 @@ zoom_reset = none          # no shortcut
 | `toggle_sidebar` | `cmd+1` | |
 | `search_files` | `cmd+p` | |
 | `find`, `replace` | `cmd+f`, `cmd+r` | |
+| `insert_table`, `toggle_table_source` | `cmd+opt+t`, `cmd+/` | |
 | `toggle_reading` | `cmd+e` | |
 | `toggle_theme`, `toggle_font` | `cmd+shift+l`, `cmd+shift+f` | |
 | `zoom_in`, `zoom_out`, `zoom_reset` | `cmd+=`, `cmd+-`, `cmd+0` | |
