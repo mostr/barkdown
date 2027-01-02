@@ -21,8 +21,11 @@ pub struct Changes {
     /// Where it is now, for the document of `version`.
     pub marks: Vec<Mark> = []
     version: Option<u64> = .None
-    /// The stretches of marks with nothing unchanged between them.
+    /// The stretches of marks with nothing unchanged between them, and no new section
+    /// or other reason either.
     pub runs: Vec<Run> = []
+    /// For each reason that is known, some words of every part it is about.
+    reasons: Vec<Vec<str>> = []
     /// The stretch that was gone to last, and the one whose balloon is open.
     pub at: Option<u64> = .None
     pub open: Option<u64> = .None
@@ -128,12 +131,14 @@ priv fn Changes.known_in(c: Changes, text: str) -> Vec<str> {
 pub fn Changes.known_text(c: Changes, text: str) -> str { std.text.join(c.known_in(text), "\n\n") }
 
 /// Finds the changes in the document as it is now. What the user wrote is none,
-/// and what they wrote over is none any more.
-pub fn Changes.follow(mut c: Changes, doc: barkdown.document.Document) {
-    if c.version == .Some(doc.version) { return }
+/// and what they wrote over is none any more. `reasons` has for each that is known
+/// some words of every part it is about.
+pub fn Changes.follow(mut c: Changes, doc: barkdown.document.Document, reasons: Vec<Vec<str>>) {
+    if c.version == .Some(doc.version) && c.reasons == reasons { return }
     c.version = .Some(doc.version)
+    c.reasons = reasons.clone()
     let marks = c.marks_in(doc.text, doc.blocks)
-    let runs = runs_of(marks)
+    let runs = runs_of(marks, doc, reasons)
     if runs != c.runs {
         c.at = .None
         c.fold()
@@ -168,12 +173,45 @@ priv fn Changes.marks_in(c: Changes, text: str, blocks: Vec<barkdown.blocks.Bloc
     marks
 }
 
-priv fn runs_of(marks: Vec<Mark>) -> Vec<Run> {
+/// Whether any of `words` is in `text`. Line ends and indents make no difference.
+pub fn has_any(text: str, words: Vec<str>) -> bool {
+    let all = one_spaced(text)
+    words.any({ w => all.contains(one_spaced(w)) })
+}
+
+/// `text` in one line, with one blank between words.
+pub fn one_spaced(text: str) -> str { std.text.join(text.split_whitespace(), " ") }
+
+/// What it says in `text`, or said before it was taken out.
+priv fn Mark.words(m: Mark, text: str) -> str { if m.is_gone { m.was.clone() } else { text[m.start..m.end].clone() } }
+
+/// Parts that touch are one stretch, until a new section or another reason begins.
+priv fn runs_of(marks: Vec<Mark>, doc: barkdown.document.Document, reasons: Vec<Vec<str>>) -> Vec<Run> {
+    let wanted: Vec<Vec<str>> = [[one_spaced(w) for w in words] for words in reasons]
     let out: Vec<Run> = []
+    // The reasons for the stretch so far, and the level of the new heading that it
+    // began with, 0 without one.
+    let known: Vec<u64> = []
+    let opened: u64 = 0
     for k in 0..marks.len() {
+        let m = marks[k]
+        let text = if wanted.is_empty() { "" } else { one_spaced(m.words(doc.text)) }
+        let own: Vec<u64> = [r for r in 0..wanted.len() if wanted[r].any({ w => text.contains(w) })]
+        let level: u64 = if m.was.is_empty() && doc.blocks[m.block].node is .Heading { level, .. } { level } else { 0 }
+        // What is below a new heading belongs to it.
+        let is_section = level > 0 && (opened == 0 || level <= opened)
+        let shares = own.any({ r => known.contains(r) })
+        // A part without a reason goes with what stands before it, and so does the
+        // first one that has any.
+        let is_same = shares || !is_section && (own.is_empty() || known.is_empty())
         // What was taken out stands between two parts.
-        let goes_on = k > 0 && marks[k].part <= marks[k - 1].part + if marks[k - 1].is_gone { 0 } else { 1 }
-        if goes_on { out[out.len() - 1].to = k + 1 } else { out.push(Run { from: k, to: k + 1 }) }
+        let goes_on = k > 0 && is_same && m.part <= marks[k - 1].part + if marks[k - 1].is_gone { 0 } else { 1 }
+        if goes_on { out[out.len() - 1].to = k + 1 } else {
+            out.push(Run { from: k, to: k + 1 })
+            known.clear()
+            opened = level
+        }
+        for r in own { known.push(r) }
     }
     out
 }
@@ -206,7 +244,7 @@ pub fn Changes.select(mut c: Changes, at: u64, extend: bool) {
 /// The words of stretch `k`: what is new in `text`, and what was taken out.
 pub fn Changes.words_in(c: Changes, k: u64, text: str) -> str {
     let out: Vec<str> = []
-    for m in c.marks[c.runs[k].from..c.runs[k].to] { out.push(if m.is_gone { m.was.clone() } else { text[m.start..m.end].clone() }) }
+    for m in c.marks[c.runs[k].from..c.runs[k].to] { out.push(m.words(text)) }
     std.text.join(out, "\n\n")
 }
 

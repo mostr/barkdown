@@ -36,13 +36,11 @@ pub struct Note {
 @derive(std.Json)
 pub struct Origin { pub comment: u64, pub why: str, pub words: Vec<str> }
 
-/// Whether `text` was changed for it. Line ends and indents make no difference.
-pub fn Origin.fits(o: Origin, text: str) -> bool {
-    let all = one_spaced(text)
-    o.words.any({ w => all.contains(one_spaced(w)) })
-}
+/// Whether `text` was changed for it.
+pub fn Origin.fits(o: Origin, text: str) -> bool { barkdown.changes.has_any(text, o.words) }
 
-priv fn one_spaced(text: str) -> str { std.text.join(text.split_whitespace(), " ") }
+/// Some words of what each was about.
+pub fn words_of(origins: Vec<Origin>) -> Vec<Vec<str>> { [o.words.clone() for o in origins] }
 
 /// One turn in the talk about a comment.
 @derive(std.Json)
@@ -197,7 +195,7 @@ priv fn name_of(item: barkdown.blocks.Item) -> str {
         if !r.style.bold { break }
         bold.push(r.text)
     }
-    if bold.trim().is_empty() { one_spaced(text_of_runs(runs)) } else { bold.trim().clone() }
+    if bold.trim().is_empty() { barkdown.changes.one_spaced(text_of_runs(runs)) } else { bold.trim().clone() }
 }
 
 /// The questions in `blocks` that nobody has answered yet.

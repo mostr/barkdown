@@ -4,7 +4,7 @@ namespace barkdown.changes
 /// Each change as it is found in `doc`: "+" new, "~" changed from, "-" taken out.
 priv fn seen_in(old: str, new: str, doc: str) -> str {
     let .Some(c) = compare(old, new) else { return "nothing" }
-    c.follow(barkdown.document.Document.new(doc))
+    c.follow(barkdown.document.Document.new(doc), [])
     let out: Vec<str> = []
     for m in c.marks { out.push(if m.is_gone { "-${m.was}" } else if m.was.is_empty() { "+${doc[m.start..m.end]}" } else { "~${m.was}>${doc[m.start..m.end]}" }) }
     std.text.join(out, "|")
@@ -58,7 +58,40 @@ test "changes with nothing unchanged between them are one stretch" {
         (old.replace("f is here\n\ng is here", "f was here"), "0-2")
     ] {
         let .Some(c) = compare(old, new) else { assert false }
-        c.follow(barkdown.document.Document.new(new))
+        c.follow(barkdown.document.Document.new(new), [])
+        assert std.text.join(["${r.from}-${r.to}" for r in c.runs], " ") == want
+    }
+}
+test "where a new section or another reason begins, another stretch does" {
+    let old = "a is here\n\nb is here\n\nc is here\n\nthe end"
+    let changed = old.replace("a is", "a was").replace("b is", "b was").replace("c is", "c was")
+    let section = old.replace("a is here", "a was here\n\n## New one\n\nSaid in it")
+    // Whether a section is new or three parts changed, the reasons, the stretches.
+    let cases: Vec<(bool, Vec<Vec<str>>, str)> = [
+        (true, [], "0-1 1-3"), (true, [["a was"], ["Said in"]], "0-1 1-3"), (true, [["a was", "New one"]], "0-3")
+        (false, [["a was"], ["b was", "c was"]], "0-1 1-3")
+        // What has no reason of its own goes with what stands beside it.
+        (false, [["c was"]], "0-3"), (false, [["a was"]], "0-3"), (false, [["a was"], ["c was"]], "0-2 2-3")
+        // One reason in common is enough.
+        (false, [["a was", "b was"], ["b was", "c was"]], "0-3")
+    ]
+    for (has_section, reasons, want) in cases {
+        let new = if has_section { section } else { changed }
+        let .Some(c) = compare(old, new) else { assert false }
+        c.follow(barkdown.document.Document.new(new), reasons)
+        assert std.text.join(["${r.from}-${r.to}" for r in c.runs], " ") == want
+    }
+}
+test "a new section is one change with all that is below it" {
+    let old = "a is here\n\n# Old name\n\nthe end\n\none more\n\nand more"
+    for (new, want) in [
+        (old.replace("a is here", "a is here\n\n## New\n\nSaid\n\n### Part\n\nMore\n\n### Other\n\nYet more"), "0-6")
+        (old.replace("a is here", "a is here\n\n### Part\n\nMore\n\n## New\n\nSaid"), "0-2 2-4")
+        // One with other words is not new.
+        (old.replace("a is here", "a was here").replace("Old name", "Old names"), "0-2")
+    ] {
+        let .Some(c) = compare(old, new) else { assert false }
+        c.follow(barkdown.document.Document.new(new), [])
         assert std.text.join(["${r.from}-${r.to}" for r in c.runs], " ") == want
     }
 }

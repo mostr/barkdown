@@ -148,7 +148,7 @@ pub fn OpenFile.mark_changes(mut f: OpenFile, old: str) {
 /// Keeps the marks in their places after an edit.
 pub fn OpenFile.follow_changes(mut f: OpenFile) {
     let .Some(c) = std.mem.replace(mut f.changes, .None) else { return }
-    c.follow(f.doc)
+    c.follow(f.doc, if f.review is .Some(r) { barkdown.review.words_of(r.origins) } else { [] })
     // All of it taken back or written over.
     if !c.marks.is_empty() { f.changes = .Some(move c) }
 }

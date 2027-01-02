@@ -60,7 +60,7 @@ pub fn unsettled(folder: str) -> Vec<str> needs { std.sys.Fs } {
 
 /// The beginning of `text`, in one line.
 priv fn short(text: str) -> str {
-    let all = one_spaced(text)
+    let all = barkdown.changes.one_spaced(text)
     if all.len() > 100 { "${all[0..all.floor_char_boundary(100)]}…" } else { all }
 }
 
@@ -105,8 +105,8 @@ pub fn unexplained(folder: str, brief: str) -> Vec<str> needs { std.sys.Fs } {
     let new = barkdown.source.unix_lines_if_all(brief)
     let .Some(c) = barkdown.changes.compare(barkdown.source.unix_lines_if_all(old), new) else { return [] }
     if c.is_rewritten { return [] }
-    c.follow(barkdown.document.Document.new(new))
     let origins = origins_in(reading)
+    c.follow(barkdown.document.Document.new(new), words_of(origins))
     let out: Vec<str> = []
     for k in 0..c.runs.len() {
         let words = c.words_in(k, new)
@@ -190,7 +190,7 @@ priv fn edits_in(given: str, now: str) -> Vec<str> {
     let (old, new) = (barkdown.source.unix_lines_if_all(given), barkdown.source.unix_lines_if_all(now))
     let .Some(c) = barkdown.changes.compare(old, new) else { return [] }
     if c.is_rewritten { return ["- most of the file"] }
-    c.follow(barkdown.document.Document.new(new))
+    c.follow(barkdown.document.Document.new(new), [])
     let out: Vec<str> = []
     for m in c.marks {
         let text = short(new[m.start..m.end])

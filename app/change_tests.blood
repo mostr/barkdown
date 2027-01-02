@@ -220,6 +220,24 @@ test "the balloon names the comment that something was changed for, and leads to
         assert is_drawn(d, card) && d.app.file().review is .Some(r) && r.lit == .Some((1, 1))
     }
 }
+test "two changes that touch have a line and a reason each" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let (d, l) = reviewed("one is here\n\ntwo is here\n\nlast")?
+        note_on(mut d, "two", false, "Say it better")
+        click(mut d, finish_id())
+        go_on(mut d)
+        l.take()?
+        write("/brief.md", "one is here\n\ntwo was here\n\n## New Door\n\nIt opens\n\nlast")?
+        let _ = barkdown.app.check_files(mut d.app)
+        go_on(mut d)
+        // The agent says why only after it wrote the file.
+        assert barkdown.review.settle(folder(), 1, true, "Said better", ["two was"])? == "" && barkdown.review.explain(folder(), "You asked for it", ["Door"])? == ""
+        go_on(mut d)
+        assert beside(d, 0, "was") && beside(d, 1, "Door") && beside(d, 1, "opens") && !beside(d, 0, "Door")
+        assert barkdown.view.why_text(d.app, 0) == "**For your comment** “Say it better”\n\n**Agent:** Said better\n\n**Before:** two is here"
+        assert barkdown.view.why_text(d.app, 1) == "**Why it changed:** You asked for it\n\nAll of it is new."
+    }
+}
 test "what the user writes after sending is no change in the next round" {
     provide { std.sys.MemFs, ui.desktop.Host.Memory } {
         for is_restarted in [false, true] {
