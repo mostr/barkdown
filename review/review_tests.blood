@@ -8,7 +8,7 @@ priv const AT: str = "/c/reviews/1"
 /// The window after a look.
 priv fn seen() -> Option<Review> needs { std.sys.Fs } {
     let r: Option<Review> = .None
-    let _ = look(mut r, AT)
+    let _ = look(mut r, AT, 0)
     r
 }
 /// The reader writes `text` under the last block.
@@ -84,15 +84,15 @@ test "the window tells an agent that is gone from one that is there" {
         let r = seen()
         for _ in 0..20 {
             l.beat()?
-            let _ = look(mut r, AT)
+            let _ = look(mut r, AT, 0)
         }
         assert r is .Some(now) && now.has_agent()
         let changes: u64 = 0
-        for _ in 0..20 { if look(mut r, AT) { changes += 1 } }
+        for _ in 0..20 { if look(mut r, AT, 0) { changes += 1 } }
         assert r is .Some(now) && !now.has_agent() && changes == 1
         l = listen(AT, PAGE)?
         l.beat()?
-        assert look(mut r, AT) && r is .Some(now) && now.has_agent()
+        assert look(mut r, AT, 0) && r is .Some(now) && now.has_agent()
     }
 }
 test "an answer that fits nothing is refused with the reason" {

@@ -167,7 +167,7 @@ fn finish_turn(mut r: ui.app.Runner<ui.app.Main, barkdown.view.Msg>, mut app: ba
     let look = now - t.looked_at > LOOK_EVERY_NS
     if look { t.looked_at = now }
     let changed = look && check_files(mut app)
-    if look && follow_review(mut app) { changed = true }
+    if look && follow_review(mut app, now) { changed = true }
     if look && save_settings(mut app) { changed = true }
     for job in move std.mem.take(mut app.work) {
         changed = true

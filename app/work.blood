@@ -101,7 +101,7 @@ pub fn check_files(mut app: barkdown.state.App) -> bool needs { std.sys.Fs } {
             let old = std.mem.take(mut app.files[i].doc.file.replaced)
             app.files[i].mark_changes(old)
             if move std.mem.replace(mut app.files[i].review, .None) is .Some(r) {
-                r.is_answered = r.is_answered || r.notes.done
+                r.file_changed()
                 app.files[i].review = .Some(move r)
             }
             tell(mut app, i, "Reloaded: changed by another program")

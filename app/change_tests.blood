@@ -105,7 +105,7 @@ test "in a review the lines show what changed since the last one, until it is se
         let app = barkdown.state.App {}
         app.settings_file = barkdown.config.SettingsFile.new(CONFIG, app.config)
         barkdown.app.open_all(mut app, ["/brief.md"])
-        let _ = barkdown.app.follow_review(mut app)
+        let _ = barkdown.app.follow_review(mut app, 0)
         let again = open_in(move app, 900.0, 700.0)
         assert beside(again, 0, "places.") && !is_drawn(again, line_of(again, 1)) && !is_drawn(again, pill("what"))
         assert text_of(again, barkdown.view.panel_id().child("in").child("changes").child("what")) == "1 change since you last read it"

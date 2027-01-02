@@ -101,6 +101,7 @@ It was built twice. The first version was as plain as agreed, and the reader fou
 - **What I decided is shown and told.** The panel lists the boxes I ticked and the button counts them: "Send 3 decisions and 1 comment". Sending saves the file, and the agent gets each choice in words, with the text I changed myself.
 - **A click on a card** scrolls to its very words and lights them up for a moment.
 - **Quoted text reads as it does on the page.** The agent still gets it as it stands in the file.
+- **While a comment waits, the panel says how long ago the agent gave a sign,** and warns after five minutes: "No sign of the agent for 12 min. Ask it in the chat". Barkdown cannot know whether it is thinking or gone.
 - **What the agent says about its work is marked as its words,** and goes once all comments are answered.
 
 | Promise | Result |
@@ -116,9 +117,8 @@ It was built twice. The first version was as plain as agreed, and the reader fou
 
 **Found in a review of the first version and fixed,** the worst of it: a box in an agent's answer could tick a decision in the file, stopping the agent could close the window, and closing the file left the agent waiting for good.
 
-**Still open.** Five things this version cannot do yet:
+**Still open.** Four things this version cannot do yet:
 
-- **Notice that the agent has stopped.** After I send my comments, the panel shows the last thing the agent said. If the agent crashes or gives up, that sentence simply stays there.
 - **Take a longer comment.** A note is one line, without line breaks.
 - **Clean up.** Barkdown keeps a copy of the brief from each review and never deletes it. The next step, marks for changes, does that after 30 days.
 - **Point to an answer in another file.** With two briefs in review at once, I see an answer only when I switch to its file.

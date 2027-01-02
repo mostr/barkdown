@@ -32,14 +32,16 @@ fn reviewed(text: str) -> (Desk, barkdown.review.Listener) needs { std.sys.Fs } 
     app.settings_file = barkdown.config.SettingsFile.new(CONFIG, app.config)
     let l = barkdown.review.listen(folder(), text)?
     l.beat()?
-    let _ = barkdown.app.follow_review(mut app)
+    let _ = barkdown.app.follow_review(mut app, 0)
     (open_in(move app, 900.0, 700.0), l)
 }
 /// What the loop does between inputs: queued work, then a look at the agent.
-fn go_on(mut d: Desk) needs { std.sys.Fs, ui.desktop.Host } {
+/// True when there was something new from the agent.
+fn go_on(mut d: Desk) -> bool needs { std.sys.Fs, ui.desktop.Host } {
     for job in move std.mem.take(mut d.app.work) { barkdown.app.perform(mut d.app, job) }
-    let _ = barkdown.app.follow_review(mut d.app)
+    let is_new = barkdown.app.follow_review(mut d.app, d.clock)
     settle(mut d)
+    is_new
 }
 /// Writes a note on the block with `word`.
 fn note_on(mut d: Desk, word: str, asks: bool, text: str) needs { std.sys.Fs, ui.desktop.Host } {
@@ -47,7 +49,7 @@ fn note_on(mut d: Desk, word: str, asks: bool, text: str) needs { std.sys.Fs, ui
     say(mut d, if asks { "a" } else { "c" })
     say(mut d, text)
     hit(mut d, .Enter, PLAIN)
-    go_on(mut d)
+    let _ = go_on(mut d)
 }
 fn shows(d: Desk, word: str) -> bool { word_rect(d, word).x >= 0.0 }
 
@@ -229,7 +231,7 @@ test "the panel says when the agent is gone, and notes survive a restart of Bark
         let app = barkdown.state.App {}
         app.settings_file = barkdown.config.SettingsFile.new(CONFIG, app.config)
         barkdown.app.open_all(mut app, ["/brief.md"])
-        let _ = barkdown.app.follow_review(mut app)
+        let _ = barkdown.app.follow_review(mut app, 0)
         let again = open_in(move app, 900.0, 700.0)
         assert shows(again, "Shorter") && is_drawn(again, finish_id())
     }
@@ -254,7 +256,7 @@ test "the agent hears that the file was closed, and the review goes on when it a
             assert !again.is_left()
             let app = opened("/brief.md", BRIEF)?
             app.settings_file = barkdown.config.SettingsFile.new(CONFIG, app.config)
-            let _ = barkdown.app.follow_review(mut app)
+            let _ = barkdown.app.follow_review(mut app, 0)
             assert app.file().review is .Some(r) && r.notes.list.len() == 1
             barkdown.app.perform(mut app, barkdown.state.Job { file: app.file().id, work: .FinishReview })
             again.take()?
@@ -318,14 +320,14 @@ test "after sending, the panel says how far the agent is, until it is closed or 
         assert !is_writing(d)
         l.take()?
         go_on(mut d)
-        assert panel_says(d) == "● The agent has your notes"
+        assert panel_says(d) == "Delivered to the agent just now"
         assert barkdown.review.progress(folder(), "Cutting it down")? == ""
         go_on(mut d)
         assert shows(d, "Cutting")
         write("/brief.md", "one\n\nend")?
         let _ = barkdown.app.check_files(mut d.app)
         go_on(mut d)
-        assert panel_says(d) == "● The agent changed the file" && shows(d, "end")
+        assert panel_says(d) == "The agent changed the file just now" && shows(d, "end")
         let next = barkdown.review.listen(folder(), "one\n\nend")?
         next.beat()?
         go_on(mut d)
@@ -335,6 +337,57 @@ test "after sending, the panel says how far the agent is, until it is closed or 
         click(mut d, barkdown.view.panel_id().child("in").child("finish").child("close"))
         go_on(mut d)
         assert !is_drawn(d, barkdown.view.panel_id())
+    }
+}
+/// What the loop does when the clock stands at `minute`.
+fn at_minute(mut d: Desk, minute: u64) -> bool needs { std.sys.Fs, ui.desktop.Host } {
+    d.clock = minute * 60_000_000_000
+    go_on(mut d)
+}
+test "while comments wait, the panel says how long the agent has been silent, and warns" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let (d, l) = reviewed("one\n\nlast")?
+        note_on(mut d, "one", false, "Longer")
+        note_on(mut d, "last", false, "Shorter")
+        click(mut d, finish_id())
+        go_on(mut d)
+        l.take()?
+        at_minute(mut d, 1)
+        assert panel_says(d) == "Delivered to the agent just now"
+        // The window draws again for the new time, and only for that.
+        assert at_minute(mut d, 4) && panel_says(d) == "Delivered to the agent 3 min ago" && !at_minute(mut d, 4)
+        assert at_minute(mut d, 6) && panel_says(d) == "○ No sign of the agent for 5 min. Ask it in the chat"
+        assert barkdown.review.settle(folder(), 1, true, "Said more")? == ""
+        at_minute(mut d, 20)
+        assert panel_says(d) == "1 of 2 comments answered just now"
+        at_minute(mut d, 140)
+        assert panel_says(d) == "○ No sign of the agent for 2 h. Ask it in the chat"
+        // Each of these is a sign, more than once too.
+        assert barkdown.review.progress(folder(), "At the second")? == ""
+        at_minute(mut d, 141)
+        assert panel_says(d) == "1 of 2 comments answered just now"
+        for (minute, text) in [(150u64, "two\n\nlast"), (160u64, "three\n\nlast")] {
+            at_minute(mut d, minute - 1)
+            assert panel_says(d).starts_with("○ No sign")
+            write("/brief.md", text)?
+            let _ = barkdown.app.check_files(mut d.app)
+            at_minute(mut d, minute)
+            assert panel_says(d) == "1 of 2 comments answered just now"
+        }
+        // Nothing waits any more.
+        assert barkdown.review.settle(folder(), 2, false, "It is short")? == ""
+        at_minute(mut d, 161)
+        assert !at_minute(mut d, 300) && panel_says(d) == "● 2 of 2 comments answered"
+    }
+}
+test "an agent that owes nothing may be silent" {
+    provide { std.sys.MemFs, ui.desktop.Host.Memory } {
+        let (d, l) = reviewed("last")?
+        click(mut d, finish_id())
+        go_on(mut d)
+        l.take()?
+        at_minute(mut d, 1)
+        assert !at_minute(mut d, 60) && panel_says(d) == "● The agent has your notes"
     }
 }
 test "without an agent, the panel says that the notes wait for it" {
@@ -513,7 +566,7 @@ test "what is half written is kept when another note is opened, the file closes,
         let again = barkdown.state.App {}
         again.settings_file = barkdown.config.SettingsFile.new(CONFIG, again.config)
         barkdown.app.open_all(mut again, ["/brief.md"])
-        let _ = barkdown.app.follow_review(mut again)
+        let _ = barkdown.app.follow_review(mut again, 0)
         assert again.file().review is .Some(kept) && kept.notes.list.len() == 3 && kept.notes.list[2].text == "Why" && !kept.notes.list[2].asks
     }
 }

@@ -3,6 +3,10 @@ namespace barkdown.review
 
 /// Looks without a new beat until the agent counts as gone.
 priv const PATIENCE: u64 = 5
+/// Minutes without a sign of an agent that has comments to answer until the reader
+/// is warned. An agent may well think for this long, so it is no proof.
+priv const SILENT_LONG: u64 = 5
+priv const MINUTE_NS: u64 = 60_000_000_000
 
 pub struct Review {
     /// The folder of the brief.
@@ -27,6 +31,11 @@ pub struct Review {
     pub is_taken: bool = false
     pub is_answered: bool = false
     pub progress: str = ""
+    /// The file was changed since the last look, which counts as a sign of the agent.
+    is_heard: bool = false
+    /// When the last sign came after Done, and how many minutes ago that is.
+    heard_ns: u64 = 0
+    pub silent_min: u64 = 0
     /// The card that stands out, by its number and its round, 0 for this one.
     pub lit: Option<(u64, u64)> = .None
     /// The panel is put away.
@@ -54,6 +63,18 @@ pub struct Draft {
 
 pub fn Review.has_agent(r: Review) -> bool { r.quiet < PATIENCE }
 
+/// Whether the agent has what was sent, and still has to say something about it.
+pub fn Review.is_awaited(r: Review) -> bool { r.is_taken && (r.settled() < r.comments() || r.unanswered() > 0) }
+
+/// Whether it is time to warn that the agent may be gone.
+pub fn Review.is_silent(r: Review) -> bool { r.is_awaited() && r.silent_min >= SILENT_LONG }
+
+/// Another program changed the file, most likely the agent.
+pub fn Review.file_changed(mut r: Review) {
+    r.is_answered = r.is_answered || r.notes.done
+    r.is_heard = true
+}
+
 /// Questions that wait for their answer.
 pub fn Review.unanswered(r: Review) -> u64 {
     let n: u64 = 0
@@ -62,8 +83,9 @@ pub fn Review.unanswered(r: Review) -> u64 {
 }
 
 /// Looks for a reading of the brief that `folder` is for, for answers, and whether
-/// the agent is still there. True when there is something new to show.
-pub fn look(mut seen: Option<Review>, folder: str) -> bool needs { std.sys.Fs } {
+/// the agent is still there. True when there is something new to show. `now_ns` is
+/// a clock that only goes forward.
+pub fn look(mut seen: Option<Review>, folder: str, now_ns: u64) -> bool needs { std.sys.Fs } {
     let now = newest(folder) ?? ""
     let is_same = if seen is .Some(r) { r.folder == now } else { false }
     if !is_same {
@@ -82,29 +104,37 @@ pub fn look(mut seen: Option<Review>, folder: str) -> bool needs { std.sys.Fs } 
     r.quiet = if beat == r.beat { r.quiet + 1 } else { 0 }
     r.beat = move beat
     let changed = !is_same || r.has_agent() != had
+    let is_heard = std.mem.replace(mut r.is_heard, false)
     if r.notes.done {
         let (taken, progress) = (text_at(r.folder, TAKEN) is .Some(_), text_at(r.folder, PROGRESS) ?? "")
-        changed = changed || taken != r.is_taken || progress != r.progress
+        is_heard = is_heard || taken != r.is_taken || progress != r.progress
         r.is_taken = taken
         r.progress = move progress
-        changed = read_fates(mut r.notes.list, r.folder) || changed
+        is_heard = read_fates(mut r.notes.list, r.folder) || is_heard
     }
     // Changes come after the end of a reading.
     let number = std.num.parse_u64(barkdown.paths.basename(r.folder)) ?? 1
     let origins = origins_in(if r.notes.done { r.folder.clone() } else { std.path.join(folder, "${number - std.num.min(number, 1)}") })
     if std.json.encode(origins) != std.json.encode(r.origins) {
         r.origins = move origins
-        changed = true
+        is_heard = true
     }
     for note in mut r.notes.list {
         if !note.asks { continue }
         let .Some(answer) = text_at(r.folder, reply_file(note.number)) else { continue }
         if answer == note.answer { continue }
         note.answer = move answer
-        changed = true
+        is_heard = true
+    }
+    if is_heard { r.heard_ns = now_ns }
+    let silent = (now_ns - std.num.min(r.heard_ns, now_ns)) / MINUTE_NS
+    if silent != r.silent_min {
+        r.silent_min = silent
+        // Otherwise the time is not on the screen.
+        changed = changed || r.is_awaited() && !r.is_hidden
     }
     seen = .Some(move r)
-    changed
+    changed || is_heard
 }
 
 /// The readings before number `now` that had any notes, the last one first.

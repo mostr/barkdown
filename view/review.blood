@@ -237,11 +237,20 @@ priv fn draw_round(app: barkdown.state.App, o: barkdown.review.Round, width: f32
 /// Where the agent is with the review, and the colour for it.
 priv fn agent_state(r: barkdown.review.Review) -> (str, barkdown.blocks.Callout) {
     if !r.notes.done { return if r.has_agent() { ("● The agent is listening", .Tip) } else { ("○ No agent is listening", .Warning) } }
-    if r.is_taken && r.settled() > 0 { return ("● ${r.settled()} of ${r.comments()} comment${if r.comments() == 1 { "" } else { "s" }} answered", .Tip) }
-    if r.is_answered { return ("● The agent changed the file", .Tip) }
-    if r.is_taken { return ("● The agent has your notes", .Tip) }
-    if r.has_agent() { ("Sent, waiting for the agent", .Note) } else { ("○ Kept until the agent asks again", .Warning) }
+    if !r.is_taken {
+        if r.is_answered { return ("● The agent changed the file", .Tip) }
+        return if r.has_agent() { ("Sent, waiting for the agent", .Note) } else { ("○ Kept until the agent asks again", .Warning) }
+    }
+    // Nobody knows whether an agent at work is still there: it says nothing until it
+    // has something to say. So the line tells when that was last.
+    if r.is_silent() { return ("○ No sign of the agent for ${time_of(r.silent_min)}. Ask it in the chat", .Warning) }
+    let what = if r.settled() > 0 { "${r.settled()} of ${r.comments()} comment${if r.comments() == 1 { "" } else { "s" }} answered" } else if r.is_answered { "The agent changed the file" } else if r.is_awaited() { "Delivered to the agent" } else { "The agent has your notes" }
+    if !r.is_awaited() { return ("● ${what}", .Tip) }
+    ("${what} ${if r.silent_min == 0 { "just now" } else { "${time_of(r.silent_min)} ago" }}", .Note)
 }
+
+/// "3 min", or "2 h" when it is long.
+priv fn time_of(minutes: u64) -> str { if minutes < 120 { "${minutes} min" } else { "${minutes / 60} h" } }
 
 /// Under the notes once they are sent.
 priv fn draw_sent(app: barkdown.state.App, width: f32, mut v: ui.View<Msg>) {

@@ -138,12 +138,12 @@ priv fn item_at(items: Vec<barkdown.blocks.Item>, at: u64) -> Option<u64> {
 }
 
 /// Looks whether an agent wants the file being shown read, and what it answered.
-/// True when there is something new to show.
-pub fn follow_review(mut app: barkdown.state.App) -> bool needs { std.sys.Fs } {
+/// True when there is something new to show. `now_ns` is the clock of the window.
+pub fn follow_review(mut app: barkdown.state.App, now_ns: u64) -> bool needs { std.sys.Fs } {
     let .Some(folder) = review_folder(app) else { return false }
     let was_on = app.file().review is .Some(_)
     let waiting = if app.file().review is .Some(r) { r.unanswered() } else { 0 }
-    let changed = barkdown.review.look(mut app.files[app.active].review, folder)
+    let changed = barkdown.review.look(mut app.files[app.active].review, folder, now_ns)
     if move std.mem.replace(mut app.files[app.active].review, .None) is .Some(r) {
         // Followed from the last one on, the changes are known better.
         if move std.mem.replace(mut r.before, .None) is .Some(old) && !was_on {
